@@ -146,6 +146,7 @@ interface AppContextType {
     message: string;
   }>;
   exams: Exam[];
+  registerCreatedExam: (exam: Exam) => void;
   examResults: ExamResult[];
   paymentRequests: PaymentRequest[];
   paymentSettings: PaymentSettings;
@@ -2691,6 +2692,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return { success: true, exam: saved };
   };
 
+  const registerCreatedExam = useCallback((saved: Exam) => {
+    setExams(prev => {
+      const exists = prev.some(e => e.id === saved.id);
+      if (exists) {
+        return prev.map(e => (e.id === saved.id ? saved : e));
+      }
+      return [saved, ...prev];
+    });
+  }, []);
+
   const updateExam = async (updated: Exam): Promise<{ success: boolean; error?: string }> => {
     const res = await executeAuthoritativeAdminApi({
       isVerifiedOwner: isVerifiedOwnerAccount(auth?.currentUser),
@@ -3093,6 +3104,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         reloadAdminQuestions,
         syncEdgeQuestionCache,
         exams,
+        registerCreatedExam,
         examResults,
         paymentRequests,
         paymentSettings,

@@ -163,6 +163,40 @@ export interface ServerQuestion extends SanitizedQuestion {
   explanationEn: string;
 }
 
+export interface SanitizedPreviousYearQuestion {
+  id: string;
+  examYear: number;
+  subjectId: string;
+  topicId?: string;
+  questionBn: string;
+  questionEn: string;
+  optionsBn: string[];
+  optionsEn: string[];
+  legalReference?: string;
+  difficulty: 'easy' | 'medium' | 'hard';
+  status: 'draft' | 'reviewed' | 'published';
+  createdAt: string;
+  updatedAt: string;
+  createdBy?: string;
+}
+
+export interface PreviousYearQuestionKeyRecord {
+  id: string;
+  examYear: number;
+  subjectId: string;
+  correctOptionIndex: number;
+  explanationBn: string;
+  explanationEn: string;
+  legalReference?: string;
+  updatedAt: string;
+}
+
+export interface ServerPreviousYearQuestion extends SanitizedPreviousYearQuestion {
+  correctOptionIndex: number;
+  explanationBn: string;
+  explanationEn: string;
+}
+
 export class WorkerHttpError extends Error {
   status: number;
   code: string;

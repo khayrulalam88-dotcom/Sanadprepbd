@@ -119,6 +119,26 @@ export interface ServerQuestion extends Question {
   explanationEn: string;
 }
 
+export interface PreviousYearQuestion {
+  id: string;
+  examYear: number;
+  subjectId: string;
+  topicId?: string;
+  questionBn: string;
+  questionEn: string;
+  optionsBn: string[];
+  optionsEn: string[];
+  correctOptionIndex?: number;
+  explanationBn?: string;
+  explanationEn?: string;
+  legalReference?: string;
+  difficulty: QuestionDifficulty;
+  status: QuestionStatus;
+  createdAt: string;
+  updatedAt: string;
+  createdBy?: string;
+}
+
 export type ExamType = 'full_mock' | 'subject_test' | 'practice_quiz' | 'custom_test';
 
 export interface Exam {
@@ -141,6 +161,9 @@ export interface Exam {
   createdAt: string;
   isActive?: boolean; // Admin can toggle active on whichever day
   scheduledDate?: string; // Optional designated launch date (YYYY-MM-DD)
+  questionSource?: 'standard' | 'previous_year_snapshot';
+  sourceYears?: number[];
+  sourceSubjectIds?: string[];
 }
 
 export interface ExamAttempt {

@@ -46,6 +46,7 @@ import {
   type WorkerEnv
 } from './types.ts';
 import { handleQuestionBankSeedRoutes } from './questionBankSeed.ts';
+import { loadExamSnapshotQuestions } from './previousYearBank.ts';
 
 const DEFAULT_PAYMENT_SETTINGS = {
   bkashNumber: '01712607777',
@@ -499,15 +500,36 @@ export async function handlePhase2Routes(
           }
         }
 
-        const { questions: allMatching } = await querySanitizedQuestionsFromD1(db, {
-          subjectId,
-          topicId,
-          difficulty,
-          search,
-          demoOnly
-        });
-        const examQuestions = getQuestionsForExam(targetExam, allMatching as unknown as Question[])
-          .map(q => sanitizeQuestion(q as unknown as SanitizedQuestion));
+        let examQuestions: SanitizedQuestion[];
+        if (targetExam.questionSource === 'previous_year_snapshot') {
+          const allSnapshots = await loadExamSnapshotQuestions(
+            db,
+            userClient,
+            targetExam.id,
+            targetExam.questionIds || []
+          );
+          examQuestions = allSnapshots.filter(q => {
+            if (subjectId && q.subjectId !== subjectId) return false;
+            if (topicId && q.topicId !== topicId) return false;
+            if (difficulty && q.difficulty !== difficulty) return false;
+            if (search) {
+              const s = search.toLowerCase();
+              const hay = `${q.questionBn} ${q.questionEn} ${q.topicId || ''} ${q.legalReference || ''}`.toLowerCase();
+              if (!hay.includes(s)) return false;
+            }
+            return true;
+          });
+        } else {
+          const { questions: allMatching } = await querySanitizedQuestionsFromD1(db, {
+            subjectId,
+            topicId,
+            difficulty,
+            search,
+            demoOnly
+          });
+          examQuestions = getQuestionsForExam(targetExam, allMatching as unknown as Question[])
+            .map(q => sanitizeQuestion(q as unknown as SanitizedQuestion));
+        }
         const total = examQuestions.length;
 
         if (safeLimit !== undefined) {

@@ -173,6 +173,24 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Previous Year Question Bank (2012 onward, 7 subjects) — Staging Owner Admin only
+    match /previousYearQuestions/{questionId} {
+      allow read, write: if isOwnerAccount();
+    }
+
+    match /previousYearQuestionKeys/{questionId} {
+      allow read, write: if isOwnerAccount();
+    }
+
+    // Immutable Model Test snapshots created from Previous Year Question Bank — Staging Owner Admin only
+    match /examQuestionSnapshots/{snapshotId} {
+      allow read, write: if isOwnerAccount();
+    }
+
+    match /examQuestionKeySnapshots/{snapshotId} {
+      allow read, write: if isOwnerAccount();
+    }
+
     // ---------------------------------------------------------
     // 7. EXAM ATTEMPTS & RESULTS (Trusted Backend / Owner Only Writes)
     // ---------------------------------------------------------

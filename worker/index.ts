@@ -38,6 +38,7 @@ import {
   syncEdgeRecordsWithOwnerFirestore
 } from './paymentsAndAdmin.ts';
 import { handleExamsAndResultsRoutes } from './examsAndResults.ts';
+import { handlePreviousYearBankRoutes } from './previousYearBank.ts';
 
 export { assertOwnerAdmin, isOwnerUser };
 
@@ -711,6 +712,31 @@ export function createWorkerHandler(deps?: WorkerDependencies) {
           jsonResponse(paymentAdminResult.status, paymentAdminResult.payload, {
             ...rateLimitHeaders,
             ...(paymentAdminResult.headers || {})
+          }),
+          request,
+          pathname,
+          isProduction,
+          corsOrigin
+        );
+      }
+
+      const pyqResult = await handlePreviousYearBankRoutes({
+        request,
+        url,
+        pathname,
+        method,
+        env,
+        projectId,
+        nowMs,
+        firestoreClient,
+        jwksFetcher: deps?.jwksFetcher,
+        tokenVerifier: deps?.tokenVerifier
+      });
+      if (pyqResult) {
+        return withStandardHeaders(
+          jsonResponse(pyqResult.status, pyqResult.payload, {
+            ...rateLimitHeaders,
+            ...(pyqResult.headers || {})
           }),
           request,
           pathname,

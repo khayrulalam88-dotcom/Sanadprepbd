@@ -38,12 +38,14 @@ import {
   Play,
   TrendingUp,
   DollarSign,
-  Receipt
+  Receipt,
+  History
 } from 'lucide-react';
 import { Question, QuestionDifficulty, QuestionStatus, Exam, SubscriptionPackage, ExamDateConfig } from '../types';
 import { BulkImportModal } from './BulkImportModal';
 import { EditUserModal, EditableUserData } from './EditUserModal';
 import { AdminCreateExamModal } from './AdminCreateExamModal';
+import { PreviousYearQuestionBankAdmin } from './PreviousYearQuestionBankAdmin';
 import { auth, OWNER_ADMIN_EMAIL, isVerifiedOwnerAccount, resolveFrontendOwnerAdminUid } from '../lib/firebase';
 import { buildManualQuestionInput } from '../lib/adminQuestionHelpers';
 import { buildExamResultsCsv } from '../utils/csvExport';
@@ -95,7 +97,7 @@ export const AdminPanel: React.FC = () => {
 
   const [isSyncingEdgeCache, setIsSyncingEdgeCache] = useState<boolean>(false);
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'packages' | 'subscribers' | 'payments' | 'questions' | 'exams' | 'sessions' | 'audit'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'packages' | 'subscribers' | 'payments' | 'questions' | 'previous_year_bank' | 'exams' | 'sessions' | 'audit'>('overview');
 
   // 8 Authoritative Admin Overview Metrics (Section 5 Requirement)
   const totalStudents = React.useMemo(() => {
@@ -819,6 +821,18 @@ export const AdminPanel: React.FC = () => {
           >
             <FileQuestion className="w-4 h-4" />
             <span>{t('প্রশ্ন সম্ভার (Bank)', 'Question Bank')}</span>
+          </button>
+        )}
+
+        {isAdmin && (
+          <button
+            onClick={() => setActiveTab('previous_year_bank')}
+            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'previous_year_bank' ? 'bg-[#102A43] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <History className="w-4 h-4" />
+            <span>{t('বিগত বছরের ব্যাংক (২০১২+)', 'Previous Year Bank (2012+)')}</span>
           </button>
         )}
 
@@ -2267,6 +2281,11 @@ export const AdminPanel: React.FC = () => {
             })}
           </div>
         </div>
+      )}
+
+      {/* TAB 6B: Previous Year Question Bank (2012 Onward, Owner Admin Only) */}
+      {activeTab === 'previous_year_bank' && isAdmin && (
+        <PreviousYearQuestionBankAdmin />
       )}
 
       {/* TAB 7: Exams */}

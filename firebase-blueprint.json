@@ -194,6 +194,70 @@
         "completedAt": { "type": "string" }
       },
       "required": ["userId", "studentName", "examId", "score", "totalMarks", "completedAt"]
+    },
+    "PreviousYearQuestion": {
+      "title": "PreviousYearQuestion",
+      "description": "Previous year Bar Council MCQ (2012 onward) mapped strictly to one of the 7 official subjects",
+      "type": "object",
+      "properties": {
+        "examYear": { "type": "number" },
+        "subjectId": { "type": "string", "maxLength": 64 },
+        "topicId": { "type": "string", "maxLength": 200 },
+        "questionBn": { "type": "string", "maxLength": 1000 },
+        "questionEn": { "type": "string", "maxLength": 1000 },
+        "legalReference": { "type": "string", "maxLength": 300 },
+        "difficulty": { "type": "string", "enum": ["easy", "medium", "hard"] },
+        "status": { "type": "string", "enum": ["draft", "reviewed", "published"] },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["examYear", "subjectId", "questionBn", "difficulty", "status"]
+    },
+    "PreviousYearQuestionKey": {
+      "title": "PreviousYearQuestionKey",
+      "description": "Restricted answer key and explanation for a Previous Year Question Bank record",
+      "type": "object",
+      "properties": {
+        "examYear": { "type": "number" },
+        "subjectId": { "type": "string", "maxLength": 64 },
+        "correctOptionIndex": { "type": "number" },
+        "explanationBn": { "type": "string", "maxLength": 2000 },
+        "explanationEn": { "type": "string", "maxLength": 2000 },
+        "legalReference": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["examYear", "subjectId", "correctOptionIndex"]
+    },
+    "ExamQuestionSnapshot": {
+      "title": "ExamQuestionSnapshot",
+      "description": "Immutable sanitized question snapshot frozen when creating a Model Test from Previous Year Question Bank",
+      "type": "object",
+      "properties": {
+        "examId": { "type": "string", "maxLength": 128 },
+        "questionId": { "type": "string", "maxLength": 128 },
+        "examYear": { "type": "number" },
+        "subjectId": { "type": "string", "maxLength": 64 },
+        "sortOrder": { "type": "number" },
+        "questionBn": { "type": "string", "maxLength": 1000 },
+        "questionEn": { "type": "string", "maxLength": 1000 },
+        "legalReference": { "type": "string", "maxLength": 300 },
+        "difficulty": { "type": "string", "enum": ["easy", "medium", "hard"] }
+      },
+      "required": ["examId", "questionId", "subjectId", "sortOrder", "questionBn"]
+    },
+    "ExamQuestionKeySnapshot": {
+      "title": "ExamQuestionKeySnapshot",
+      "description": "Immutable answer key snapshot frozen when creating a Model Test from Previous Year Question Bank",
+      "type": "object",
+      "properties": {
+        "examId": { "type": "string", "maxLength": 128 },
+        "questionId": { "type": "string", "maxLength": 128 },
+        "correctOptionIndex": { "type": "number" },
+        "explanationBn": { "type": "string", "maxLength": 2000 },
+        "explanationEn": { "type": "string", "maxLength": 2000 },
+        "legalReference": { "type": "string", "maxLength": 300 }
+      },
+      "required": ["examId", "questionId", "correctOptionIndex"]
     }
   },
   "firestore": {
@@ -212,6 +276,22 @@
     "/questionKeys/{questionId}": {
       "schema": { "$ref": "#/entities/QuestionKey" },
       "description": "Restricted MCQ answer keys & explanations (Owner Admin & server only)"
+    },
+    "/previousYearQuestions/{questionId}": {
+      "schema": { "$ref": "#/entities/PreviousYearQuestion" },
+      "description": "Isolated Previous Year Question Bank (2012 onward, 7 canonical subjects)"
+    },
+    "/previousYearQuestionKeys/{questionId}": {
+      "schema": { "$ref": "#/entities/PreviousYearQuestionKey" },
+      "description": "Restricted answer keys for Previous Year Question Bank"
+    },
+    "/examQuestionSnapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/ExamQuestionSnapshot" },
+      "description": "Immutable Model Test question snapshots decoupled from future Question Bank edits"
+    },
+    "/examQuestionKeySnapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/ExamQuestionKeySnapshot" },
+      "description": "Immutable Model Test answer key snapshots decoupled from future Question Bank edits"
     },
     "/exams/{examId}": {
       "schema": { "$ref": "#/entities/Exam" },

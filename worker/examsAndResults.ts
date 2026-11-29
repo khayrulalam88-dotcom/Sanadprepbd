@@ -36,6 +36,10 @@ import {
 } from './questionCache.ts';
 import { resolveExamByIdKeyless } from './catalogAndPractice.ts';
 import {
+  loadExamSnapshotQuestions,
+  loadExamSnapshotQuestionsAndKeys
+} from './previousYearBank.ts';
+import {
   parsePhase3JsonBody,
   type Phase3RouteContext,
   type Phase3RouteResult
@@ -263,10 +267,27 @@ export async function handleExamsAndResultsRoutes(
       }
     }
 
-    await ensureSanitizedQuestionsSyncedD1(db, userClient, { ttlMs, nowMs, isOwner });
-    const { questions: allSanitized } = await querySanitizedQuestionsFromD1(db);
-    const examQuestions = getQuestionsForExam(exam, allSanitized as unknown as Question[])
-      .map(q => sanitizeQuestion(q as unknown as ServerQuestion));
+    let examQuestions: SanitizedQuestion[];
+    if (exam.questionSource === 'previous_year_snapshot') {
+      examQuestions = await loadExamSnapshotQuestions(
+        db,
+        userClient,
+        exam.id,
+        exam.questionIds || []
+      );
+      if (examQuestions.length === 0) {
+        throw new WorkerHttpError(
+          503,
+          'QUESTIONS_UNAVAILABLE',
+          'Snapshot exam questions could not be loaded.'
+        );
+      }
+    } else {
+      await ensureSanitizedQuestionsSyncedD1(db, userClient, { ttlMs, nowMs, isOwner });
+      const { questions: allSanitized } = await querySanitizedQuestionsFromD1(db);
+      examQuestions = getQuestionsForExam(exam, allSanitized as unknown as Question[])
+        .map(q => sanitizeQuestion(q as unknown as ServerQuestion));
+    }
     const resolvedQuestionIds = examQuestions.map(q => q.id);
 
     const durationMinutes = Number(exam.durationMinutes) || 60;
@@ -488,7 +509,14 @@ export async function handleExamsAndResultsRoutes(
       : exam.questionIds || [];
 
     let authoritativeQuestions: ServerQuestion[] = [];
-    if (resolvedIds.length > 0 && resolvedIds.length <= 200) {
+    if (exam.questionSource === 'previous_year_snapshot') {
+      authoritativeQuestions = await loadExamSnapshotQuestionsAndKeys(
+        db,
+        userClient,
+        exam.id,
+        resolvedIds
+      );
+    } else if (resolvedIds.length > 0 && resolvedIds.length <= 200) {
       const [d1QuestionMap, keyMap] = await Promise.all([
         querySanitizedQuestionsByIdsFromD1(db, resolvedIds),
         getAuthoritativeQuestionKeys(db, userClient, resolvedIds, { ttlMs, nowMs })

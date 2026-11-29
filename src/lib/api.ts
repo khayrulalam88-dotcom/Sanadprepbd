@@ -9,7 +9,9 @@ import type {
   LeaderboardEntry,
   PaymentRequest,
   PaymentSettings,
+  PreviousYearQuestion,
   Question,
+  QuestionDifficulty,
   StudentSession,
   Subject,
   SubscriptionPackage,
@@ -529,3 +531,176 @@ export async function apiAdminFetchAuditLogs() {
     requireAuth: true
   });
 }
+
+// ---------------------------------------------------------
+// PREVIOUS YEAR QUESTION BANK API (2012 Onward, 7 Subjects)
+// Strictly Isolated Owner-Admin Endpoints
+// ---------------------------------------------------------
+export interface PreviousYearBankQueryResponse {
+  questions: PreviousYearQuestion[];
+  total: number;
+  totalAll: number;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
+  subjectCounts: Record<string, number>;
+  filteredSubjectCounts: Record<string, number>;
+  yearCounts: Record<string, number>;
+  yearsAvailable: number[];
+  topics: string[];
+  source: 'd1' | 'firestore';
+}
+
+export interface PreviousYearImportItemInput {
+  examYear: number;
+  subjectId: string;
+  topicId?: string;
+  questionBn: string;
+  questionEn?: string;
+  optionsBn: string[];
+  optionsEn?: string[];
+  correctOptionIndex: number;
+  explanationBn?: string;
+  explanationEn?: string;
+  legalReference?: string;
+  difficulty?: QuestionDifficulty;
+}
+
+export interface PreviousYearImportResponse {
+  success: boolean;
+  importedCount: number;
+  duplicateCount: number;
+  invalidCount: number;
+  errors: Array<{ rowIndex: number; message: string }>;
+  duplicates: Array<{ rowIndex: number; questionBn: string; reason: string }>;
+  subjectCounts: Record<string, number>;
+  yearCounts: Record<string, number>;
+  totalAll: number;
+}
+
+export interface PreviousYearModelTestCreateInput {
+  titleBn: string;
+  titleEn: string;
+  descriptionBn?: string;
+  descriptionEn?: string;
+  examType?: 'full_mock' | 'subject_test' | 'practice_quiz' | 'custom_test';
+  durationMinutes: number;
+  negativeMarkRatio?: number;
+  positiveMarkRatio?: number;
+  passThresholdPercentage?: number;
+  isPaid: boolean;
+  isActive: boolean;
+  scheduledDate?: string;
+  selectionMode: 'manual' | 'filtered' | 'random';
+  questionIds?: string[];
+  years?: number[];
+  subjectIds?: string[];
+  topic?: string;
+  difficulty?: QuestionDifficulty;
+  search?: string;
+  randomCount?: number;
+}
+
+export interface PreviousYearModelTestCreateResponse {
+  success: boolean;
+  exam: Exam;
+  selectedCount: number;
+  subjectBreakdown: Record<string, number>;
+  yearBreakdown: Record<string, number>;
+}
+
+export async function apiAdminFetchPreviousYearQuestions(params?: {
+  years?: number[];
+  subjectIds?: string[];
+  topic?: string;
+  difficulty?: QuestionDifficulty | 'all';
+  search?: string;
+  limit?: number;
+  offset?: number;
+}) {
+  const sp = new URLSearchParams();
+  if (params?.years && params.years.length > 0) sp.set('years', params.years.join(','));
+  if (params?.subjectIds && params.subjectIds.length > 0) {
+    sp.set('subjectIds', params.subjectIds.join(','));
+  }
+  if (params?.topic) sp.set('topic', params.topic);
+  if (params?.difficulty && params.difficulty !== 'all') sp.set('difficulty', params.difficulty);
+  if (params?.search) sp.set('search', params.search);
+  if (params?.limit !== undefined) sp.set('limit', String(params.limit));
+  if (params?.offset !== undefined) sp.set('offset', String(params.offset));
+  const qs = sp.toString() ? `?${sp.toString()}` : '';
+  return apiRequest<PreviousYearBankQueryResponse>(`/api/admin/previous-year-bank${qs}`, {
+    requireAuth: true
+  });
+}
+
+export async function apiAdminSavePreviousYearQuestion(
+  q: Partial<PreviousYearQuestion> & {
+    examYear: number;
+    subjectId: string;
+    questionBn: string;
+    optionsBn: string[];
+    correctOptionIndex: number;
+  }
+) {
+  return apiRequest<{
+    success: boolean;
+    question: PreviousYearQuestion;
+    subjectCounts: Record<string, number>;
+    yearCounts: Record<string, number>;
+    totalAll: number;
+  }>('/api/admin/previous-year-bank', {
+    method: 'POST',
+    body: q,
+    requireAuth: true
+  });
+}
+
+export async function apiAdminDeletePreviousYearQuestion(id: string) {
+  return apiRequest<{
+    success: boolean;
+    deletedId: string;
+    subjectCounts: Record<string, number>;
+    yearCounts: Record<string, number>;
+    totalAll: number;
+  }>(`/api/admin/previous-year-bank/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    requireAuth: true
+  });
+}
+
+export async function apiAdminImportPreviousYearQuestions(
+  items: PreviousYearImportItemInput[],
+  skipDuplicates = true
+) {
+  return apiRequest<PreviousYearImportResponse>('/api/admin/previous-year-bank/import', {
+    method: 'POST',
+    body: { items, skipDuplicates },
+    requireAuth: true
+  });
+}
+
+export async function apiAdminCreatePreviousYearModelTest(
+  payload: PreviousYearModelTestCreateInput
+) {
+  return apiRequest<PreviousYearModelTestCreateResponse>('/api/admin/previous-year-bank/model-test', {
+    method: 'POST',
+    body: payload,
+    requireAuth: true
+  });
+}
+
+export async function apiAdminSyncPreviousYearBank() {
+  return apiRequest<{
+    success: boolean;
+    questionCount: number;
+    synced: boolean;
+    subjectCounts: Record<string, number>;
+    yearCounts: Record<string, number>;
+    totalAll: number;
+  }>('/api/admin/previous-year-bank/sync-cache', {
+    method: 'POST',
+    requireAuth: true
+  });
+}
+
