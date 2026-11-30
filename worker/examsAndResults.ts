@@ -8,8 +8,10 @@ import type {
 } from '../src/types/index.ts';
 import { getQuestionsForExam } from '../src/utils/modelTestGenerator.ts';
 import { calculateExamScore } from '../src/utils/scoring.ts';
+import { toPublicLeaderboardEntry } from '../src/utils/leaderboardProjection.ts';
 import {
   authenticateFirebaseRequest,
+  extractBearerToken,
   isOwnerUser
 } from './firebaseAuth.ts';
 import {
@@ -128,21 +130,46 @@ export async function handleExamsAndResultsRoutes(
   const nowIso = new Date(nowMs).toISOString();
 
   // ---------------------------------------------------------
-  // 1. PUBLIC LEADERBOARD (Top 50 merit ranking, merged Firestore + D1)
+  // 1. PUBLIC LEADERBOARD (Top 50 sanitized merit ranking; no internal IDs)
   // ---------------------------------------------------------
   if (pathname === '/api/leaderboard' && method === 'GET') {
     const examId = url.searchParams.get('examId')?.trim();
+
+    // Only query Firestore /leaderboard when an authenticated Owner Admin token is present,
+    // since Firestore /leaderboard is restricted to Owner-only reads; public requests read D1.
+    let ownerClient = null as ReturnType<typeof firestoreClient.withToken> | null;
+    const bearer = extractBearerToken(ctx.request);
+    if (bearer) {
+      try {
+        const authUser = await authenticateFirebaseRequest(ctx.request, {
+          projectId,
+          environment: env.ENVIRONMENT,
+          jwksFetcher: ctx.jwksFetcher,
+          tokenVerifier: ctx.tokenVerifier,
+          nowMs
+        });
+        if (isOwnerUser(authUser, env)) {
+          ownerClient = firestoreClient.withToken(authUser.idToken);
+        }
+      } catch {
+        // Ignore invalid optional tokens on public merit endpoint
+      }
+    }
+
     const [fsDocs, d1Entries] = await Promise.all([
-      (examId && examId !== 'all'
-        ? firestoreClient.runQuery<Record<string, unknown>>({
-            collection: 'leaderboard',
-            where: [{ field: 'examId', op: 'EQUAL', value: examId }]
-          })
-        : firestoreClient.listDocuments<Record<string, unknown>>('leaderboard', {
-            pageSize: 500,
-            maxPages: 5
-          })
-      ).catch(() => [] as Array<Record<string, unknown> & { id: string }>),
+      ownerClient
+        ? (examId && examId !== 'all'
+            ? ownerClient.runQuery<Record<string, unknown>>({
+                collection: 'leaderboard',
+                where: [{ field: 'examId', op: 'EQUAL', value: examId }]
+              })
+            : ownerClient.listDocuments<Record<string, unknown>>('leaderboard', {
+                pageSize: 500,
+                maxPages: 5,
+                fallbackToRunQueryOn403: true
+              })
+          ).catch(() => [] as Array<Record<string, unknown> & { id: string }>)
+        : Promise.resolve([] as Array<Record<string, unknown> & { id: string }>),
       listLeaderboardEntriesD1(db, examId)
     ]);
 
@@ -168,7 +195,9 @@ export async function handleExamsAndResultsRoutes(
         Number(b.score ?? 0) - Number(a.score ?? 0) ||
         Number(a.timeSpentSeconds ?? 0) - Number(b.timeSpentSeconds ?? 0)
     );
-    const top50 = entries.slice(0, 50).map((e, i) => ({ ...e, rank: i + 1 }));
+    const top50 = entries
+      .slice(0, 50)
+      .map((e, i) => toPublicLeaderboardEntry(e as unknown as Record<string, unknown>, i + 1));
     return { status: 200, payload: { leaderboard: top50 } };
   }
 
@@ -519,12 +548,12 @@ export async function handleExamsAndResultsRoutes(
     } else if (resolvedIds.length > 0 && resolvedIds.length <= 200) {
       const [d1QuestionMap, keyMap] = await Promise.all([
         querySanitizedQuestionsByIdsFromD1(db, resolvedIds),
-        getAuthoritativeQuestionKeys(db, userClient, resolvedIds, { ttlMs, nowMs })
+        getAuthoritativeQuestionKeys(db, userClient, resolvedIds, { ttlMs, nowMs, isOwner })
       ]);
 
       const missingQuestionIds = resolvedIds.filter(qId => !d1QuestionMap.has(qId));
       const fsQuestionMap =
-        missingQuestionIds.length > 0
+        missingQuestionIds.length > 0 && isOwner
           ? await userClient
               .batchGetDocuments<Record<string, unknown>>(
                 missingQuestionIds.map(qId => ({ collection: 'questions', docId: qId }))
@@ -550,7 +579,7 @@ export async function handleExamsAndResultsRoutes(
         db,
         userClient,
         selectedSanitized.map(q => q.id),
-        { ttlMs, nowMs }
+        { ttlMs, nowMs, isOwner }
       );
       authoritativeQuestions = selectedSanitized.map(q =>
         hydrateQuestionDoc(q.id, q as unknown as SanitizedQuestion, keyMap.get(q.id))

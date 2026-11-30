@@ -873,6 +873,16 @@ describe('Phase 4.5 — Tasks 4 & 5: Cache TTL, Pagination, Empty-Cache Guard, C
 
   test('/api/subjects/counts and /api/questions pagination work without leaking keys or downloading full bank', async () => {
     const env = makeEnv();
+    const ownerToken = await issueOwnerToken();
+    const syncRes = await workerHandler(
+      new Request('https://app.example/api/admin/questions/sync-cache', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${ownerToken}` }
+      }),
+      env
+    );
+    assert.equal(syncRes.status, 200);
+
     const countsRes = await workerHandler(new Request('https://app.example/api/subjects/counts'), env);
     assert.equal(countsRes.status, 200);
     const countsBody = (await countsRes.json()) as { counts: Record<string, number>; total: number };
@@ -978,18 +988,37 @@ describe('Phase 4.5 — Tasks 4 & 5: Cache TTL, Pagination, Empty-Cache Guard, C
     );
     assert.equal(coldCreateRes.status, 200);
 
-    const countsRes = await workerHandler(new Request('https://app.example/api/subjects/counts'), env);
-    const countsBody = (await countsRes.json()) as { total: number; counts: Record<string, number> };
-    assert.equal(countsBody.total, 16);
-    assert.equal(countsBody.counts.sub_cpc, 11);
+    // End-to-end check: Owner creates question on cold empty D1, subsequent Owner counts syncs all 15 + 1 = 16
+    // and anonymous counts reads cleanly from the newly warmed D1 without hitting Firestore
+    const ownerCountsRes = await workerHandler(
+      new Request('https://app.example/api/subjects/counts', {
+        headers: { Authorization: `Bearer ${ownerToken}` }
+      }),
+      env
+    );
+    const ownerCountsBody = (await ownerCountsRes.json()) as { total: number; counts: Record<string, number> };
+    assert.equal(ownerCountsBody.total, 16);
+    assert.equal(ownerCountsBody.counts.sub_cpc, 11);
+
+    const anonCountsRes = await workerHandler(new Request('https://app.example/api/subjects/counts'), env);
+    assert.equal(anonCountsRes.status, 200);
+    const anonCountsBody = (await anonCountsRes.json()) as { total: number; counts: Record<string, number> };
+    assert.equal(anonCountsBody.total, 16);
+    assert.equal(anonCountsBody.counts.sub_cpc, 11);
   });
 
   test('Owner CRUD invalidates/updates D1 cache & versionToken across create, update, and delete', async () => {
     const env = makeEnv();
     const ownerToken = await issueOwnerToken();
 
-    // Warm D1 cache first
-    await workerHandler(new Request('https://app.example/api/subjects/counts'), env);
+    // Warm D1 cache first via Owner
+    const warmCountsRes = await workerHandler(
+      new Request('https://app.example/api/subjects/counts', {
+        headers: { Authorization: `Bearer ${ownerToken}` }
+      }),
+      env
+    );
+    assert.equal(warmCountsRes.status, 200);
 
     // Owner creates new question
     const createRes = await workerHandler(

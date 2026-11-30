@@ -212,14 +212,36 @@ export async function handlePhase2Routes(
     return { status: 200, payload: { subjects } };
   }
 
-  if (pathname === '/api/subjects/counts' && method === 'GET') {
+  const resolveOptionalOwnerClient = async (): Promise<FirestoreRestClient | null> => {
     const bearer = extractBearerToken(ctx.request);
-    const readerClient = bearer ? firestoreClient.withToken(bearer) : firestoreClient;
-    await ensureSanitizedQuestionsSyncedD1(db, readerClient, {
-      ttlMs,
-      nowMs,
-      allowEmptyOnForbidden: true
-    });
+    if (!bearer) return null;
+    try {
+      const authUser = await authenticateFirebaseRequest(ctx.request, {
+        projectId,
+        environment: env.ENVIRONMENT,
+        jwksFetcher: ctx.jwksFetcher,
+        tokenVerifier: ctx.tokenVerifier,
+        nowMs
+      });
+      if (isOwnerUser(authUser, env)) {
+        return firestoreClient.withToken(authUser.idToken);
+      }
+    } catch {
+      // Public endpoints fall back to D1 if optional token is absent or invalid
+    }
+    return null;
+  };
+
+  if (pathname === '/api/subjects/counts' && method === 'GET') {
+    const ownerClient = await resolveOptionalOwnerClient();
+    if (ownerClient) {
+      await ensureSanitizedQuestionsSyncedD1(db, ownerClient, {
+        ttlMs,
+        nowMs,
+        isOwner: true,
+        allowEmptyOnForbidden: true
+      });
+    }
     const { counts, total } = await getSubjectQuestionCountsFromD1(db);
     return { status: 200, payload: { counts, total } };
   }
@@ -239,13 +261,15 @@ export async function handlePhase2Routes(
       throw new WorkerHttpError(404, 'SUBJECT_NOT_FOUND', 'Subject not found.');
     }
 
-    const bearer = extractBearerToken(ctx.request);
-    const readerClient = bearer ? firestoreClient.withToken(bearer) : firestoreClient;
-    await ensureSanitizedQuestionsSyncedD1(db, readerClient, {
-      ttlMs,
-      nowMs,
-      allowEmptyOnForbidden: true
-    });
+    const ownerClient = await resolveOptionalOwnerClient();
+    if (ownerClient) {
+      await ensureSanitizedQuestionsSyncedD1(db, ownerClient, {
+        ttlMs,
+        nowMs,
+        isOwner: true,
+        allowEmptyOnForbidden: true
+      });
+    }
 
     const topicRows = await db
       .prepare(
@@ -324,8 +348,14 @@ export async function handlePhase2Routes(
 
   if (pathname === '/api/payment-settings' && method === 'GET') {
     const [payDoc, supDoc] = await Promise.all([
-      firestoreClient.getDocument<Record<string, unknown>>('config', 'paymentSettings'),
-      firestoreClient.getDocument<Record<string, unknown>>('config', 'supportSettings')
+      firestoreClient.getDocument<Record<string, unknown>>('config', 'paymentSettings').catch(err => {
+        if (isTransientFirestoreReadError(err)) return null;
+        throw err;
+      }),
+      firestoreClient.getDocument<Record<string, unknown>>('config', 'supportSettings').catch(err => {
+        if (isTransientFirestoreReadError(err)) return null;
+        throw err;
+      })
     ]);
     const paymentSettings = {
       ...DEFAULT_PAYMENT_SETTINGS,
@@ -343,7 +373,12 @@ export async function handlePhase2Routes(
   }
 
   if (pathname === '/api/support-settings' && method === 'GET') {
-    const supDoc = await firestoreClient.getDocument<Record<string, unknown>>('config', 'supportSettings');
+    const supDoc = await firestoreClient
+      .getDocument<Record<string, unknown>>('config', 'supportSettings')
+      .catch(err => {
+        if (isTransientFirestoreReadError(err)) return null;
+        throw err;
+      });
     const supportSettings = {
       ...DEFAULT_SUPPORT_SETTINGS,
       ...(supDoc || {})
@@ -471,12 +506,6 @@ export async function handlePhase2Routes(
     const isOwner = isOwnerUser(authUser, env);
     const userClient = firestoreClient.withToken(authUser.idToken);
 
-    await ensureSanitizedQuestionsSyncedD1(db, userClient, {
-      ttlMs,
-      nowMs,
-      isOwner
-    });
-
     if (examId) {
       const targetExam = await resolveExamByIdKeyless(db, userClient, examId);
       if (targetExam) {
@@ -520,6 +549,11 @@ export async function handlePhase2Routes(
             return true;
           });
         } else {
+          await ensureSanitizedQuestionsSyncedD1(db, userClient, {
+            ttlMs,
+            nowMs,
+            isOwner
+          });
           const { questions: allMatching } = await querySanitizedQuestionsFromD1(db, {
             subjectId,
             topicId,
@@ -548,6 +582,12 @@ export async function handlePhase2Routes(
         return { status: 200, payload: { questions: examQuestions, total } };
       }
     }
+
+    await ensureSanitizedQuestionsSyncedD1(db, userClient, {
+      ttlMs,
+      nowMs,
+      isOwner
+    });
 
     const { questions, total } = await querySanitizedQuestionsFromD1(db, {
       subjectId,
@@ -732,7 +772,11 @@ export async function handlePhase2Routes(
       }
     }
 
-    const keyMap = await getAuthoritativeQuestionKeys(db, userClient, [questionId], { ttlMs, nowMs });
+    const keyMap = await getAuthoritativeQuestionKeys(db, userClient, [questionId], {
+      ttlMs,
+      nowMs,
+      isOwner
+    });
     const qKey = keyMap.get(questionId);
     if (!qKey) {
       throw new WorkerHttpError(404, 'QUESTION_NOT_FOUND', 'Question answer key not found.');

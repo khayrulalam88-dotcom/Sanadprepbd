@@ -920,6 +920,16 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite', async () => {
       FIREBASE_DATABASE_ID: EXPECTED_FIREBASE_DATABASE_ID
     };
 
+    const ownerToken = await makeToken(OWNER_ADMIN_UID, OWNER_ADMIN_EMAIL, 'Khayrul Alam');
+    const syncWarmRes = await handler(
+      new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/admin/questions/sync-cache', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${ownerToken}` }
+      }),
+      env
+    );
+    assert.equal(syncWarmRes.status, 200);
+
     const freeSess = await loginStudent(handler, env, freeStudentToken, 'Free Student');
     const proSess = await loginStudent(handler, env, proStudentToken, 'Pro Student');
 
@@ -1083,17 +1093,23 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite', async () => {
     const submitFreeJson = (await submitFreeRes.json()) as { result: { finalScore: number } };
     assert.equal(submitFreeJson.result.finalScore, -1.25);
 
-    // Leaderboard ranked highest score first
+    // Leaderboard ranked highest score first and strictly omits internal identifiers
     const lbRes = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/leaderboard'),
       env
     );
     assert.equal(lbRes.status, 200);
-    const lbJson = (await lbRes.json()) as { leaderboard: Array<{ userId: string; score: number; rank: number }> };
+    const lbJson = (await lbRes.json()) as {
+      leaderboard: Array<Record<string, unknown> & { studentName: string; score: number; rank: number }>;
+    };
     assert.equal(lbJson.leaderboard.length, 2);
-    assert.equal(lbJson.leaderboard[0].userId, 'student_pro');
+    assert.equal('userId' in lbJson.leaderboard[0], false);
+    assert.equal('id' in lbJson.leaderboard[0], false);
+    assert.equal('examId' in lbJson.leaderboard[0], false);
+    assert.equal(lbJson.leaderboard[0].studentName, 'Pro Student');
     assert.equal(lbJson.leaderboard[0].score, 9);
     assert.equal(lbJson.leaderboard[0].rank, 1);
+    assert.equal(lbJson.leaderboard[1].studentName, 'Free Student');
     assert.equal(lbJson.leaderboard[1].score, -1.25);
 
     // Exam results cross-user isolation
@@ -1116,7 +1132,6 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite', async () => {
     // D1 persisted exam results & Owner /api/admin/sync-edge-cache replicates them to Firestore cleanly
     const proD1Results = await listExamResultsByUserD1(db, 'student_pro');
     assert.equal(proD1Results.length, 1);
-    const ownerToken = await makeToken(OWNER_ADMIN_UID, OWNER_ADMIN_EMAIL, 'Khayrul Alam');
     const syncRes = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/admin/sync-edge-cache', {
         method: 'POST',

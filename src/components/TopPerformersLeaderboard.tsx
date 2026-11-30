@@ -1,6 +1,7 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
-import { LeaderboardEntry } from '../types';
+import { apiFetchLeaderboard } from '../lib/api';
+import { PublicLeaderboardEntry } from '../types';
 import { 
   Trophy, 
   Medal, 
@@ -30,28 +31,67 @@ export const TopPerformersLeaderboard: React.FC<Props> = ({
   limitEntries,
   showPodiumOnly = false 
 }) => {
-  const { 
-    language, 
-    t, 
-    currentUser, 
-    leaderboardEntries, 
-    exams, 
-    startExam,
-    openSubscriptionModal,
-    activeSubscription
+  const {
+    language,
+    t,
+    leaderboardEntries,
+    examResults,
+    exams,
+    startExam
   } = useApp();
 
   const [selectedExamId, setSelectedExamId] = useState<string>('all');
   const [selectedTimeframe, setSelectedTimeframe] = useState<'all' | 'week'>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [examFilteredEntries, setExamFilteredEntries] = useState<PublicLeaderboardEntry[] | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (selectedExamId === 'all') {
+      setExamFilteredEntries(null);
+      return;
+    }
+    apiFetchLeaderboard(selectedExamId)
+      .then(res => {
+        if (active && res.ok && res.data?.leaderboard) {
+          setExamFilteredEntries(res.data.leaderboard);
+        } else if (active) {
+          setExamFilteredEntries(null);
+        }
+      })
+      .catch(() => {
+        if (active) setExamFilteredEntries(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedExamId]);
+
+  const isOwnLeaderboardEntry = useCallback(
+    (entry: PublicLeaderboardEntry): boolean => {
+      return examResults.some(
+        r =>
+          r.submittedAt === entry.completedAt &&
+          r.finalScore === entry.score &&
+          r.timeSpentSeconds === entry.timeSpentSeconds &&
+          (r.examTitleEn === entry.examTitleEn || r.examTitleBn === entry.examTitleBn)
+      );
+    },
+    [examResults]
+  );
 
   // Filtered and sorted leaderboard entries
   const filteredEntries = useMemo(() => {
-    let list = [...leaderboardEntries];
+    let list = [...(selectedExamId !== 'all' && examFilteredEntries ? examFilteredEntries : leaderboardEntries)];
 
-    // Filter by Exam
-    if (selectedExamId !== 'all') {
-      list = list.filter(e => e.examId === selectedExamId);
+    // Filter by Exam title fallback when examFilteredEntries is unavailable
+    if (selectedExamId !== 'all' && !examFilteredEntries) {
+      const selectedExam = exams.find(ex => ex.id === selectedExamId);
+      if (selectedExam) {
+        list = list.filter(
+          e => e.examTitleEn === selectedExam.titleEn || e.examTitleBn === selectedExam.titleBn
+        );
+      }
     }
 
     // Filter by Timeframe (This Week vs All Time)
@@ -63,8 +103,8 @@ export const TopPerformersLeaderboard: React.FC<Props> = ({
     // Filter by Search Query
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
-      list = list.filter(e => 
-        e.studentName.toLowerCase().includes(q) || 
+      list = list.filter(e =>
+        e.studentName.toLowerCase().includes(q) ||
         e.examTitleBn.toLowerCase().includes(q) ||
         e.examTitleEn.toLowerCase().includes(q)
       );
@@ -87,20 +127,17 @@ export const TopPerformersLeaderboard: React.FC<Props> = ({
     }
 
     return ranked;
-  }, [leaderboardEntries, selectedExamId, selectedTimeframe, searchQuery, limitEntries]);
+  }, [leaderboardEntries, examFilteredEntries, exams, selectedExamId, selectedTimeframe, searchQuery, limitEntries]);
 
   // Top 3 for Podium
   const top1 = filteredEntries[0] || null;
   const top2 = filteredEntries[1] || null;
   const top3 = filteredEntries[2] || null;
 
-  // Remaining entries (Rank 4+)
-  const restEntries = filteredEntries.slice(3);
-
-  // Check if current user is in leaderboard
+  // Check if current user is in leaderboard using their own examResults
   const currentUserRankEntry = useMemo(() => {
-    return filteredEntries.find(e => e.userId === currentUser.uid);
-  }, [filteredEntries, currentUser.uid]);
+    return filteredEntries.find(e => isOwnLeaderboardEntry(e));
+  }, [filteredEntries, isOwnLeaderboardEntry]);
 
   const formatDuration = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
@@ -332,12 +369,12 @@ export const TopPerformersLeaderboard: React.FC<Props> = ({
 
           <div className="overflow-hidden rounded-2xl border border-slate-200 shadow-2xs">
             <div className="divide-y divide-slate-100">
-              {filteredEntries.map((entry) => {
-                const isCurrentUser = entry.userId === currentUser.uid;
-                
+              {filteredEntries.map((entry, idx) => {
+                const isCurrentUser = isOwnLeaderboardEntry(entry);
+
                 return (
-                  <div 
-                    key={entry.id}
+                  <div
+                    key={`${entry.rank ?? idx}-${entry.studentName}-${entry.completedAt}-${entry.score}`}
                     className={`flex items-center justify-between p-3.5 sm:p-4 text-xs sm:text-sm transition ${
                       isCurrentUser 
                         ? 'bg-amber-50/80 border-l-4 border-l-[#D4AF37] font-semibold' 

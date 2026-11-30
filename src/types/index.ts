@@ -324,3 +324,19 @@ export interface LeaderboardEntry {
   completedAt: string; // ISO string
   rank?: number;
 }
+
+export interface PublicLeaderboardEntry {
+  rank?: number;
+  studentName: string;
+  examTitleBn: string;
+  examTitleEn: string;
+  score: number;
+  totalMarks: number;
+  percentage: number;
+  correctAnswersCount: number;
+  incorrectAnswersCount: number;
+  unansweredCount: number;
+  timeSpentSeconds: number;
+  completedAt: string; // ISO string
+}
+

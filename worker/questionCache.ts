@@ -199,7 +199,7 @@ export async function getD1QuestionBankMeta(db: D1Database): Promise<MetaRow | n
 export async function checkD1QuestionCacheFreshness(
   db: D1Database,
   firestoreClient: FirestoreRestClient,
-  options?: { ttlMs?: number; nowMs?: number }
+  options?: { ttlMs?: number; nowMs?: number; isOwner?: boolean }
 ): Promise<{ fresh: boolean; remoteVersionToken: string; localMeta: MetaRow | null; staleFallback?: boolean }> {
   const ttlMs = options?.ttlMs ?? DEFAULT_QUESTION_BANK_CACHE_TTL_MS;
   const nowMs = options?.nowMs ?? Date.now();
@@ -218,7 +218,24 @@ export async function checkD1QuestionCacheFreshness(
     }
   }
 
-  // Single public Firestore document read to check authoritative version
+  // Non-owners cannot read Owner-only config/questionBankVersion in Firestore;
+  // serve D1 cache cleanly when populated without wasting unpermitted Firestore calls.
+  if (!options?.isOwner) {
+    if (localMeta && localMeta.question_count > 0 && localMeta.version_token !== '__invalidated__') {
+      return {
+        fresh: true,
+        remoteVersionToken: localMeta.version_token,
+        localMeta
+      };
+    }
+    return {
+      fresh: false,
+      remoteVersionToken: localMeta?.version_token || '__uninitialized__',
+      localMeta
+    };
+  }
+
+  // Single Owner-authenticated Firestore document read to check authoritative version
   let remote: { version: number; versionToken: string; updatedAt?: string };
   try {
     remote = await getRemoteQuestionBankVersion(firestoreClient);
@@ -498,7 +515,11 @@ export async function ensureSanitizedQuestionsSyncedD1(
   const ttlMs = options?.ttlMs ?? DEFAULT_QUESTION_BANK_CACHE_TTL_MS;
 
   if (!options?.bypassCache) {
-    const check = await checkD1QuestionCacheFreshness(db, firestoreClient, { ttlMs, nowMs });
+    const check = await checkD1QuestionCacheFreshness(db, firestoreClient, {
+      ttlMs,
+      nowMs,
+      isOwner: options?.isOwner
+    });
     if (check.fresh) {
       return {
         versionToken: check.remoteVersionToken,
@@ -506,6 +527,26 @@ export async function ensureSanitizedQuestionsSyncedD1(
         ...(check.staleFallback ? { staleFallback: true } : {})
       };
     }
+  }
+
+  if (!options?.isOwner) {
+    const localMeta = await getD1QuestionBankMeta(db);
+    const countRow = await db
+      .prepare(`SELECT COUNT(*) AS cnt FROM question_bank_cache`)
+      .first<{ cnt: number }>();
+    const existingCount = Number(countRow?.cnt ?? 0);
+    if (existingCount > 0 || options?.allowEmptyOnForbidden) {
+      return {
+        versionToken: localMeta?.version_token || '__cached__',
+        fromCache: true,
+        ...(existingCount === 0 ? { staleFallback: true } : {})
+      };
+    }
+    throw new WorkerHttpError(
+      503,
+      'QUESTION_CACHE_WARMING_REQUIRED',
+      'প্রশ্নভাণ্ডার এজ ক্যাশ এখনো প্রস্তুত নয়। অনুগ্রহ করে অ্যাডমিন লগইন করে প্রশ্ন সিঙ্ক করুন।'
+    );
   }
 
   const inflight = inFlightSanitizedSync.get(db);
@@ -908,7 +949,7 @@ export async function getAuthoritativeQuestionKeys(
   db: D1Database,
   firestoreClient: FirestoreRestClient,
   questionIds: string[],
-  options?: { ttlMs?: number; nowMs?: number; allowRemoteFetch?: boolean }
+  options?: { ttlMs?: number; nowMs?: number; allowRemoteFetch?: boolean; isOwner?: boolean }
 ): Promise<Map<string, QuestionKeyRecord>> {
   const out = new Map<string, QuestionKeyRecord>();
   const uniqueIds = Array.from(new Set(questionIds.map(id => String(id).trim()).filter(Boolean)));
@@ -917,12 +958,12 @@ export async function getAuthoritativeQuestionKeys(
   const localMeta = await getD1QuestionBankMeta(db);
   const isInvalidated = localMeta?.version_token === '__invalidated__';
 
-  if (!isInvalidated || options?.allowRemoteFetch === false) {
+  if (!isInvalidated || options?.allowRemoteFetch === false || !options?.isOwner) {
     await readQuestionKeysBatchD1(db, uniqueIds, out);
   }
 
   const missingIds = uniqueIds.filter(id => !out.has(id));
-  if (missingIds.length === 0 || options?.allowRemoteFetch === false) {
+  if (missingIds.length === 0 || options?.allowRemoteFetch === false || !options?.isOwner) {
     return out;
   }
 
@@ -931,7 +972,8 @@ export async function getAuthoritativeQuestionKeys(
     try {
       const freshness = await checkD1QuestionCacheFreshness(db, firestoreClient, {
         ttlMs: options?.ttlMs,
-        nowMs: options?.nowMs
+        nowMs: options?.nowMs,
+        isOwner: true
       });
       versionTokenForWrite = freshness.remoteVersionToken;
       if (freshness.fresh) {

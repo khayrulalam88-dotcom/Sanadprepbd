@@ -206,10 +206,10 @@ service cloud.firestore {
     }
 
     // ---------------------------------------------------------
-    // 8. LEADERBOARD (Public merit list; Server-Authoritative Writes)
+    // 8. LEADERBOARD (Owner-Only Direct Reads; Public API Projection Only)
     // ---------------------------------------------------------
     match /leaderboard/{entryId} {
-      allow read: if true;
+      allow read: if isOwnerAccount();
       allow create, update, delete: if isOwnerAccount();
     }
 
@@ -234,7 +234,8 @@ service cloud.firestore {
     }
 
     match /config/{configId} {
-      allow read: if true;
+      allow get: if isOwnerAccount() || (configId in ['examDate', 'paymentSettings', 'supportSettings']);
+      allow list: if isOwnerAccount();
       allow write: if isOwnerAccount();
     }
 

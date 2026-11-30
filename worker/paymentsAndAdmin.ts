@@ -49,6 +49,7 @@ import {
   revokeUserSessionsByAdminD1,
   upsertExamCacheD1,
   upsertExamsBatchD1,
+  upsertLeaderboardEntriesFromFirestoreD1,
   upsertPaymentRequestD1,
   upsertSubscriptionD1,
   validateAndTouchSessionD1,
@@ -280,6 +281,22 @@ export async function syncEdgeRecordsWithOwnerFirestore(
       markLeaderboardSyncedD1(db, unsyncedLeaderboard.map(l => l.id)),
       markAuditLogsSyncedD1(db, unsyncedAudits.map(a => a.id))
     ]);
+  }
+
+  // Also backfill any pre-existing Firestore leaderboard records into D1 edge_leaderboard
+  // so public /api/leaderboard served from D1 preserves historical merit rankings.
+  const fsLeaderboard = await ownerClient
+    .listDocuments<Record<string, unknown>>('leaderboard', {
+      pageSize: 500,
+      maxPages: 5,
+      fallbackToRunQueryOn403: true
+    })
+    .catch(() => [] as Array<Record<string, unknown> & { id: string }>);
+  if (fsLeaderboard.length > 0) {
+    await upsertLeaderboardEntriesFromFirestoreD1(
+      db,
+      fsLeaderboard as unknown as import('../src/types/index.ts').LeaderboardEntry[]
+    ).catch(() => undefined);
   }
 
   return {

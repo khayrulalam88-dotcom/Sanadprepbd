@@ -10,6 +10,7 @@ import type {
   PaymentRequest,
   PaymentSettings,
   PreviousYearQuestion,
+  PublicLeaderboardEntry,
   Question,
   QuestionDifficulty,
   StudentSession,
@@ -179,13 +180,13 @@ export async function apiFetchPublicCatalog() {
     apiRequest<{ examDateConfig: ExamDateConfig }>('/api/exam-config'),
     apiRequest<{ paymentSettings: PaymentSettings; supportSettings: SupportContactSettings }>('/api/payment-settings'),
     apiRequest<{ subjects: Subject[] }>('/api/subjects'),
-    apiRequest<{ leaderboard: LeaderboardEntry[] }>('/api/leaderboard')
+    apiRequest<{ leaderboard: PublicLeaderboardEntry[] }>('/api/leaderboard')
   ]);
 }
 
 export async function apiFetchLeaderboard(examId?: string) {
   const qs = examId && examId !== 'all' ? `?examId=${encodeURIComponent(examId)}` : '';
-  return apiRequest<{ leaderboard: LeaderboardEntry[] }>(`/api/leaderboard${qs}`);
+  return apiRequest<{ leaderboard: PublicLeaderboardEntry[] }>(`/api/leaderboard${qs}`);
 }
 
 export async function apiFetchSubjectQuestionCounts() {

@@ -505,11 +505,23 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & 
       return data.sessionId;
     };
 
-    return { db, stub, handler, env, establishSession };
+    const syncCacheAsOwner = async () => {
+      const res = await handler(
+        new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/admin/questions/sync-cache', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${ownerToken}` }
+        }),
+        env
+      );
+      assert.equal(res.status, 200);
+    };
+
+    return { db, stub, handler, env, establishSession, syncCacheAsOwner };
   }
 
   test('1. Public subject, chapter, package, settings, and exam catalog APIs return canonical data without keys', async () => {
-    const { handler, env } = await buildTestHarness();
+    const { handler, env, syncCacheAsOwner } = await buildTestHarness();
+    await syncCacheAsOwner();
 
     const subjectsRes = await handler(new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/subjects'), env);
     assert.equal(subjectsRes.status, 200);
@@ -598,7 +610,8 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & 
   });
 
   test('3. Question pagination, filtering, validation, and zero answer-key leakage', async () => {
-    const { handler, env, establishSession } = await buildTestHarness();
+    const { handler, env, establishSession, syncCacheAsOwner } = await buildTestHarness();
+    await syncCacheAsOwner();
     const sessPro = await establishSession(proStudentToken);
 
     // Page 1 of sub_cpc
@@ -655,7 +668,8 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & 
   });
 
   test('4. Subscription gating on /api/questions?examId=..., /api/practice/questions, and /api/practice/check', async () => {
-    const { handler, env, establishSession } = await buildTestHarness();
+    const { handler, env, establishSession, syncCacheAsOwner } = await buildTestHarness();
+    await syncCacheAsOwner();
     const sessFree = await establishSession(freeStudentToken);
     const sessExpired = await establishSession(expiredStudentToken);
     const sessPro = await establishSession(proStudentToken);
@@ -749,7 +763,8 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & 
   });
 
   test('5. Server-side answer verification: correct vs incorrect & explanation revealed ONLY after submission', async () => {
-    const { handler, env, establishSession } = await buildTestHarness();
+    const { handler, env, establishSession, syncCacheAsOwner } = await buildTestHarness();
+    await syncCacheAsOwner();
     const sessPro = await establishSession(proStudentToken);
 
     // First retrieve practice questions — NO explanations or answers yet
@@ -826,15 +841,26 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & 
     assert.equal(badOpt.status, 400);
   });
 
-  test('6. Question bank D1 cache freshness, TTL revalidation, zero /questionKeys reads in student paths & Owner cache invalidation', async () => {
+  test('6. Question bank D1 cache freshness, TTL revalidation, zero /questionKeys or /config reads in student paths & Owner cache invalidation', async () => {
     const { stub, handler, env, establishSession } = await buildTestHarness({ cacheTtlMs: 60_000 });
+    const sessOwner = await establishSession(ownerToken);
     const sessPro = await establishSession(proStudentToken);
+
+    // Owner session creation auto-warmed cold D1; invalidate so r1 specifically exercises GET /api/questions refresh
+    const preInvRes = await handler(
+      new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/admin/questions/invalidate-cache', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${ownerToken}` }
+      }),
+      env
+    );
+    assert.equal(preInvRes.status, 200);
     stub.resetReadLog();
 
-    // First student /api/questions request warms D1 cache from Firestore /questions (NEVER /questionKeys)
+    // First Owner /api/questions request warms D1 cache from Firestore /questions (NEVER /questionKeys)
     const r1 = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/questions?limit=5&offset=0', {
-        headers: { Authorization: `Bearer ${proStudentToken}`, 'X-Session-Id': sessPro }
+        headers: { Authorization: `Bearer ${ownerToken}`, 'X-Session-Id': sessOwner }
       }),
       env
     );
@@ -842,7 +868,7 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & 
     assert.equal(stub.readLog.some(l => l.collection === 'questions'), true);
     assert.equal(stub.readLog.some(l => l.collection === 'questionKeys'), false);
 
-    // Second request within TTL makes ZERO Firestore question reads
+    // Second student request within TTL makes ZERO Firestore reads
     stub.resetReadLog();
     virtualNowMs += 10_000;
     const r2 = await handler(
@@ -854,12 +880,23 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & 
     assert.equal(r2.status, 200);
     assert.equal(stub.readLog.length, 0);
 
-    // After TTL expires, worker checks ONLY config/questionBankVersion (1 read) when unchanged
+    // After TTL expires, student request STILL makes ZERO Firestore reads (never touches Owner-only config/questionBankVersion)
     virtualNowMs += 70_000;
+    stub.resetReadLog();
+    const rStudentAfterTtl = await handler(
+      new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/questions?limit=5&offset=0', {
+        headers: { Authorization: `Bearer ${proStudentToken}`, 'X-Session-Id': sessPro }
+      }),
+      env
+    );
+    assert.equal(rStudentAfterTtl.status, 200);
+    assert.equal(stub.readLog.length, 0);
+
+    // After TTL expires, Owner checks ONLY config/questionBankVersion (1 read) when unchanged
     stub.resetReadLog();
     const r3 = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/questions?limit=5&offset=0', {
-        headers: { Authorization: `Bearer ${proStudentToken}`, 'X-Session-Id': sessPro }
+        headers: { Authorization: `Bearer ${ownerToken}`, 'X-Session-Id': sessOwner }
       }),
       env
     );
@@ -921,7 +958,7 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & 
     assert.equal(checkNewRes.status, 200);
     assert.equal(((await checkNewRes.json()) as { isCorrect: boolean }).isCorrect, true);
 
-    // Owner invalidates cache manually -> next student read re-syncs from Firestore
+    // Owner invalidates cache manually -> next Owner read re-syncs from Firestore
     const invRes = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/admin/questions/invalidate-cache', {
         method: 'POST',
@@ -934,7 +971,7 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & 
     stub.resetReadLog();
     const afterInvRes = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/questions?subjectId=sub_sra', {
-        headers: { Authorization: `Bearer ${proStudentToken}`, 'X-Session-Id': sessPro }
+        headers: { Authorization: `Bearer ${ownerToken}`, 'X-Session-Id': sessOwner }
       }),
       env
     );
@@ -957,7 +994,8 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & 
   });
 
   test('7. Rate limiting on POST /api/practice/check returns 429 + Retry-After', async () => {
-    const { handler, env, establishSession } = await buildTestHarness({ practiceLimit: 2 });
+    const { handler, env, establishSession, syncCacheAsOwner } = await buildTestHarness({ practiceLimit: 2 });
+    await syncCacheAsOwner();
     const sessPro = await establishSession(proStudentToken);
 
     for (let i = 0; i < 2; i++) {

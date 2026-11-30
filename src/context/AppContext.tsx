@@ -18,8 +18,9 @@ import {
   StudentSession,
   SubjectPracticeProgress,
   AnsweredQuestionRecord,
-  LeaderboardEntry
+  PublicLeaderboardEntry
 } from '../types';
+import { toPublicLeaderboardEntry } from '../utils/leaderboardProjection';
 import { INITIAL_SUBJECTS, INITIAL_QUESTIONS } from '../data/mockData';
 import { INITIAL_EXAMS } from '../data/initialExams';
 import { INITIAL_PACKAGES, INITIAL_EXAM_DATE_CONFIG } from '../data/initialPackages';
@@ -48,7 +49,6 @@ import {
   fetchPaymentRequestsFromFirestore,
   fetchSubscriptionsFromFirestore,
   fetchExamResultsFromFirestore,
-  fetchLeaderboardFromFirestore,
   fetchUserProfileStatusFromFirestore,
   saveUserProfileToFirestore,
   updateUserRoleOrSubscriptionInFirestore
@@ -233,7 +233,7 @@ interface AppContextType {
   // Results & Leaderboard
   activeResult: ExamResult | null;
   viewResult: (resultId: string) => void;
-  leaderboardEntries: LeaderboardEntry[];
+  leaderboardEntries: PublicLeaderboardEntry[];
   refreshLeaderboard: () => Promise<void>;
   isProSubscribed: boolean;
   
@@ -409,19 +409,22 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return [];
   });
 
-  // Top Performers Leaderboard (real exam submissions only — never pre-seeded mock entries)
-  const [leaderboardEntries, setLeaderboardEntries] = useState<LeaderboardEntry[]>(() => {
+  // Top Performers Leaderboard (sanitized public merit entries only — no userId/internal IDs)
+  const [leaderboardEntries, setLeaderboardEntries] = useState<PublicLeaderboardEntry[]>(() => {
     try {
       const saved = localStorage.getItem(LOCAL_STORAGE_KEY_LEADERBOARD);
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
-          return parsed.filter(
-            (item: LeaderboardEntry) =>
-              item &&
-              typeof item.id === 'string' &&
-              !/^lead_(farhana|mahmud|nusrat|rakib|tanvir|sadia|imran|shamima)_/.test(item.id)
-          );
+          return parsed
+            .filter(
+              (item: Record<string, unknown>) =>
+                item &&
+                typeof item === 'object' &&
+                typeof item.studentName === 'string' &&
+                !(typeof item.id === 'string' && /^lead_(farhana|mahmud|nusrat|rakib|tanvir|sadia|imran|shamima)_/.test(item.id))
+            )
+            .map((item: Record<string, unknown>, idx: number) => toPublicLeaderboardEntry(item, idx + 1));
         }
       }
     } catch (e) {}
@@ -1913,17 +1916,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         }
 
         const apiLeaderboard = leaderboardRes.ok
-          ? leaderboardRes.data?.leaderboard || []
-          : await fetchLeaderboardFromFirestore();
+          ? (leaderboardRes.data?.leaderboard || []).map((item, idx) =>
+              toPublicLeaderboardEntry(item as unknown as Record<string, unknown>, idx + 1)
+            )
+          : [];
         if (isMounted && apiLeaderboard.length > 0) {
-          setLeaderboardEntries(prev => {
-            const map = new Map<string, LeaderboardEntry>();
-            prev.forEach(item => map.set(item.id, item));
-            apiLeaderboard.forEach(item => map.set(item.id, item));
-            const merged = Array.from(map.values());
-            merged.sort((a, b) => b.score - a.score || a.timeSpentSeconds - b.timeSpentSeconds);
-            return merged.map((e, idx) => ({ ...e, rank: idx + 1 }));
-          });
+          setLeaderboardEntries(apiLeaderboard);
         }
       } catch (err) {
         console.warn('Initial catalog sync notice:', err);
@@ -2050,20 +2048,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     (!!activeSubscription && !!activeSubscription.expiresAt && new Date(activeSubscription.expiresAt).getTime() > Date.now())
   ));
 
-  // Refresh leaderboard from Backend API (Firestore fallback only if backend unavailable)
+  // Refresh leaderboard strictly from sanitized Backend API /api/leaderboard
   const refreshLeaderboard = async () => {
     try {
       const apiRes = await apiFetchLeaderboard();
-      const combined = apiRes.ok ? apiRes.data?.leaderboard || [] : await fetchLeaderboardFromFirestore();
-      if (combined.length > 0) {
-        setLeaderboardEntries(prev => {
-          const map = new Map<string, LeaderboardEntry>();
-          prev.forEach(item => map.set(item.id, item));
-          combined.forEach(item => map.set(item.id, item));
-          const merged = Array.from(map.values());
-          merged.sort((a, b) => b.score - a.score || a.timeSpentSeconds - b.timeSpentSeconds);
-          return merged.map((e, idx) => ({ ...e, rank: idx + 1 }));
-        });
+      if (apiRes.ok) {
+        const projected = (apiRes.data?.leaderboard || []).map((item, idx) =>
+          toPublicLeaderboardEntry(item as unknown as Record<string, unknown>, idx + 1)
+        );
+        setLeaderboardEntries(projected);
       }
     } catch (e) {
       console.warn('Leaderboard refresh error:', e);
@@ -2643,11 +2636,19 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       setExamResults(prev => [serverResult, ...prev.filter(r => r.id !== serverResult.id)]);
 
       if (leaderboardEntry) {
+        const publicEntry = toPublicLeaderboardEntry(
+          leaderboardEntry as unknown as Record<string, unknown>
+        );
         setLeaderboardEntries(prev => {
           const filtered = prev.filter(
-            item => !(item.userId === leaderboardEntry.userId && item.examId === leaderboardEntry.examId)
+            item =>
+              !(
+                item.studentName === publicEntry.studentName &&
+                item.examTitleEn === publicEntry.examTitleEn &&
+                item.completedAt === publicEntry.completedAt
+              )
           );
-          const list = [...filtered, leaderboardEntry];
+          const list = [...filtered, publicEntry];
           list.sort((a, b) => b.score - a.score || a.timeSpentSeconds - b.timeSpentSeconds);
           return list.map((item, idx) => ({ ...item, rank: idx + 1 }));
         });

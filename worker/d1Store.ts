@@ -1010,6 +1010,51 @@ export async function markLeaderboardSyncedD1(db: D1Database, ids: string[]): Pr
   }
 }
 
+export async function upsertLeaderboardEntriesFromFirestoreD1(
+  db: D1Database,
+  entries: LeaderboardEntry[]
+): Promise<number> {
+  if (entries.length === 0) return 0;
+  let upserted = 0;
+  const stmts: D1PreparedStatement[] = [];
+  for (const entry of entries) {
+    if (!entry?.id || !entry?.examId) continue;
+    const completedAt = String(entry.completedAt || '');
+    stmts.push(
+      db
+        .prepare(
+          `INSERT INTO edge_leaderboard (
+             id, user_id, exam_id, score, time_spent_seconds, completed_at, payload_json, synced_to_firestore
+           ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1)
+           ON CONFLICT(id) DO UPDATE SET
+             user_id = excluded.user_id,
+             exam_id = excluded.exam_id,
+             score = excluded.score,
+             time_spent_seconds = excluded.time_spent_seconds,
+             completed_at = excluded.completed_at,
+             payload_json = excluded.payload_json,
+             synced_to_firestore = 1
+           WHERE edge_leaderboard.synced_to_firestore = 1
+             AND excluded.completed_at >= edge_leaderboard.completed_at`
+        )
+        .bind(
+          entry.id,
+          String(entry.userId || ''),
+          entry.examId,
+          Number(entry.score ?? 0),
+          Number(entry.timeSpentSeconds ?? 0),
+          completedAt,
+          JSON.stringify(entry)
+        )
+    );
+    upserted++;
+  }
+  for (let i = 0; i < stmts.length; i += 40) {
+    await db.batch(stmts.slice(i, i + 40));
+  }
+  return upserted;
+}
+
 export function normalizeSubscriptionDoc(
   raw: Record<string, unknown> & { id: string },
   fallbackIso: string

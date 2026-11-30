@@ -154,6 +154,35 @@ describe(
         correctOptionIndex: { integerValue: '1' },
         explanationBn: { stringValue: '১৮৬০ সালে প্রণীত হয়।' }
       });
+      await seedWithAdmin('config', 'examDate', {
+        examTitleEn: { stringValue: 'Bar Council MCQ Exam' },
+        examPassPrice: { integerValue: '650' }
+      });
+      await seedWithAdmin('config', 'paymentSettings', {
+        bkashNumber: { stringValue: '01712607777' },
+        nagadNumber: { stringValue: '01712607777' }
+      });
+      await seedWithAdmin('config', 'supportSettings', {
+        whatsappNumber: { stringValue: '+8801671819027' }
+      });
+      await seedWithAdmin('config', 'questionBankVersion', {
+        version: { integerValue: '1' },
+        versionToken: { stringValue: 'v_emu_secret_1' }
+      });
+      await seedWithAdmin('config', 'previousYearQuestionBankVersion', {
+        version: { integerValue: '1' },
+        versionToken: { stringValue: 'pyq_emu_secret_1' }
+      });
+      await seedWithAdmin('config', 'internalMetadata', {
+        note: { stringValue: 'owner-only internal config' }
+      });
+      await seedWithAdmin('leaderboard', 'lead_emu_student_a_exam_1', {
+        id: { stringValue: 'lead_emu_student_a_exam_1' },
+        userId: { stringValue: 'emu_student_a' },
+        studentName: { stringValue: 'Student A' },
+        examId: { stringValue: 'exam_model_test_01' },
+        score: { integerValue: '85' }
+      });
     });
 
     test('Student profile create/update enforces verified email and blocks role/subscription escalation', async () => {
@@ -233,6 +262,97 @@ describe(
 
       const studentReadQuestionKey = await fsRequest('GET', '/questionKeys/q_emu_1', studentAToken);
       assert.equal(studentReadQuestionKey.status, 403);
+    });
+
+    test('Config reads allow anonymous get ONLY for examDate/paymentSettings/supportSettings, deny list & internal config docs, and allow Owner full access', async () => {
+      // Anonymous GET allowed ONLY on explicitly approved public config documents
+      for (const publicId of ['examDate', 'paymentSettings', 'supportSettings']) {
+        const res = await fsRequest('GET', `/config/${publicId}`);
+        assert.equal(res.status, 200, `Expected anonymous GET /config/${publicId} to succeed`);
+      }
+
+      // Anonymous GET denied on internal config docs
+      for (const internalId of ['questionBankVersion', 'previousYearQuestionBankVersion', 'internalMetadata']) {
+        const res = await fsRequest('GET', `/config/${internalId}`);
+        assert.equal(res.status, 403, `Expected anonymous GET /config/${internalId} to be denied`);
+      }
+
+      // Anonymous and non-owner LIST /config denied
+      const anonList = await fsRequest('GET', '/config');
+      assert.equal(anonList.status, 403);
+
+      const studentList = await fsRequest('GET', '/config', studentAToken);
+      assert.equal(studentList.status, 403);
+
+      const studentInternalGet = await fsRequest('GET', '/config/questionBankVersion', studentAToken);
+      assert.equal(studentInternalGet.status, 403);
+
+      const studentPyqInternalGet = await fsRequest('GET', '/config/previousYearQuestionBankVersion', studentAToken);
+      assert.equal(studentPyqInternalGet.status, 403);
+
+      // Non-owner writes to config denied
+      const studentWriteConfig = await fsRequest('PATCH', '/config/examDate?updateMask.fieldPaths=examPassPrice', studentAToken, {
+        fields: { examPassPrice: { integerValue: '1' } }
+      });
+      assert.equal(studentWriteConfig.status, 403);
+
+      // Password-provider owner token denied
+      const pwOwnerList = await fsRequest('GET', '/config', ownerPasswordToken);
+      assert.equal(pwOwnerList.status, 403);
+
+      // Verified Google Owner retains full list, get, and write access on /config
+      const ownerList = await fsRequest('GET', '/config', ownerToken);
+      assert.equal(ownerList.status, 200);
+
+      const ownerQbVer = await fsRequest('GET', '/config/questionBankVersion', ownerToken);
+      assert.equal(ownerQbVer.status, 200);
+
+      const ownerPyqVer = await fsRequest('GET', '/config/previousYearQuestionBankVersion', ownerToken);
+      assert.equal(ownerPyqVer.status, 200);
+
+      const ownerWriteVer = await fsRequest(
+        'PATCH',
+        '/config/questionBankVersion?updateMask.fieldPaths=versionToken',
+        ownerToken,
+        { fields: { versionToken: { stringValue: 'v_emu_owner_updated' } } }
+      );
+      assert.equal(ownerWriteVer.status, 200);
+    });
+
+    test('Leaderboard direct Firestore reads and writes are Owner-only while protecting userId', async () => {
+      const anonGet = await fsRequest('GET', '/leaderboard/lead_emu_student_a_exam_1');
+      assert.equal(anonGet.status, 403);
+
+      const anonList = await fsRequest('GET', '/leaderboard');
+      assert.equal(anonList.status, 403);
+
+      const studentGet = await fsRequest('GET', '/leaderboard/lead_emu_student_a_exam_1', studentAToken);
+      assert.equal(studentGet.status, 403);
+
+      const studentList = await fsRequest('GET', '/leaderboard', studentAToken);
+      assert.equal(studentList.status, 403);
+
+      const studentWrite = await fsRequest('POST', '/leaderboard?documentId=lead_forged', studentAToken, {
+        fields: { userId: { stringValue: 'emu_student_a' }, score: { integerValue: '100' } }
+      });
+      assert.equal(studentWrite.status, 403);
+
+      const pwOwnerList = await fsRequest('GET', '/leaderboard', ownerPasswordToken);
+      assert.equal(pwOwnerList.status, 403);
+
+      const ownerGet = await fsRequest('GET', '/leaderboard/lead_emu_student_a_exam_1', ownerToken);
+      assert.equal(ownerGet.status, 200);
+
+      const ownerList = await fsRequest('GET', '/leaderboard', ownerToken);
+      assert.equal(ownerList.status, 200);
+
+      const ownerWrite = await fsRequest(
+        'PATCH',
+        '/leaderboard/lead_emu_student_a_exam_1?updateMask.fieldPaths=score',
+        ownerToken,
+        { fields: { score: { integerValue: '90' } } }
+      );
+      assert.equal(ownerWrite.status, 200);
     });
 
     test('Verified Owner Admin retains authorized access to questions, questionKeys, and subscriptions only with google.com provider', async () => {

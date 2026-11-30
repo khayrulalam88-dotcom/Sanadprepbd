@@ -25,6 +25,7 @@ import type {
 } from './src/types/index.ts';
 import { calculateExamScore } from './src/utils/scoring.ts';
 import { getQuestionsForExam } from './src/utils/modelTestGenerator.ts';
+import { toPublicLeaderboardEntry } from './src/utils/leaderboardProjection.ts';
 import {
   OWNER_ADMIN_UID,
   OWNER_ADMIN_EMAIL,
@@ -741,7 +742,9 @@ export function createSanadPrepApp(options?: {
       }
 
       entries.sort((a, b) => b.score - a.score || a.timeSpentSeconds - b.timeSpentSeconds);
-      const top50 = entries.slice(0, 50).map((e, i) => ({ ...e, rank: i + 1 }));
+      const top50 = entries
+        .slice(0, 50)
+        .map((e, i) => toPublicLeaderboardEntry(e as unknown as Record<string, unknown>, i + 1));
       return res.json({ leaderboard: top50 });
     } catch (err) {
       return sendRouteError(res, 'GET /api/leaderboard', err);

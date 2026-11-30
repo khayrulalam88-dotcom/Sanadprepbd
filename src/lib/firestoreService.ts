@@ -824,7 +824,7 @@ export async function saveLeaderboardEntryToFirestore(entry: LeaderboardEntry): 
 }
 
 export async function fetchLeaderboardFromFirestore(examId?: string): Promise<LeaderboardEntry[]> {
-  if (!db) return [];
+  if (!db || !(await isVerifiedOwnerAdmin())) return [];
   const path = 'leaderboard';
   try {
     const q = (examId && examId !== 'all')
