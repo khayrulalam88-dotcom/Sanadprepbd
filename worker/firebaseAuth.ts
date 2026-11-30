@@ -218,6 +218,9 @@ interface RawFirebaseJwtClaims {
   email?: unknown;
   email_verified?: unknown;
   name?: unknown;
+  firebase?: {
+    sign_in_provider?: unknown;
+  };
 }
 
 export async function verifyFirebaseIdToken(
@@ -298,6 +301,14 @@ export async function verifyFirebaseIdToken(
 
   const email = typeof claims.email === 'string' ? claims.email.trim() : undefined;
   const emailVerified = claims.email_verified === true;
+  const firebaseClaim =
+    claims.firebase && typeof claims.firebase === 'object'
+      ? (claims.firebase as { sign_in_provider?: unknown })
+      : undefined;
+  const signInProvider =
+    typeof firebaseClaim?.sign_in_provider === 'string' && firebaseClaim.sign_in_provider.trim()
+      ? firebaseClaim.sign_in_provider.trim()
+      : undefined;
   const displayName =
     typeof claims.name === 'string' && claims.name.trim()
       ? claims.name.trim()
@@ -309,6 +320,7 @@ export async function verifyFirebaseIdToken(
     uid: claims.sub,
     email,
     emailVerified,
+    signInProvider,
     name: displayName,
     authTime: typeof claims.auth_time === 'number' ? claims.auth_time : undefined,
     issuedAt: claims.iat,
@@ -403,6 +415,7 @@ export function isOwnerUser(
     uid?: string;
     email?: string;
     emailVerified?: boolean;
+    signInProvider?: string;
   },
   options?: OwnerAdminOptions
 ): boolean {
@@ -414,6 +427,7 @@ export function isOwnerUser(
     return false;
   }
   if (user.emailVerified !== true) return false;
+  if (user.signInProvider !== 'google.com') return false;
   return true;
 }
 

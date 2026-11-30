@@ -468,6 +468,7 @@ describe('Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Vis
     user_id: OWNER_ADMIN_UID,
     email: OWNER_ADMIN_EMAIL,
     email_verified: true,
+    firebase: { sign_in_provider: 'google.com' },
     iat: Math.floor(fixedNowMs / 1000) - 30,
     exp: Math.floor(fixedNowMs / 1000) + 3600
   });
@@ -997,7 +998,8 @@ describe('Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Vis
       token: ownerToken,
       fetchImpl: workerFetchAdapter,
       questions,
-      exams
+      exams,
+      nowMs: fixedNowMs
     });
     assert.equal(dryReport.safeToExecute, false);
     assert.ok(dryReport.conflicts.some(c => c.collection === 'config' && c.reason.includes('requiredMigration')));
@@ -1009,7 +1011,8 @@ describe('Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Vis
           token: ownerToken,
           fetchImpl: workerFetchAdapter,
           questions,
-          exams
+          exams,
+          nowMs: fixedNowMs
         }),
       (err: { code?: string }) => err.code === 'CONFLICT_DETECTED'
     );
@@ -1067,7 +1070,8 @@ describe('Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Vis
           fetchImpl: workerFetchAdapter,
           questions,
           exams,
-          batchSize: 5
+          batchSize: 5,
+          nowMs: fixedNowMs
         }),
       (err: { code?: string }) => err.code === 'CONFLICT_DETECTED'
     );

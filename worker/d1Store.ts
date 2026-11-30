@@ -331,6 +331,27 @@ export async function writeAuditLogD1(
     .run();
 }
 
+export async function hasPaymentAuditLogD1(
+  db: D1Database,
+  action: 'PAYMENT_APPROVED' | 'PAYMENT_REJECTED',
+  transactionId: string,
+  paymentId: string
+): Promise<boolean> {
+  const recoverId =
+    action === 'PAYMENT_APPROVED'
+      ? `log_d1_recover_approve_${paymentId}`
+      : `log_d1_recover_reject_${paymentId}`;
+  const row = await db
+    .prepare(
+      `SELECT id FROM edge_audit_logs
+       WHERE action = ?1 AND (id = ?2 OR instr(payload_json, ?3) > 0)
+       LIMIT 1`
+    )
+    .bind(action, recoverId, `TrxID: ${transactionId}`)
+    .first<{ id: string }>();
+  return Boolean(row?.id);
+}
+
 export async function listAuditLogsD1(db: D1Database, limit = 200): Promise<AuditLog[]> {
   const res = await db
     .prepare(`SELECT payload_json FROM edge_audit_logs ORDER BY timestamp DESC LIMIT ?1`)

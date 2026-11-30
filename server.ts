@@ -63,6 +63,7 @@ export interface DecodedAuthUser {
   uid: string;
   email?: string;
   emailVerified?: boolean;
+  signInProvider?: string;
   name?: string;
 }
 
@@ -83,13 +84,19 @@ class HttpError extends Error {
   }
 }
 
-function isOwnerUser(user?: { uid?: string; email?: string; emailVerified?: boolean }): boolean {
+function isOwnerUser(user?: {
+  uid?: string;
+  email?: string;
+  emailVerified?: boolean;
+  signInProvider?: string;
+}): boolean {
   if (!user || !user.uid) return false;
   if (user.uid !== OWNER_ADMIN_UID) return false;
   if (typeof user.email !== 'string' || user.email.trim().toLowerCase() !== OWNER_ADMIN_EMAIL) {
     return false;
   }
   if (user.emailVerified !== true) return false;
+  if (user.signInProvider !== 'google.com') return false;
   return true;
 }
 
@@ -225,10 +232,13 @@ export function createSanadPrepApp(options?: {
     options?.tokenVerifier ||
     (async (idToken: string) => {
       const decoded = await adminAuth.verifyIdToken(idToken);
+      const rawProvider = (decoded as { firebase?: { sign_in_provider?: unknown } }).firebase?.sign_in_provider;
       return {
         uid: decoded.uid,
         email: decoded.email,
         emailVerified: decoded.email_verified === true,
+        signInProvider:
+          typeof rawProvider === 'string' && rawProvider.trim() ? rawProvider.trim() : undefined,
         name: decoded.name || decoded.email?.split('@')[0] || 'Student'
       };
     });
@@ -1315,6 +1325,17 @@ export function createSanadPrepApp(options?: {
     }
   });
 
+  app.get('/api/admin/verify', requireFirebaseAuth, requireOwnerAdmin, (req: AuthenticatedRequest, res) => {
+    return res.json({
+      authorized: true,
+      uid: req.authUser!.uid,
+      email: req.authUser!.email || '',
+      emailVerified: req.authUser!.emailVerified === true,
+      signInProvider: req.authUser!.signInProvider,
+      role: 'admin'
+    });
+  });
+
   app.get('/api/admin/payments', requireFirebaseAuth, requireOwnerAdmin, async (_req: AuthenticatedRequest, res) => {
     try {
       let list: PaymentRequest[];
@@ -1339,9 +1360,15 @@ export function createSanadPrepApp(options?: {
 
   app.post('/api/admin/payments/:id/approve', requireFirebaseAuth, requireOwnerAdmin, async (req: AuthenticatedRequest, res) => {
     try {
-      const id = String(req.params.id);
+      const id = String(req.params.id || '').trim();
+      if (!id || id.includes('/')) {
+        return res.status(400).json({ error: 'INVALID_REQUEST', message: 'Valid payment request id is required.' });
+      }
       const { verifierName } = req.body || {};
-      const verifier = String(verifierName || req.authUser!.email || 'Owner Admin');
+      const verifier =
+        typeof verifierName === 'string' && verifierName.trim()
+          ? verifierName.trim().slice(0, 100)
+          : req.authUser!.email || 'Owner Admin';
 
       if (useFirestore()) {
         const { updatedPay, newSubscription } = await db.runTransaction(async (tx) => {
@@ -1352,8 +1379,18 @@ export function createSanadPrepApp(options?: {
           }
           const reqItem = { id: paySnap.id, ...(paySnap.data() as Omit<PaymentRequest, 'id'>) };
 
+          if (typeof reqItem.userId !== 'string' || !reqItem.userId.trim() || reqItem.userId.includes('/')) {
+            throw new HttpError(400, 'INVALID_REQUEST', 'Payment request has an invalid userId.');
+          }
+          if (typeof reqItem.transactionId !== 'string' || !reqItem.transactionId.trim()) {
+            throw new HttpError(400, 'INVALID_REQUEST', 'Payment request has an invalid transactionId.');
+          }
+          if (!Number.isFinite(Number(reqItem.amount)) || Number(reqItem.amount) <= 0) {
+            throw new HttpError(400, 'INVALID_REQUEST', 'Payment request has an invalid amount.');
+          }
+
           if (reqItem.status === 'approved') {
-            throw new HttpError(400, 'ALREADY_APPROVED', 'Payment already approved');
+            throw new HttpError(409, 'ALREADY_APPROVED', 'Payment already approved');
           }
           if (reqItem.status === 'rejected') {
             throw new HttpError(400, 'ALREADY_REJECTED', 'Rejected payment request cannot be approved');
@@ -1487,13 +1524,28 @@ export function createSanadPrepApp(options?: {
       if (!reqItem) {
         return res.status(404).json({ error: 'NOT_FOUND', message: 'Payment request not found' });
       }
+      if (typeof reqItem.userId !== 'string' || !reqItem.userId.trim() || reqItem.userId.includes('/')) {
+        return res.status(400).json({ error: 'INVALID_REQUEST', message: 'Payment request has an invalid userId.' });
+      }
+      if (typeof reqItem.transactionId !== 'string' || !reqItem.transactionId.trim()) {
+        return res.status(400).json({ error: 'INVALID_REQUEST', message: 'Payment request has an invalid transactionId.' });
+      }
+      if (!Number.isFinite(Number(reqItem.amount)) || Number(reqItem.amount) <= 0) {
+        return res.status(400).json({ error: 'INVALID_REQUEST', message: 'Payment request has an invalid amount.' });
+      }
       if (reqItem.status === 'approved') {
-        return res.status(400).json({ error: 'ALREADY_APPROVED', message: 'Payment already approved' });
+        return res.status(409).json({ error: 'ALREADY_APPROVED', message: 'Payment already approved' });
+      }
+      if (reqItem.status === 'rejected') {
+        return res.status(400).json({ error: 'ALREADY_REJECTED', message: 'Rejected payment request cannot be approved' });
       }
       const duplicateApproved = mirror.paymentRequests.find(
         p => p.id !== id && p.transactionId === reqItem.transactionId && p.status === 'approved'
       );
-      if (duplicateApproved) {
+      const existingSubForTrx = mirror.subscriptions.some(
+        s => s.transactionId === reqItem.transactionId
+      );
+      if (duplicateApproved || existingSubForTrx) {
         return res.status(409).json({
           error: 'TRX_ALREADY_APPROVED',
           message: 'এই TrxID দিয়ে ইতিপূর্বে আরেকটি পেমেন্ট অনুমোদন করা হয়েছে!'
@@ -1580,10 +1632,19 @@ export function createSanadPrepApp(options?: {
 
   app.post('/api/admin/payments/:id/reject', requireFirebaseAuth, requireOwnerAdmin, async (req: AuthenticatedRequest, res) => {
     try {
-      const id = String(req.params.id);
+      const id = String(req.params.id || '').trim();
+      if (!id || id.includes('/')) {
+        return res.status(400).json({ error: 'INVALID_REQUEST', message: 'Valid payment request id is required.' });
+      }
       const { reason, verifierName } = req.body || {};
-      const verifier = String(verifierName || req.authUser!.email || 'Owner Admin');
-      const rejectionReason = String(reason || 'Unverified Transaction ID or Amount Mismatch');
+      const verifier =
+        typeof verifierName === 'string' && verifierName.trim()
+          ? verifierName.trim().slice(0, 100)
+          : req.authUser!.email || 'Owner Admin';
+      const rejectionReason =
+        typeof reason === 'string' && reason.trim()
+          ? reason.trim().slice(0, 300)
+          : 'Unverified Transaction ID or Amount Mismatch';
       const verifiedAt = new Date().toISOString();
 
       if (useFirestore()) {
@@ -1596,6 +1657,9 @@ export function createSanadPrepApp(options?: {
           const reqItem = { id: snap.id, ...(snap.data() as Omit<PaymentRequest, 'id'>) };
           if (reqItem.status === 'approved') {
             throw new HttpError(400, 'ALREADY_APPROVED', 'Approved payment request cannot be rejected');
+          }
+          if (reqItem.status === 'rejected') {
+            throw new HttpError(409, 'ALREADY_REJECTED', 'Payment request has already been rejected.');
           }
           const auditRef = db.collection('auditLogs').doc(`log_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`);
           tx.update(payRef, {
@@ -1633,6 +1697,9 @@ export function createSanadPrepApp(options?: {
       }
       if (reqItem.status === 'approved') {
         return res.status(400).json({ error: 'ALREADY_APPROVED', message: 'Approved payment request cannot be rejected' });
+      }
+      if (reqItem.status === 'rejected') {
+        return res.status(409).json({ error: 'ALREADY_REJECTED', message: 'Payment request has already been rejected.' });
       }
       reqItem.status = 'rejected';
       reqItem.rejectionReason = rejectionReason;

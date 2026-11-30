@@ -21,6 +21,7 @@ function makeEmulatorJwt(claims: {
   uid: string;
   email: string;
   email_verified: boolean;
+  sign_in_provider?: string;
 }): string {
   const header = toBase64Url({ alg: 'none', typ: 'JWT' });
   const nowSec = Math.floor(Date.now() / 1000);
@@ -34,7 +35,7 @@ function makeEmulatorJwt(claims: {
     exp: nowSec + 3600,
     email: claims.email,
     email_verified: claims.email_verified,
-    firebase: { sign_in_provider: 'password' }
+    firebase: { sign_in_provider: claims.sign_in_provider ?? 'password' }
   });
   return `${header}.${payload}.`;
 }
@@ -107,7 +108,14 @@ describe(
     const ownerToken = makeEmulatorJwt({
       uid: OWNER_ADMIN_UID,
       email: OWNER_ADMIN_EMAIL,
-      email_verified: true
+      email_verified: true,
+      sign_in_provider: 'google.com'
+    });
+    const ownerPasswordToken = makeEmulatorJwt({
+      uid: OWNER_ADMIN_UID,
+      email: OWNER_ADMIN_EMAIL,
+      email_verified: true,
+      sign_in_provider: 'password'
     });
 
     test('Setup rules and seed fixtures in named emulator database', async () => {
@@ -227,7 +235,7 @@ describe(
       assert.equal(studentReadQuestionKey.status, 403);
     });
 
-    test('Verified Owner Admin retains authorized access to questions, questionKeys, and subscriptions', async () => {
+    test('Verified Owner Admin retains authorized access to questions, questionKeys, and subscriptions only with google.com provider', async () => {
       const ownerReadKey = await fsRequest('GET', '/questionKeys/q_emu_1', ownerToken);
       assert.equal(ownerReadKey.status, 200);
 
@@ -236,6 +244,12 @@ describe(
 
       const ownerReadSub = await fsRequest('GET', '/subscriptions/sub_emu_a', ownerToken);
       assert.equal(ownerReadSub.status, 200);
+
+      const pwOwnerReadKey = await fsRequest('GET', '/questionKeys/q_emu_1', ownerPasswordToken);
+      assert.equal(pwOwnerReadKey.status, 403);
+
+      const pwOwnerReadSub = await fsRequest('GET', '/subscriptions/sub_emu_a', ownerPasswordToken);
+      assert.equal(pwOwnerReadSub.status, 403);
     });
   }
 );

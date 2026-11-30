@@ -31,13 +31,14 @@ service cloud.firestore {
     }
 
     // Sole Verified Staging Owner Account:
-    // Distinct staging UID + verified email claim (`khayrulalam88@gmail.com`)
+    // Distinct staging UID + verified email claim (`khayrulalam88@gmail.com`) + Google sign-in provider
     function isOwnerAccount() {
       return isAuthenticated() &&
              request.auth.uid == 'REPLACE_WITH_STAGING_OWNER_UID' &&
              request.auth.uid != 'PjBRV7LAQ8cIwOdM3z474A16dWg2' &&
              request.auth.token.email == 'khayrulalam88@gmail.com' &&
-             request.auth.token.email_verified == true;
+             request.auth.token.email_verified == true &&
+             request.auth.token.firebase.sign_in_provider == 'google.com';
     }
 
     // Verified Paid Access Gate:

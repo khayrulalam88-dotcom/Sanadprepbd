@@ -5,6 +5,7 @@ export interface AuthUserSnapshot {
   uid?: string | null;
   email?: string | null;
   emailVerified?: boolean | null;
+  signInProvider?: string | null;
   displayName?: string | null;
   phoneNumber?: string | null;
 }
@@ -36,9 +37,10 @@ export type FirestoreProfileLookupResult =
 export function buildUserProfileDocument(params: {
   authUser?: AuthUserSnapshot | null;
   profile?: Partial<UserProfile> | ValidatedUserProfileCreateDoc;
+  allowAdminRole?: boolean;
   nowIso?: string;
 }): ValidatedUserProfileCreateDoc {
-  const { authUser, profile, nowIso = new Date().toISOString() } = params;
+  const { authUser, profile, allowAdminRole = false, nowIso = new Date().toISOString() } = params;
 
   const authUid = typeof authUser?.uid === 'string' ? authUser.uid.trim() : '';
   if (!authUid) {
@@ -50,7 +52,7 @@ export function buildUserProfileDocument(params: {
     throw new Error('UID_MISMATCH_PROFILE_WRITE: Profile UID does not match authenticated user.');
   }
 
-  const isOwner = isVerifiedOwnerAccount(authUser);
+  const isOwner = allowAdminRole && isVerifiedOwnerAccount(authUser);
   if (!isOwner && authUser?.emailVerified !== true) {
     throw new Error('EMAIL_NOT_VERIFIED_FOR_PROFILE: Email verification is required before profile creation.');
   }
@@ -95,11 +97,12 @@ export function buildUserProfileDocument(params: {
 
 /**
  * Coordinates safe profile lookup + initial creation across Email login,
- * Email verification refresh, Google Sign-In, and onAuthStateChanged restore.
+ * Email verification refresh, Google Admin Sign-In, and onAuthStateChanged restore.
  */
 export async function ensureUserProfileInitialized(params: {
   authUser: AuthUserSnapshot;
   candidateName?: string;
+  allowAdminRole?: boolean;
   fetchProfileStatus: (uid: string) => Promise<FirestoreProfileLookupResult>;
   createProfile: (docData: ValidatedUserProfileCreateDoc) => Promise<void>;
   updateOwnerRole?: (uid: string) => Promise<void>;
@@ -108,6 +111,7 @@ export async function ensureUserProfileInitialized(params: {
   const {
     authUser,
     candidateName,
+    allowAdminRole = false,
     fetchProfileStatus,
     createProfile,
     updateOwnerRole,
@@ -119,7 +123,7 @@ export async function ensureUserProfileInitialized(params: {
     return { ok: false, error: 'Authenticated UID is missing.' };
   }
 
-  const isOwner = isVerifiedOwnerAccount(authUser);
+  const isOwner = allowAdminRole && isVerifiedOwnerAccount(authUser);
   const effectiveRole: UserRole = isOwner ? 'admin' : 'student';
 
   const lookup = await fetchProfileStatus(uid);
@@ -147,6 +151,7 @@ export async function ensureUserProfileInitialized(params: {
     const newDoc = buildUserProfileDocument({
       authUser,
       profile: candidateName ? { name: candidateName } : undefined,
+      allowAdminRole,
       nowIso
     });
     await createProfile(newDoc);

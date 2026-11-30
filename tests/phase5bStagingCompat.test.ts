@@ -529,7 +529,7 @@ describe('Phase 5B — Firebase Staging Compatibility & Isolation', () => {
     // Staging owner succeeds
     assert.equal(
       isOwnerUser(
-        { uid: STAGING_OWNER_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true },
+        { uid: STAGING_OWNER_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true, signInProvider: 'google.com' },
         stagingOptions
       ),
       true
@@ -538,7 +538,7 @@ describe('Phase 5B — Firebase Staging Compatibility & Isolation', () => {
     // Production owner UID is rejected on staging when distinct staging owner UID is configured
     assert.equal(
       isOwnerUser(
-        { uid: OWNER_ADMIN_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true },
+        { uid: OWNER_ADMIN_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true, signInProvider: 'google.com' },
         stagingOptions
       ),
       false
@@ -546,23 +546,30 @@ describe('Phase 5B — Firebase Staging Compatibility & Isolation', () => {
     assert.throws(
       () =>
         assertOwnerAdmin(
-          { uid: OWNER_ADMIN_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true },
+          { uid: OWNER_ADMIN_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true, signInProvider: 'google.com' },
           stagingOptions
         ),
       (err: unknown) => err instanceof WorkerHttpError && err.status === 403 && err.code === 'FORBIDDEN'
     );
 
-    // Unverified email or alternate email cannot become owner
+    // Unverified email, non-Google provider, or alternate email cannot become owner
     assert.equal(
       isOwnerUser(
-        { uid: STAGING_OWNER_UID, email: OWNER_ADMIN_EMAIL, emailVerified: false },
+        { uid: STAGING_OWNER_UID, email: OWNER_ADMIN_EMAIL, emailVerified: false, signInProvider: 'google.com' },
         stagingOptions
       ),
       false
     );
     assert.equal(
       isOwnerUser(
-        { uid: STAGING_OWNER_UID, email: 'other@example.com', emailVerified: true },
+        { uid: STAGING_OWNER_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true, signInProvider: 'password' },
+        stagingOptions
+      ),
+      false
+    );
+    assert.equal(
+      isOwnerUser(
+        { uid: STAGING_OWNER_UID, email: 'other@example.com', emailVerified: true, signInProvider: 'google.com' },
         stagingOptions
       ),
       false
@@ -573,7 +580,7 @@ describe('Phase 5B — Firebase Staging Compatibility & Isolation', () => {
       const badOpts = { ENVIRONMENT: 'staging', STAGING_OWNER_ADMIN_UID: multi };
       assert.equal(resolveEffectiveOwnerAdmin(badOpts), null);
       assert.equal(
-        isOwnerUser({ uid: STAGING_OWNER_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true }, badOpts),
+        isOwnerUser({ uid: STAGING_OWNER_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true, signInProvider: 'google.com' }, badOpts),
         false
       );
     }
@@ -586,11 +593,11 @@ describe('Phase 5B — Firebase Staging Compatibility & Isolation', () => {
         email: OWNER_ADMIN_EMAIL
       });
       assert.equal(
-        isOwnerUser({ uid: STAGING_OWNER_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true }, prodOpts),
+        isOwnerUser({ uid: STAGING_OWNER_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true, signInProvider: 'google.com' }, prodOpts),
         false
       );
       assert.equal(
-        isOwnerUser({ uid: OWNER_ADMIN_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true }, prodOpts),
+        isOwnerUser({ uid: OWNER_ADMIN_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true, signInProvider: 'google.com' }, prodOpts),
         true
       );
     }
@@ -657,6 +664,7 @@ describe('Phase 5B — Firebase Staging Compatibility & Isolation', () => {
       user_id: STAGING_OWNER_UID,
       email: OWNER_ADMIN_EMAIL,
       email_verified: true,
+      firebase: { sign_in_provider: 'google.com' },
       iat: nowSec - 10,
       exp: nowSec + 3600
     });
@@ -667,6 +675,7 @@ describe('Phase 5B — Firebase Staging Compatibility & Isolation', () => {
       user_id: OWNER_ADMIN_UID,
       email: OWNER_ADMIN_EMAIL,
       email_verified: true,
+      firebase: { sign_in_provider: 'google.com' },
       iat: nowSec - 10,
       exp: nowSec + 3600
     });
@@ -677,6 +686,7 @@ describe('Phase 5B — Firebase Staging Compatibility & Isolation', () => {
       user_id: STAGING_OWNER_UID,
       email: OWNER_ADMIN_EMAIL,
       email_verified: true,
+      firebase: { sign_in_provider: 'google.com' },
       iat: nowSec - 10,
       exp: nowSec + 3600
     });
@@ -766,6 +776,7 @@ describe('Phase 5B — Firebase Staging Compatibility & Isolation', () => {
       user_id: STAGING_OWNER_UID,
       email: OWNER_ADMIN_EMAIL,
       email_verified: true,
+      firebase: { sign_in_provider: 'google.com' },
       iat: nowSec - 10,
       exp: nowSec + 3600
     });
@@ -776,6 +787,7 @@ describe('Phase 5B — Firebase Staging Compatibility & Isolation', () => {
       user_id: OWNER_ADMIN_UID,
       email: OWNER_ADMIN_EMAIL,
       email_verified: true,
+      firebase: { sign_in_provider: 'google.com' },
       iat: nowSec - 10,
       exp: nowSec + 3600
     });
@@ -875,14 +887,28 @@ describe('Phase 5B — Firebase Staging Compatibility & Isolation', () => {
     assert.equal(resolveFrontendOwnerAdminUid(stagingFrontendEnv), STAGING_OWNER_UID);
     assert.equal(
       isVerifiedOwnerAccount(
-        { uid: STAGING_OWNER_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true },
+        { uid: STAGING_OWNER_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true, signInProvider: 'google.com' },
         stagingFrontendEnv
       ),
       true
     );
     assert.equal(
       isVerifiedOwnerAccount(
-        { uid: OWNER_ADMIN_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true },
+        { uid: STAGING_OWNER_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true },
+        stagingFrontendEnv
+      ),
+      false
+    );
+    assert.equal(
+      isVerifiedOwnerAccount(
+        { uid: STAGING_OWNER_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true, signInProvider: 'password' },
+        stagingFrontendEnv
+      ),
+      false
+    );
+    assert.equal(
+      isVerifiedOwnerAccount(
+        { uid: OWNER_ADMIN_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true, signInProvider: 'google.com' },
         stagingFrontendEnv
       ),
       false
@@ -896,14 +922,14 @@ describe('Phase 5B — Firebase Staging Compatibility & Isolation', () => {
     assert.equal(resolveFrontendOwnerAdminUid(prodWithInjectedStagingUid), OWNER_ADMIN_UID);
     assert.equal(
       isVerifiedOwnerAccount(
-        { uid: STAGING_OWNER_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true },
+        { uid: STAGING_OWNER_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true, signInProvider: 'google.com' },
         prodWithInjectedStagingUid
       ),
       false
     );
     assert.equal(
       isVerifiedOwnerAccount(
-        { uid: OWNER_ADMIN_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true },
+        { uid: OWNER_ADMIN_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true, signInProvider: 'google.com' },
         prodWithInjectedStagingUid
       ),
       true

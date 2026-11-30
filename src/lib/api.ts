@@ -221,6 +221,20 @@ export async function apiCheckSessionStatus() {
   });
 }
 
+export async function apiVerifyAdminAccess() {
+  return apiRequest<{
+    authorized: boolean;
+    uid: string;
+    email: string;
+    emailVerified: boolean;
+    signInProvider?: string;
+    role: 'admin';
+  }>('/api/admin/verify', {
+    method: 'GET',
+    requireAuth: true
+  });
+}
+
 export async function apiLogoutSession(overrideAuth?: { token: string; sessionId: string }) {
   if (overrideAuth) {
     try {
@@ -355,6 +369,8 @@ export async function apiFetchPaymentRequests() {
 export async function apiApprovePaymentRequest(id: string, verifierName?: string) {
   return apiRequest<{
     success: boolean;
+    recovered?: boolean;
+    message?: string;
     paymentRequest: PaymentRequest;
     subscription: UserSubscription;
   }>(`/api/admin/payments/${encodeURIComponent(id)}/approve`, {
@@ -367,6 +383,8 @@ export async function apiApprovePaymentRequest(id: string, verifierName?: string
 export async function apiRejectPaymentRequest(id: string, reason: string, verifierName?: string) {
   return apiRequest<{
     success: boolean;
+    recovered?: boolean;
+    message?: string;
     paymentRequest: PaymentRequest;
   }>(`/api/admin/payments/${encodeURIComponent(id)}/reject`, {
     method: 'POST',

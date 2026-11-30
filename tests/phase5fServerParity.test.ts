@@ -21,6 +21,7 @@ const TOKEN_MAP: Record<string, DecodedAuthUser> = {
     uid: OWNER_ADMIN_UID,
     email: OWNER_ADMIN_EMAIL,
     emailVerified: true,
+    signInProvider: 'google.com',
     name: 'Owner Admin'
   },
   [STUDENT_A_TOKEN]: {

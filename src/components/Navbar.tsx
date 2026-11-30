@@ -21,6 +21,8 @@ export const Navbar: React.FC = () => {
     t, 
     currentUser, 
     isLoggedIn,
+    isVerifiedAdmin,
+    verifiedSignInProvider,
     logoutUser,
     activeScreen, 
     setActiveScreen, 
@@ -29,8 +31,22 @@ export const Navbar: React.FC = () => {
 
   const [adminDropdownOpen, setAdminDropdownOpen] = useState(false);
 
-  // Super Admin Check (requires live Firebase Auth owner UID)
-  const isAdmin = isLoggedIn && isVerifiedOwnerAccount(auth?.currentUser) && currentUser.role === 'admin';
+  // Super Admin Check (requires live Firebase Auth owner UID + Google provider + server-verified Google admin session)
+  const isAdmin =
+    isLoggedIn &&
+    isVerifiedAdmin &&
+    Boolean(auth?.currentUser) &&
+    isVerifiedOwnerAccount(
+      auth?.currentUser
+        ? {
+            uid: auth.currentUser.uid,
+            email: auth.currentUser.email,
+            emailVerified: auth.currentUser.emailVerified,
+            signInProvider: verifiedSignInProvider
+          }
+        : null
+    ) &&
+    currentUser.role === 'admin';
   const isStudentLoggedIn = isLoggedIn && !isAdmin;
 
   return (

@@ -38,9 +38,10 @@ import {
   isFirebaseConnected,
   getFirebaseProjectDetails,
   auth,
-  googleProvider,
+  adminGoogleProvider,
   resolveFrontendOwnerAdminUid,
-  isVerifiedOwnerAccount
+  isVerifiedOwnerAccount,
+  type OwnerAuthUserSnapshot
 } from '../lib/firebase';
 import {
   fetchExamsFromFirestore,
@@ -53,6 +54,10 @@ import {
   updateUserRoleOrSubscriptionInFirestore
 } from '../lib/firestoreService';
 import { ensureUserProfileInitialized } from '../lib/profileHelpers';
+import {
+  isGoogleSignInProvider,
+  resolveUnauthorizedAdminLoginSessionAction
+} from '../lib/adminAuthHelpers';
 import { ExamAnswerBatcher } from '../lib/examAnswerBatcher';
 import {
   setApiSessionId,
@@ -62,6 +67,7 @@ import {
   apiFetchLeaderboard,
   apiCreateSession,
   apiCheckSessionStatus,
+  apiVerifyAdminAccess,
   apiLogoutSession,
   apiFetchSanitizedQuestions,
   apiFetchAdminQuestions,
@@ -97,6 +103,19 @@ import {
   resolveAdminQuestionBankFetchOutcome,
   type AdminQuestionBankLoadState
 } from '../lib/adminQuestionHelpers';
+
+export type AppScreen =
+  | 'landing'
+  | 'dashboard'
+  | 'exam'
+  | 'practice'
+  | 'result'
+  | 'admin'
+  | 'admin_login'
+  | 'tests'
+  | 'subjects'
+  | 'history'
+  | 'question_bank';
 
 interface AppContextType {
   language: Language;
@@ -188,8 +207,8 @@ interface AppContextType {
   recoverSession: () => Promise<boolean>;
 
   // Screen Navigation
-  activeScreen: 'landing' | 'dashboard' | 'exam' | 'practice' | 'result' | 'admin' | 'tests' | 'subjects' | 'history' | 'question_bank';
-  setActiveScreen: (screen: 'landing' | 'dashboard' | 'exam' | 'practice' | 'result' | 'admin' | 'tests' | 'subjects' | 'history' | 'question_bank') => void;
+  activeScreen: AppScreen;
+  setActiveScreen: React.Dispatch<React.SetStateAction<AppScreen>>;
 
   // Exams & Custom Model Test
   activeAttempt: ExamAttempt | null;
@@ -256,14 +275,16 @@ interface AppContextType {
     packageId: string;
     packageTitle?: string; 
   }) => Promise<{ success: boolean; error?: string }>;
-  approvePaymentRequest: (id: string) => Promise<{ success: boolean; error?: string }>;
-  rejectPaymentRequest: (id: string, reason: string) => Promise<{ success: boolean; error?: string }>;
+  approvePaymentRequest: (id: string) => Promise<{ success: boolean; recovered?: boolean; error?: string }>;
+  rejectPaymentRequest: (id: string, reason: string) => Promise<{ success: boolean; recovered?: boolean; error?: string }>;
   
   // UI Modals & Auth
   isLoggedIn: boolean;
   isEmailVerified: boolean;
   isVerifiedAdmin: boolean;
-  loginWithGoogle: () => Promise<{ success: boolean; error?: string }>;
+  verifiedSignInProvider: string | null;
+  isOwnerAuthenticated: boolean;
+  loginAsAdminWithGoogle: () => Promise<{ success: boolean; unauthorized?: boolean; error?: string }>;
   loginWithEmail: (
     email: string,
     password: string,
@@ -504,7 +525,41 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
   ]);
 
-  const [activeScreen, setActiveScreen] = useState<'landing' | 'dashboard' | 'exam' | 'practice' | 'result' | 'admin' | 'tests' | 'subjects' | 'history' | 'question_bank'>('landing');
+  const resolveInitialScreenFromPath = (): AppScreen => {
+    if (typeof window === 'undefined') return 'landing';
+    const normalized = window.location.pathname.replace(/\/+$/, '') || '/';
+    if (normalized === '/admin-login') return 'admin_login';
+    if (normalized === '/admin') return 'admin';
+    return 'landing';
+  };
+
+  const [activeScreen, setActiveScreen] = useState<AppScreen>(resolveInitialScreenFromPath);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const normalized = window.location.pathname.replace(/\/+$/, '') || '/';
+    if (activeScreen === 'admin_login') {
+      if (normalized !== '/admin-login') {
+        window.history.pushState({ screen: 'admin_login' }, '', '/admin-login');
+      }
+    } else if (activeScreen === 'admin') {
+      if (normalized !== '/admin') {
+        window.history.pushState({ screen: 'admin' }, '', '/admin');
+      }
+    } else if (normalized === '/admin-login' || normalized === '/admin') {
+      window.history.pushState({ screen: activeScreen }, '', '/');
+    }
+  }, [activeScreen]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePopState = () => {
+      setActiveScreen(resolveInitialScreenFromPath());
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
   const [showCustomTestModal, setShowCustomTestModal] = useState<boolean>(false);
   const [activeAttempt, setActiveAttempt] = useState<ExamAttempt | null>(() => {
     try {
@@ -530,6 +585,24 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
   const [isEmailVerified, setIsEmailVerified] = useState<boolean>(false);
   const [isVerifiedAdmin, setIsVerifiedAdmin] = useState<boolean>(false);
+  const [verifiedSignInProvider, setVerifiedSignInProvider] = useState<string | null>(null);
+  const verifiedSignInProviderRef = useRef<string | null>(null);
+  verifiedSignInProviderRef.current = verifiedSignInProvider;
+  const getVerifiedOwnerSnapshot = useCallback(
+    (
+      fbUser: { uid: string; email?: string | null; emailVerified?: boolean | null } | null | undefined,
+      providerOverride?: string | null
+    ): OwnerAuthUserSnapshot | null => {
+      if (!fbUser) return null;
+      return {
+        uid: fbUser.uid,
+        email: fbUser.email ?? null,
+        emailVerified: Boolean(fbUser.emailVerified),
+        signInProvider: providerOverride !== undefined ? providerOverride : verifiedSignInProviderRef.current
+      };
+    },
+    []
+  );
   const [showLoginModal, setShowLoginModal] = useState<boolean>(false);
   const [showSearchModal, setShowSearchModal] = useState<boolean>(false);
   const [showInfoModal, setShowInfoModal] = useState<'about' | 'syllabus' | 'rules' | 'books' | null>(null);
@@ -653,7 +726,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       return;
     }
 
-    const isOwner = isVerifiedOwnerAccount(fbUser);
+    const isOwner = isVerifiedAdmin && isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(fbUser));
     const desiredMode: 'sanitized' | 'admin' = isOwner ? 'admin' : 'sanitized';
 
     if (opts?.forceReload) {
@@ -736,12 +809,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     });
     questionsFetchInFlightRef.current = { mode: desiredMode, promise };
     return promise;
-  }, [activeScreen, totalQuestionCount, updateQuestionCountsFromPool]);
+  }, [activeScreen, isVerifiedAdmin, totalQuestionCount, updateQuestionCountsFromPool]);
 
   const loadAdminQuestionsPage = useCallback(
     async (params?: { subjectId?: string; search?: string; limit?: number; offset?: number }) => {
       const fbUser = auth?.currentUser;
-      if (!fbUser || !fbUser.emailVerified || !isVerifiedOwnerAccount(fbUser)) {
+      if (!fbUser || !fbUser.emailVerified || !isVerifiedAdmin || !isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(fbUser))) {
         setAdminQuestionsState(prev => ({
           status: 'error',
           questionCount: prev.questionCount,
@@ -833,7 +906,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         });
       }
     },
-    []
+    [isVerifiedAdmin]
   );
 
   const ensureAdminQuestionPool = useCallback(async () => {
@@ -854,7 +927,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const syncEdgeQuestionCache = useCallback(async () => {
     const res = await executeAuthoritativeAdminApi({
-      isVerifiedOwner: isVerifiedOwnerAccount(auth?.currentUser),
+      isVerifiedOwner: isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser)),
       operation: () => apiAdminSyncQuestionCache(),
       onSessionRevoked: reason => handleSessionRevokedRef.current(reason)
     });
@@ -935,7 +1008,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
                 : nextOffset < total && fetched.length > 0;
 
             if (fetched.length > 0) {
-              const isOwner = isVerifiedOwnerAccount(auth?.currentUser);
+              const isOwner = isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser));
               setQuestions(prev => {
                 const map = new Map<string, Question>();
                 prev.forEach(q => map.set(q.id, q));
@@ -1031,9 +1104,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const syncAuthenticatedUserData = useCallback(
     async (
-      fbUser: { uid: string; email?: string | null; displayName?: string | null },
+      fbUser: { uid: string; email?: string | null; displayName?: string | null; emailVerified?: boolean | null },
       isAdmin: boolean,
-      opts?: { forceNewSession?: boolean }
+      opts?: { forceNewSession?: boolean; signInProvider?: string | null }
     ) => {
       const uid = fbUser.uid;
       if (!opts?.forceNewSession && activeSyncRef.current?.uid === uid) {
@@ -1041,7 +1114,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       }
 
       const runSync = async () => {
-        const isOwner = isVerifiedOwnerAccount(fbUser);
+        const isOwner = isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(fbUser, opts?.signInProvider));
+        const isOwnerAdminSession = isAdmin && isOwner;
         const isProdEnv = typeof import.meta !== 'undefined' && Boolean(import.meta.env?.PROD);
 
         try {
@@ -1135,11 +1209,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             apiAdminAuditRes
           ] = await Promise.all([
             apiFetchPaymentRequests(),
-            isOwner ? apiAdminFetchSubscriptions() : Promise.resolve(null),
+            isOwnerAdminSession ? apiAdminFetchSubscriptions() : Promise.resolve(null),
             apiFetchExamResults(uid),
             apiFetchExams(),
-            isOwner ? apiAdminFetchDashboardStats() : Promise.resolve(null),
-            isOwner ? apiAdminFetchAuditLogs() : Promise.resolve(null)
+            isOwnerAdminSession ? apiAdminFetchDashboardStats() : Promise.resolve(null),
+            isOwnerAdminSession ? apiAdminFetchAuditLogs() : Promise.resolve(null)
           ]);
 
           const mergedPayments = apiPaymentsRes.ok
@@ -1150,7 +1224,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           );
           setPaymentRequests(mergedPayments);
 
-          const mergedSubs: UserSubscription[] = isOwner
+          const mergedSubs: UserSubscription[] = isOwnerAdminSession
             ? (apiSubsRes?.ok
                 ? apiSubsRes.data?.subscriptions || []
                 : (!isProdEnv ? await fetchSubscriptionsFromFirestore(uid, isAdmin) : []))
@@ -1165,7 +1239,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           );
           setExamResults(mergedResults);
 
-          if (isOwner) {
+          if (isOwnerAdminSession) {
             if (apiAdminStatsRes?.ok && apiAdminStatsRes.data) {
               setAdminDashboardStats(apiAdminStatsRes.data);
             }
@@ -1245,24 +1319,33 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
       const uid = fbUser.uid;
       const resolvedEmail = fbUser.email || trimmedEmail;
-      const isOwner = isVerifiedOwnerAccount(fbUser);
-      const isAdmin = isOwner;
-      const resolvedName = fbUser.displayName || candidateName || (isOwner ? 'মো: খাইরুল আলম' : 'শিক্ষার্থী');
+      const idTokenResult = await fbUser.getIdTokenResult().catch(() => null);
+      const signInProvider = idTokenResult?.signInProvider ?? 'password';
+      verifiedSignInProviderRef.current = signInProvider;
+      setVerifiedSignInProvider(signInProvider);
+      const resolvedName = fbUser.displayName || candidateName || 'শিক্ষার্থী';
 
       let existingProfile: UserProfile;
-      if (fbUser.emailVerified || isOwner) {
+      if (fbUser.emailVerified) {
         const initRes = await ensureUserProfileInitialized({
-          authUser: fbUser,
+          authUser: {
+            uid,
+            email: resolvedEmail,
+            emailVerified: Boolean(fbUser.emailVerified),
+            signInProvider
+          },
           candidateName: resolvedName,
+          allowAdminRole: false,
           fetchProfileStatus: fetchUserProfileStatusFromFirestore,
           createProfile: async (docData) => {
-            await saveUserProfileToFirestore(docData);
-          },
-          updateOwnerRole: (targetUid) => updateUserRoleOrSubscriptionInFirestore(targetUid, { role: 'admin' })
+            await saveUserProfileToFirestore(docData, { allowAdminRole: false });
+          }
         });
 
         if (!initRes.ok) {
           await signOut(auth).catch(() => undefined);
+          verifiedSignInProviderRef.current = null;
+          setVerifiedSignInProvider(null);
           setApiSessionId(null);
           clearStoredActiveSession();
           return {
@@ -1287,8 +1370,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       }
 
       setIsEmailVerified(Boolean(fbUser.emailVerified));
-      setIsVerifiedAdmin(isAdmin);
-      setCurrentUser(existingProfile);
+      // Student Email/Password login must never grant Admin role or access without /admin-login Google + server verification
+      setIsVerifiedAdmin(false);
+      setCurrentUser({ ...existingProfile, role: 'student' });
       setIsLoggedIn(true);
       setExamLaunchError(null);
 
@@ -1299,13 +1383,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         return { success: true, needsEmailVerification: true };
       }
 
-      await syncAuthenticatedUserData(fbUser, isAdmin, { forceNewSession: true });
+      await syncAuthenticatedUserData(fbUser, false, { forceNewSession: true, signInProvider });
 
-      if (isAdmin) {
-        setActiveScreen('admin');
-      } else {
-        setActiveScreen('dashboard');
-      }
+      setActiveScreen('dashboard');
       return { success: true };
     } catch (err: any) {
       console.error('Email Authentication failed:', err);
@@ -1347,18 +1427,26 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       setIsEmailVerified(verified);
       if (verified) {
         const fbUser = auth.currentUser;
-        const isOwner = isVerifiedOwnerAccount(fbUser);
-        setIsVerifiedAdmin(isOwner);
+        setIsVerifiedAdmin(false);
         await fbUser.getIdToken(true);
+        const idTokenResult = await fbUser.getIdTokenResult().catch(() => null);
+        const signInProvider = idTokenResult?.signInProvider ?? 'password';
+        verifiedSignInProviderRef.current = signInProvider;
+        setVerifiedSignInProvider(signInProvider);
 
         const initRes = await ensureUserProfileInitialized({
-          authUser: fbUser,
+          authUser: {
+            uid: fbUser.uid,
+            email: fbUser.email,
+            emailVerified: true,
+            signInProvider
+          },
           candidateName: currentUser.name || fbUser.displayName || undefined,
+          allowAdminRole: false,
           fetchProfileStatus: fetchUserProfileStatusFromFirestore,
           createProfile: async (docData) => {
-            await saveUserProfileToFirestore(docData);
-          },
-          updateOwnerRole: (targetUid) => updateUserRoleOrSubscriptionInFirestore(targetUid, { role: 'admin' })
+            await saveUserProfileToFirestore(docData, { allowAdminRole: false });
+          }
         });
 
         if (!initRes.ok) {
@@ -1371,10 +1459,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           };
         }
 
-        setCurrentUser(initRes.profile);
+        setCurrentUser({ ...initRes.profile, role: 'student' });
         setExamLaunchError(null);
-        await syncAuthenticatedUserData(fbUser, isOwner, { forceNewSession: true });
-        setActiveScreen(isOwner ? 'admin' : 'dashboard');
+        await syncAuthenticatedUserData(fbUser, false, { forceNewSession: true, signInProvider });
+        setActiveScreen('dashboard');
       }
       return { verified };
     } catch (err: unknown) {
@@ -1394,56 +1482,143 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
   };
 
-  const loginWithGoogle = async (): Promise<{ success: boolean; error?: string }> => {
+  const loginAsAdminWithGoogle = async (): Promise<{
+    success: boolean;
+    unauthorized?: boolean;
+    error?: string;
+  }> => {
     explicitAuthInProgressRef.current = true;
+    const hadExistingStudentSession = isLoggedIn && !isVerifiedAdmin;
+    const previousStudentUid = hadExistingStudentSession ? (auth?.currentUser?.uid || currentUser.uid || null) : null;
+    const previousSignInProvider = verifiedSignInProviderRef.current;
+    let popupCompletedUid: string | null = null;
+    let popupSignInProvider: string | null = null;
+
+    const cleanupUnauthorizedAttempt = async (attemptedUid: string, attemptedProvider?: string | null) => {
+      const action = resolveUnauthorizedAdminLoginSessionAction({
+        hadExistingStudentSession,
+        previousUserUid: previousStudentUid,
+        attemptedUserUid: attemptedUid,
+        ownerAdminUid: resolveFrontendOwnerAdminUid(),
+        previousSignInProvider,
+        attemptedSignInProvider: attemptedProvider
+      });
+      setIsVerifiedAdmin(false);
+      setAdminDashboardStats(null);
+      setAdminQuestionsState({ status: 'idle', questionCount: 0 });
+      questionsLoadedModeRef.current = 'none';
+      if (action === 'clear_and_sign_out') {
+        if (auth) {
+          await signOut(auth).catch(() => undefined);
+        }
+        verifiedSignInProviderRef.current = null;
+        setVerifiedSignInProvider(null);
+        setIsEmailVerified(false);
+        setIsLoggedIn(false);
+        setCurrentUser(createGuestUserProfile());
+        setQuestions(INITIAL_QUESTIONS);
+        setApiSessionId(null);
+        clearStoredActiveSession();
+        setCurrentSession(null);
+      } else {
+        setCurrentUser(prev => ({ ...prev, role: 'student' }));
+        setQuestions(prev =>
+          prev.map(q => {
+            const { correctOptionIndex: _c, explanationBn: _eb, explanationEn: _ee, ...rest } = q;
+            return rest as Question;
+          })
+        );
+      }
+    };
+
     try {
-      if (!auth || !googleProvider) {
+      if (!auth || !adminGoogleProvider) {
         return { success: false, error: 'Firebase Authentication is not available.' };
       }
-      const result = await signInWithPopup(auth, googleProvider);
+      const result = await signInWithPopup(auth, adminGoogleProvider);
       const fbUser = result.user;
-      const isOwner = isVerifiedOwnerAccount(fbUser);
-      const isAdmin = isOwner;
+      popupCompletedUid = fbUser.uid;
+      const idTokenResult = await fbUser.getIdTokenResult(true).catch(() => null);
+      const signInProvider = idTokenResult?.signInProvider ?? null;
+      popupSignInProvider = signInProvider;
+      const isGoogleProvider = isGoogleSignInProvider(signInProvider);
+      const isOwner =
+        isGoogleProvider &&
+        isVerifiedOwnerAccount({
+          uid: fbUser.uid,
+          email: fbUser.email,
+          emailVerified: fbUser.emailVerified,
+          signInProvider
+        });
+
+      if (!isOwner) {
+        await cleanupUnauthorizedAttempt(fbUser.uid, signInProvider);
+        return {
+          success: false,
+          unauthorized: true,
+          error:
+            'This admin panel and question manager are strictly restricted to the Firebase-verified Super Administrator. Access is forbidden for other accounts.'
+        };
+      }
+
+      const verifyRes = await apiVerifyAdminAccess();
+      if (!verifyRes.ok || !verifyRes.data?.authorized) {
+        await cleanupUnauthorizedAttempt(fbUser.uid, signInProvider);
+        const isAuthReject = verifyRes.status === 401 || verifyRes.status === 403 || verifyRes.status === 200;
+        return {
+          success: false,
+          unauthorized: isAuthReject,
+          error:
+            verifyRes.message ||
+            'This admin panel and question manager are strictly restricted to the Firebase-verified Super Administrator. Access is forbidden for other accounts.'
+        };
+      }
 
       const initRes = await ensureUserProfileInitialized({
-        authUser: fbUser,
-        candidateName: fbUser.displayName || 'ব্যবহারকারী',
+        authUser: {
+          uid: fbUser.uid,
+          email: fbUser.email,
+          emailVerified: Boolean(fbUser.emailVerified),
+          signInProvider
+        },
+        candidateName: fbUser.displayName || 'মো: খাইরুল আলম',
+        allowAdminRole: true,
         fetchProfileStatus: fetchUserProfileStatusFromFirestore,
         createProfile: async (docData) => {
-          await saveUserProfileToFirestore(docData);
+          await saveUserProfileToFirestore(docData, { allowAdminRole: true });
         },
         updateOwnerRole: (targetUid) => updateUserRoleOrSubscriptionInFirestore(targetUid, { role: 'admin' })
       });
 
       if (!initRes.ok) {
-        await signOut(auth).catch(() => undefined);
-        setApiSessionId(null);
-        clearStoredActiveSession();
+        await cleanupUnauthorizedAttempt(fbUser.uid, signInProvider);
         return {
           success: false,
           error:
             language === 'bn'
-              ? 'গুগল সাইন-ইনের পর প্রোফাইল সংরক্ষণ করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।'
-              : `Google profile initialization failed: ${initRes.error}`
+              ? 'অ্যাডমিন প্রোফাইল লোড করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।'
+              : `Admin profile initialization failed: ${initRes.error}`
         };
       }
 
-      setIsEmailVerified(Boolean(fbUser.emailVerified));
-      setIsVerifiedAdmin(isAdmin);
+      verifiedSignInProviderRef.current = signInProvider;
+      setVerifiedSignInProvider(signInProvider);
+      setIsEmailVerified(true);
+      setIsVerifiedAdmin(true);
       setCurrentUser(initRes.profile);
       setIsLoggedIn(true);
       setExamLaunchError(null);
 
-      await syncAuthenticatedUserData(fbUser, isAdmin, { forceNewSession: true });
-
-      if (isAdmin) {
-        setActiveScreen('admin');
-      } else {
-        setActiveScreen('dashboard');
-      }
+      await syncAuthenticatedUserData(fbUser, true, { forceNewSession: true, signInProvider });
+      setActiveScreen('admin');
       return { success: true };
     } catch (err: any) {
-      console.error('Google Sign-In failed:', err);
+      console.error('Super Admin Google Sign-In failed:', err);
+      if (popupCompletedUid) {
+        await cleanupUnauthorizedAttempt(popupCompletedUid, popupSignInProvider);
+      } else {
+        setIsVerifiedAdmin(false);
+      }
       return { success: false, error: err?.message || 'Google Sign-In failed' };
     } finally {
       explicitAuthInProgressRef.current = false;
@@ -1470,6 +1645,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setIsLoggedIn(false);
     setIsEmailVerified(false);
     setIsVerifiedAdmin(false);
+    verifiedSignInProviderRef.current = null;
+    setVerifiedSignInProvider(null);
     setCurrentUser(createGuestUserProfile());
     questionsLoadedModeRef.current = 'none';
     questionsFetchInFlightRef.current = null;
@@ -1522,11 +1699,27 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         const phone = fbUser.phoneNumber || '';
 
         const verified = Boolean(fbUser.emailVerified);
-        const isOwner = isVerifiedOwnerAccount(fbUser);
-        const isAdmin = isOwner;
+        const idTokenResult = await fbUser.getIdTokenResult().catch(() => null);
+        const signInProvider = idTokenResult?.signInProvider ?? null;
+        verifiedSignInProviderRef.current = signInProvider;
+        setVerifiedSignInProvider(signInProvider);
+        const isGoogleProvider = isGoogleSignInProvider(signInProvider);
+        const isOwner =
+          isGoogleProvider &&
+          isVerifiedOwnerAccount({
+            uid,
+            email,
+            emailVerified: verified,
+            signInProvider
+          });
+        let serverAdminVerified = false;
+        if (isOwner) {
+          const verifyRes = await apiVerifyAdminAccess();
+          serverAdminVerified = Boolean(verifyRes.ok && verifyRes.data?.authorized);
+        }
 
         setIsEmailVerified(verified);
-        setIsVerifiedAdmin(isAdmin);
+        setIsVerifiedAdmin(serverAdminVerified);
 
         if (!verified && !isOwner) {
           setCurrentUser({
@@ -1546,13 +1739,24 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         }
 
         const initRes = await ensureUserProfileInitialized({
-          authUser: fbUser,
+          authUser: {
+            uid,
+            email,
+            emailVerified: verified,
+            signInProvider
+          },
           candidateName: name,
+          allowAdminRole: serverAdminVerified,
           fetchProfileStatus: fetchUserProfileStatusFromFirestore,
           createProfile: async (docData) => {
-            await saveUserProfileToFirestore(docData);
+            await saveUserProfileToFirestore(docData, { allowAdminRole: serverAdminVerified });
           },
-          updateOwnerRole: (targetUid) => updateUserRoleOrSubscriptionInFirestore(targetUid, { role: 'admin' })
+          ...(serverAdminVerified
+            ? {
+                updateOwnerRole: (targetUid: string) =>
+                  updateUserRoleOrSubscriptionInFirestore(targetUid, { role: 'admin' })
+              }
+            : {})
         });
 
         if (!initRes.ok) {
@@ -1579,10 +1783,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           return;
         }
 
-        setCurrentUser(initRes.profile);
+        setCurrentUser(
+          serverAdminVerified
+            ? initRes.profile
+            : { ...initRes.profile, role: 'student' }
+        );
         setExamLaunchError(null);
         setIsLoggedIn(true);
-        await syncAuthenticatedUserData(fbUser, isAdmin, { forceNewSession: false });
+        await syncAuthenticatedUserData(fbUser, serverAdminVerified, { forceNewSession: false, signInProvider });
       } else {
         examBatcherRef.current?.reset();
         activeAttemptRef.current = null;
@@ -1593,6 +1801,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setIsLoggedIn(false);
         setIsEmailVerified(false);
         setIsVerifiedAdmin(false);
+        verifiedSignInProviderRef.current = null;
+        setVerifiedSignInProvider(null);
         setCurrentUser(createGuestUserProfile());
         questionsLoadedModeRef.current = 'none';
         questionsLoadedFromApiRef.current = false;
@@ -1619,7 +1829,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setAnsweredQuestions({});
         setActiveAttempt(null);
         setCurrentSession(null);
-        setActiveScreen(prev => (prev === 'admin' || prev === 'question_bank') ? 'landing' : prev);
+        setActiveScreen(prev => (prev === 'question_bank' ? 'landing' : prev));
         try {
           localStorage.removeItem('sanadprep_is_logged_in');
           localStorage.removeItem(LOCAL_STORAGE_KEY_RESULTS);
@@ -1641,11 +1851,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   useEffect(() => {
     if (!isLoggedIn || !isEmailVerified || isSessionRevoked || !currentSession) return;
     if (activeScreen === 'admin') {
-      if (isVerifiedOwnerAccount(auth?.currentUser)) {
+      if (isVerifiedAdmin && isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser))) {
         void loadAdminQuestionsPage();
       }
     } else if (activeScreen === 'question_bank') {
-      if (isVerifiedOwnerAccount(auth?.currentUser)) {
+      if (isVerifiedAdmin && isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser))) {
         void ensureQuestionsLoaded();
       }
     } else if (activeScreen === 'practice' && selectedSubjectForPractice) {
@@ -1654,6 +1864,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   }, [
     isLoggedIn,
     isEmailVerified,
+    isVerifiedAdmin,
     isSessionRevoked,
     currentSession,
     activeScreen,
@@ -1833,7 +2044,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   // Check if current user has active Pro access (Verified Owner Admin OR Active Paid Subscription with valid future expiry)
-  const isOwnerAuthenticated = isLoggedIn && isVerifiedAdmin && isVerifiedOwnerAccount(auth?.currentUser);
+  const isOwnerAuthenticated = isLoggedIn && isVerifiedAdmin && isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser, verifiedSignInProvider));
   const isProSubscribed = isOwnerAuthenticated || (isLoggedIn && !!currentUser.uid && (
     (currentUser.subscriptionStatus === 'pro' && !!currentUser.subscriptionExpiresAt && new Date(currentUser.subscriptionExpiresAt).getTime() > Date.now()) ||
     (!!activeSubscription && !!activeSubscription.expiresAt && new Date(activeSubscription.expiresAt).getTime() > Date.now())
@@ -1868,8 +2079,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const switchRole = (role: UserRole) => {
-    if ((role === 'admin' || role === 'question_manager') && !isVerifiedOwnerAccount(auth?.currentUser)) {
-      console.warn('Unauthorized role switch attempt prevented: verified owner UID only.');
+    if (
+      (role === 'admin' || role === 'question_manager') &&
+      (!isVerifiedAdmin || !isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser)))
+    ) {
+      console.warn('Unauthorized role switch attempt prevented: verified Google owner session only.');
       return;
     }
     setCurrentUser(prev => ({ ...prev, role }));
@@ -1892,7 +2106,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setShowPaymentModal(true);
   };
 
-  const handleAdminUnauthorized = () => setShowLoginModal(true);
+  const handleAdminUnauthorized = () => {
+    setIsVerifiedAdmin(false);
+    setActiveScreen('admin_login');
+  };
   const handleAdminSessionRevoked = useCallback((reason: string) => {
     examBatcherRef.current?.reset();
     setApiSessionId(null);
@@ -1908,7 +2125,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     updated: Partial<SubscriptionPackage> & { id: string }
   ): Promise<{ success: boolean; error?: string }> => {
     const res = await executeAuthoritativeAdminApi({
-      isVerifiedOwner: isVerifiedOwnerAccount(auth?.currentUser),
+      isVerifiedOwner: isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser)),
       operation: () => apiAdminUpdatePackage(updated),
       onUnauthorized: handleAdminUnauthorized,
       onSessionRevoked: handleAdminSessionRevoked
@@ -1945,7 +2162,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     config: Partial<ExamDateConfig>
   ): Promise<{ success: boolean; error?: string }> => {
     const res = await executeAuthoritativeAdminApi({
-      isVerifiedOwner: isVerifiedOwnerAccount(auth?.currentUser),
+      isVerifiedOwner: isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser)),
       operation: () => apiAdminUpdateExamConfig(config),
       onUnauthorized: handleAdminUnauthorized,
       onSessionRevoked: handleAdminSessionRevoked
@@ -1999,7 +2216,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     settings: Partial<PaymentSettings>
   ): Promise<{ success: boolean; error?: string }> => {
     const res = await executeAuthoritativeAdminApi({
-      isVerifiedOwner: isVerifiedOwnerAccount(auth?.currentUser),
+      isVerifiedOwner: isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser)),
       operation: () => apiAdminUpdatePaymentSettings(settings),
       onUnauthorized: handleAdminUnauthorized,
       onSessionRevoked: handleAdminSessionRevoked
@@ -2034,7 +2251,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     settings: Partial<SupportContactSettings>
   ): Promise<{ success: boolean; error?: string }> => {
     const res = await executeAuthoritativeAdminApi({
-      isVerifiedOwner: isVerifiedOwnerAccount(auth?.currentUser),
+      isVerifiedOwner: isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser)),
       operation: () => apiAdminUpdateSupportSettings(settings),
       onUnauthorized: handleAdminUnauthorized,
       onSessionRevoked: handleAdminSessionRevoked
@@ -2147,12 +2364,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           reason: 'এই স্পেশাল ৬০ মিনিটের পূর্ণাঙ্গ মডেল টেস্টটি আনলক করতে সক্রিয় প্রো সাবস্ক্রিপশন প্রয়োজন।'
         };
       }
-      if (exam.isActive === false && !isVerifiedOwnerAccount(auth.currentUser)) {
+      if (exam.isActive === false && !isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth.currentUser))) {
         const msg = 'এই মডেল টেস্টটি এখনো চালু করা হয়নি। অ্যাডমিন কর্তৃক নির্ধারিত দিনে পরীক্ষাটি চালু করা হবে।';
         setExamLaunchError(msg);
         return { success: false, reason: msg };
       }
-      if (exam.type === 'custom_test' && !isVerifiedOwnerAccount(auth.currentUser)) {
+      if (exam.type === 'custom_test' && !isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth.currentUser))) {
         const msg = 'অননুমোদিত: অ্যাডমিন ছাড়া কেউ কাস্টম টেস্ট নিতে পারবেন না।';
         setExamLaunchError(msg);
         return { success: false, reason: msg };
@@ -2184,7 +2401,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         serverQuestions.forEach(sq => {
           const existing = map.get(sq.id);
           // Preserve admin-held keys only if already loaded for verified owner; otherwise keep sanitized question
-          map.set(sq.id, existing && isVerifiedOwnerAccount(auth?.currentUser) ? { ...sq, ...existing } : sq);
+          map.set(sq.id, existing && isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser)) ? { ...sq, ...existing } : sq);
         });
         return Array.from(map.values());
       });
@@ -2224,7 +2441,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     questionIds: string[];
     negativeMarkRatio?: number;
   }): Promise<{ success: boolean; examId?: string; reason?: string }> => {
-    if (!isVerifiedOwnerAccount(auth?.currentUser)) {
+    if (!isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser))) {
       return {
         success: false,
         reason: 'অননুমোদিত: অ্যাডমিন ছাড়া কেউ কাস্টম টেস্ট তৈরি বা পরিচালনা করতে পারবে না।'
@@ -2270,7 +2487,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
 
     const saveRes = await executeAuthoritativeAdminApi({
-      isVerifiedOwner: isVerifiedOwnerAccount(auth?.currentUser),
+      isVerifiedOwner: isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser)),
       operation: () => apiAdminSaveExam(newCustomExam),
       onUnauthorized: handleAdminUnauthorized,
       onSessionRevoked: handleAdminSessionRevoked
@@ -2592,7 +2809,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
 
     const res = await executeAuthoritativeAdminApi({
-      isVerifiedOwner: isVerifiedOwnerAccount(auth?.currentUser),
+      isVerifiedOwner: isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser)),
       operation: () => apiAdminSaveQuestion(candidate),
       onUnauthorized: handleAdminUnauthorized,
       onSessionRevoked: handleAdminSessionRevoked
@@ -2616,7 +2833,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const updateQuestion = async (updated: Question): Promise<{ success: boolean; error?: string }> => {
     const withTime = { ...updated, updatedAt: new Date().toISOString() };
     const res = await executeAuthoritativeAdminApi({
-      isVerifiedOwner: isVerifiedOwnerAccount(auth?.currentUser),
+      isVerifiedOwner: isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser)),
       operation: () => apiAdminSaveQuestion(withTime),
       onUnauthorized: handleAdminUnauthorized,
       onSessionRevoked: handleAdminSessionRevoked
@@ -2640,7 +2857,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       questions.find(q => q.id === id) ||
       adminQuestionsPageDataRef.current.questions.find(q => q.id === id);
     const res = await executeAuthoritativeAdminApi({
-      isVerifiedOwner: isVerifiedOwnerAccount(auth?.currentUser),
+      isVerifiedOwner: isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser)),
       operation: () => apiAdminDeleteQuestion(id),
       onUnauthorized: handleAdminUnauthorized,
       onSessionRevoked: handleAdminSessionRevoked
@@ -2677,7 +2894,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
 
     const res = await executeAuthoritativeAdminApi({
-      isVerifiedOwner: isVerifiedOwnerAccount(auth?.currentUser),
+      isVerifiedOwner: isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser)),
       operation: () => apiAdminSaveExam(created),
       onUnauthorized: handleAdminUnauthorized,
       onSessionRevoked: handleAdminSessionRevoked
@@ -2704,7 +2921,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const updateExam = async (updated: Exam): Promise<{ success: boolean; error?: string }> => {
     const res = await executeAuthoritativeAdminApi({
-      isVerifiedOwner: isVerifiedOwnerAccount(auth?.currentUser),
+      isVerifiedOwner: isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser)),
       operation: () => apiAdminSaveExam(updated),
       onUnauthorized: handleAdminUnauthorized,
       onSessionRevoked: handleAdminSessionRevoked
@@ -2738,7 +2955,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
 
     const res = await executeAuthoritativeAdminApi({
-      isVerifiedOwner: isVerifiedOwnerAccount(auth?.currentUser),
+      isVerifiedOwner: isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser)),
       operation: () => apiAdminSaveExam(candidate),
       onUnauthorized: handleAdminUnauthorized,
       onSessionRevoked: handleAdminSessionRevoked
@@ -2767,7 +2984,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const generateAndSync30ModelTests = async (): Promise<{ success: boolean; count: number; message: string }> => {
-    if (!isVerifiedOwnerAccount(auth?.currentUser)) {
+    if (!isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser))) {
       return { success: false, count: 0, message: 'অননুমোদিত: শুধুমাত্র অ্যাডমিন মডেল টেস্ট সিঙ্ক করতে পারবেন।' };
     }
     let questionPool = questions;
@@ -2898,7 +3115,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   // Approve Payment Request & Atomically Activate Subscription (Owner Admin Only — Authoritative Backend API)
-  const approvePaymentRequest = async (id: string): Promise<{ success: boolean; error?: string }> => {
+  const approvePaymentRequest = async (
+    id: string
+  ): Promise<{ success: boolean; recovered?: boolean; error?: string }> => {
     const req = paymentRequests.find(r => r.id === id);
     if (!req) return { success: false, error: 'Payment request not found' };
     if (req.status === 'approved') {
@@ -2906,7 +3125,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
 
     const res = await executeAuthoritativeAdminApi({
-      isVerifiedOwner: isVerifiedOwnerAccount(auth?.currentUser),
+      isVerifiedOwner: isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser)),
       operation: () => apiApprovePaymentRequest(id, currentUser.name),
       onUnauthorized: handleAdminUnauthorized,
       onSessionRevoked: handleAdminSessionRevoked
@@ -2919,7 +3138,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       };
     }
 
-    const { paymentRequest: updatedPay, subscription: newSub } = res.data;
+    const { paymentRequest: updatedPay, subscription: newSub, recovered } = res.data;
     setPaymentRequests(prev => prev.map(r => (r.id === id ? updatedPay : r)));
     setSubscriptions(prev => [newSub, ...prev.filter(s => s.id !== newSub.id)]);
 
@@ -2934,12 +3153,38 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       }));
     }
 
-    return { success: true };
+    setAuditLogs(prev => [
+      {
+        id: `log_pay_approve_${id}_${Date.now()}`,
+        userId: currentUser.uid,
+        userName: currentUser.name,
+        action: 'PAYMENT_APPROVED',
+        details: `Approved ${updatedPay.method} payment TrxID ${updatedPay.transactionId} (৳${updatedPay.amount}) for ${updatedPay.studentName} (${updatedPay.packageNameEn}).`,
+        timestamp: new Date().toISOString()
+      },
+      ...prev
+    ]);
+
+    void Promise.all([apiAdminFetchDashboardStats(), apiAdminFetchAuditLogs()])
+      .then(([statsRes, auditRes]) => {
+        if (statsRes.ok && statsRes.data) {
+          setAdminDashboardStats(statsRes.data);
+        }
+        if (auditRes.ok && auditRes.data?.auditLogs?.length) {
+          setAuditLogs(auditRes.data.auditLogs);
+        }
+      })
+      .catch(() => undefined);
+
+    return { success: true, recovered: Boolean(recovered) };
   };
 
-  const rejectPaymentRequest = async (id: string, reason: string): Promise<{ success: boolean; error?: string }> => {
+  const rejectPaymentRequest = async (
+    id: string,
+    reason: string
+  ): Promise<{ success: boolean; recovered?: boolean; error?: string }> => {
     const res = await executeAuthoritativeAdminApi({
-      isVerifiedOwner: isVerifiedOwnerAccount(auth?.currentUser),
+      isVerifiedOwner: isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser)),
       operation: () => apiRejectPaymentRequest(id, reason, currentUser.name),
       onUnauthorized: handleAdminUnauthorized,
       onSessionRevoked: handleAdminSessionRevoked
@@ -2954,7 +3199,31 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     const updatedPay = res.data.paymentRequest;
     setPaymentRequests(prev => prev.map(r => (r.id === id ? updatedPay : r)));
-    return { success: true };
+
+    setAuditLogs(prev => [
+      {
+        id: `log_pay_reject_${id}_${Date.now()}`,
+        userId: currentUser.uid,
+        userName: currentUser.name,
+        action: 'PAYMENT_REJECTED',
+        details: `Rejected ${updatedPay.method} payment TrxID ${updatedPay.transactionId} (${updatedPay.studentName}). Reason: ${reason}`,
+        timestamp: new Date().toISOString()
+      },
+      ...prev
+    ]);
+
+    void Promise.all([apiAdminFetchDashboardStats(), apiAdminFetchAuditLogs()])
+      .then(([statsRes, auditRes]) => {
+        if (statsRes.ok && statsRes.data) {
+          setAdminDashboardStats(statsRes.data);
+        }
+        if (auditRes.ok && auditRes.data?.auditLogs?.length) {
+          setAuditLogs(auditRes.data.auditLogs);
+        }
+      })
+      .catch(() => undefined);
+
+    return { success: true, recovered: Boolean(res.data.recovered) };
   };
 
   const adminUpdateUser = async (params: {
@@ -2978,7 +3247,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         : params.role;
 
     const res = await executeAuthoritativeAdminApi({
-      isVerifiedOwner: isVerifiedOwnerAccount(auth?.currentUser),
+      isVerifiedOwner: isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser)),
       operation: () => apiAdminUpdateUser({ ...params, role: safeRole }),
       onUnauthorized: handleAdminUnauthorized,
       onSessionRevoked: handleAdminSessionRevoked
@@ -3168,7 +3437,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         isLoggedIn,
         isEmailVerified,
         isVerifiedAdmin,
-        loginWithGoogle,
+        verifiedSignInProvider,
+        isOwnerAuthenticated,
+        loginAsAdminWithGoogle,
         loginWithEmail,
         resendVerificationEmail,
         refreshVerificationStatus,

@@ -451,7 +451,8 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite', async () => {
     email: string,
     name: string,
     emailVerified = true,
-    atMs: number = baseNowMs
+    atMs: number = baseNowMs,
+    signInProvider: string = uid === OWNER_ADMIN_UID ? 'google.com' : 'password'
   ) => {
     const atSec = Math.floor(atMs / 1000);
     return signJwt(keyPair.privateKey, keyPair.kid, {
@@ -460,6 +461,7 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite', async () => {
       sub: uid,
       email,
       email_verified: emailVerified,
+      firebase: { sign_in_provider: signInProvider },
       name,
       iat: atSec - 30,
       exp: atSec + 7200

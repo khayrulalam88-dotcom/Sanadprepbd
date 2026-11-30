@@ -49,7 +49,7 @@ function canShowAdminOption(
 }
 
 function canAccessOwnerUi(
-  user: { uid?: string | null; email?: string | null; emailVerified?: boolean | null } | null,
+  user: { uid?: string | null; email?: string | null; emailVerified?: boolean | null; signInProvider?: string | null } | null,
   rawEnv: Record<string, string | undefined>
 ): boolean {
   const effectiveOwnerAdminUid = resolveFrontendOwnerAdminUid(rawEnv);
@@ -76,21 +76,35 @@ describe('Sanad Prep BD – Phase 5D Frontend Staging Owner UID Compatibility', 
 
       assert.equal(
         canAccessOwnerUi(
-          { uid: OWNER_ADMIN_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true },
+          { uid: OWNER_ADMIN_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true, signInProvider: 'google.com' },
           envMap
         ),
         true
       );
       assert.equal(
         canAccessOwnerUi(
-          { uid: STAGING_OWNER_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true },
+          { uid: OWNER_ADMIN_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true, signInProvider: 'password' },
           envMap
         ),
         false
       );
       assert.equal(
         canAccessOwnerUi(
-          { uid: STUDENT_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true },
+          { uid: OWNER_ADMIN_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true },
+          envMap
+        ),
+        false
+      );
+      assert.equal(
+        canAccessOwnerUi(
+          { uid: STAGING_OWNER_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true, signInProvider: 'google.com' },
+          envMap
+        ),
+        false
+      );
+      assert.equal(
+        canAccessOwnerUi(
+          { uid: STUDENT_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true, signInProvider: 'google.com' },
           envMap
         ),
         false
@@ -109,14 +123,14 @@ describe('Sanad Prep BD – Phase 5D Frontend Staging Owner UID Compatibility', 
 
       assert.equal(
         canAccessOwnerUi(
-          { uid: STAGING_OWNER_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true },
+          { uid: STAGING_OWNER_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true, signInProvider: 'google.com' },
           validStagingEnv
         ),
         true
       );
       assert.equal(
         canAccessOwnerUi(
-          { uid: OWNER_ADMIN_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true },
+          { uid: OWNER_ADMIN_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true, signInProvider: 'google.com' },
           validStagingEnv
         ),
         false
@@ -241,12 +255,12 @@ describe('Sanad Prep BD – Phase 5D Frontend Staging Owner UID Compatibility', 
     assert.equal(computeSafeUpdatedRole('student', STUDENT_UID, prodEnv), 'student');
   });
 
-  test('5. All five frontend target locations use resolveFrontendOwnerAdminUid() with zero hardcoded OWNER_ADMIN_UID checks and unchanged production constants', () => {
+  test('5. All frontend admin/owner target locations use resolveFrontendOwnerAdminUid() with zero hardcoded OWNER_ADMIN_UID checks and unchanged production constants', () => {
     const repoRoot = path.resolve(import.meta.dirname, '..');
 
     const targetFiles = [
       'src/components/AdminPanel.tsx',
-      'src/components/LoginModal.tsx',
+      'src/components/AdminLoginPage.tsx',
       'src/components/EditUserModal.tsx',
       'src/context/AppContext.tsx'
     ];
@@ -264,6 +278,10 @@ describe('Sanad Prep BD – Phase 5D Frontend Staging Owner UID Compatibility', 
         `${relPath} must call resolveFrontendOwnerAdminUid()`
       );
     }
+
+    const loginModalContent = fs.readFileSync(path.join(repoRoot, 'src/components/LoginModal.tsx'), 'utf8');
+    assert.equal(/\bOWNER_ADMIN_UID\b/.test(loginModalContent), false);
+    assert.equal(/setActiveScreen\(['"]admin['"]\)/.test(loginModalContent), false);
 
     // Production constants remain completely untouched
     assert.equal(PRODUCTION_FIREBASE_PROJECT_ID, 'galvanic-aviary-tzp2g');

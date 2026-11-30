@@ -29,6 +29,7 @@ import {
   findPaymentRequestByTrxIdD1,
   findSubscriptionByTrxIdD1,
   getPaymentRequestD1,
+  hasPaymentAuditLogD1,
   insertPaymentRequestAtomicD1,
   listAllExamResultsD1,
   listAuditLogsD1,
@@ -357,6 +358,32 @@ export async function handlePaymentsAndAdminRoutes(
   const nowIso = new Date(nowMs).toISOString();
 
   // ---------------------------------------------------------
+  // 0. SERVER-SIDE SUPER ADMIN VERIFICATION (/api/admin/verify)
+  // ---------------------------------------------------------
+  if (pathname === '/api/admin/verify' && method === 'GET') {
+    const authUser = await authenticateFirebaseRequest(ctx.request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    assertOwnerAdmin(authUser, env);
+
+    return {
+      status: 200,
+      payload: {
+        authorized: true,
+        uid: authUser.uid,
+        email: authUser.email,
+        emailVerified: authUser.emailVerified === true,
+        signInProvider: authUser.signInProvider,
+        role: 'admin'
+      }
+    };
+  }
+
+  // ---------------------------------------------------------
   // 1. STUDENT PAYMENT SUBMISSION & RETRIEVAL (Keyless D1 Atomic)
   // ---------------------------------------------------------
   if (pathname === '/api/payments/create' && method === 'POST') {
@@ -668,84 +695,146 @@ export async function handlePaymentsAndAdminRoutes(
     if (typeof reqItem.userId !== 'string' || !reqItem.userId.trim() || reqItem.userId.includes('/')) {
       throw new WorkerHttpError(400, 'INVALID_REQUEST', 'Payment request has an invalid userId.');
     }
+    if (typeof reqItem.transactionId !== 'string' || !reqItem.transactionId.trim()) {
+      throw new WorkerHttpError(400, 'INVALID_REQUEST', 'Payment request has an invalid transactionId.');
+    }
+    if (!Number.isFinite(Number(reqItem.amount)) || Number(reqItem.amount) <= 0) {
+      throw new WorkerHttpError(400, 'INVALID_REQUEST', 'Payment request has an invalid amount.');
+    }
 
-    if (fsPayDoc && fsPayDoc.status === 'approved') {
+    if (reqItem.status === 'approved') {
       const expectedSubId =
-        typeof fsPayDoc.subscriptionId === 'string' && fsPayDoc.subscriptionId
-          ? fsPayDoc.subscriptionId
+        typeof reqItem.subscriptionId === 'string' && reqItem.subscriptionId
+          ? reqItem.subscriptionId
           : `sub_${reqItem.userId}_${reqItem.transactionId}`;
-      const [fsSubDoc, d1Sub] = await Promise.all([
+      const [fsSubDoc, d1Sub, hasAuditLog] = await Promise.all([
         readOwnerSubscriptionSafely(ownerClient, expectedSubId, reqItem.transactionId),
-        findSubscriptionByTrxIdD1(db, reqItem.transactionId)
+        findSubscriptionByTrxIdD1(db, reqItem.transactionId),
+        hasPaymentAuditLogD1(db, 'PAYMENT_APPROVED', reqItem.transactionId, id)
       ]);
       const isD1Synced = Boolean(
         d1Pay &&
           d1Pay.status === 'approved' &&
           d1Pay.subscriptionId === expectedSubId &&
           d1Sub &&
-          d1Sub.id === expectedSubId
+          d1Sub.id === expectedSubId &&
+          hasAuditLog
       );
       if (isD1Synced) {
         throw new WorkerHttpError(409, 'ALREADY_APPROVED', 'Payment already approved.');
       }
-      if (fsSubDoc) {
-        const verifiedAtIso =
-          timestampToIso(fsPayDoc.verifiedAt) ||
-          (typeof fsPayDoc.verifiedAt === 'string' && fsPayDoc.verifiedAt ? fsPayDoc.verifiedAt : nowIso);
-        const recoveredSub = normalizeSubscriptionDoc(fsSubDoc, verifiedAtIso);
-        const recoveredPay: PaymentRequest = {
-          ...reqItem,
-          id,
-          status: 'approved',
-          verifiedAt: verifiedAtIso,
-          verifiedBy: String(fsPayDoc.verifiedBy || verifier),
-          subscriptionId: expectedSubId
+
+      const verifiedAtIso =
+        timestampToIso(reqItem.verifiedAt) ||
+        (typeof reqItem.verifiedAt === 'string' && reqItem.verifiedAt ? reqItem.verifiedAt : nowIso);
+      let recoveredSub: UserSubscription | null = fsSubDoc
+        ? normalizeSubscriptionDoc(fsSubDoc, verifiedAtIso)
+        : d1Sub
+          ? { ...d1Sub, id: expectedSubId }
+          : null;
+
+      if (!recoveredSub) {
+        const effectivePackageId =
+          typeof reqItem.packageId === 'string' && reqItem.packageId.trim()
+            ? reqItem.packageId.trim()
+            : typeof d1Pay?.packageId === 'string'
+              ? d1Pay.packageId.trim()
+              : '';
+        const [pkgDoc, configDoc] = await Promise.all([
+          effectivePackageId && !effectivePackageId.includes('/')
+            ? ownerClient.getDocument<Record<string, unknown>>('packages', effectivePackageId).catch(() => null)
+            : Promise.resolve(null),
+          ownerClient.getDocument<Record<string, unknown>>('config', 'examDate').catch(() => null)
+        ]);
+        const baselinePkg = INITIAL_PACKAGES.find(p => p.id === effectivePackageId);
+        const pkgData = (pkgDoc || baselinePkg || undefined) as Partial<SubscriptionPackage> | undefined;
+        const targetExamDate =
+          typeof configDoc?.targetExamDate === 'string' && configDoc.targetExamDate
+            ? configDoc.targetExamDate
+            : INITIAL_EXAM_DATE_CONFIG.targetExamDate;
+        const validityType: 'days' | 'exam_date' =
+          (pkgData?.validityType || reqItem.validityType || 'days') === 'exam_date'
+            ? 'exam_date'
+            : 'days';
+        const rawDurationDays = Number(pkgData?.durationDays ?? reqItem.durationDays ?? 90);
+        const durationDays = Number.isFinite(rawDurationDays) && rawDurationDays > 0 ? rawDurationDays : 90;
+        const packageNameBn = String(pkgData?.nameBn || reqItem.packageNameBn || 'Pro Package');
+        const packageNameEn = String(pkgData?.nameEn || reqItem.packageNameEn || 'Pro Package');
+        const expiresAt = calculateSubscriptionExpiryWorker(
+          validityType,
+          durationDays,
+          targetExamDate,
+          Date.parse(verifiedAtIso) || nowMs
+        );
+        recoveredSub = {
+          id: expectedSubId,
+          userId: reqItem.userId,
+          studentName: String(reqItem.studentName || d1Pay?.studentName || ''),
+          studentPhone: String(reqItem.studentPhone || d1Pay?.studentPhone || ''),
+          packageId: effectivePackageId || reqItem.packageId,
+          packageNameBn,
+          packageNameEn,
+          pricePaid: Number(reqItem.amount),
+          paymentRequestId: id,
+          paymentMethod: (reqItem.method === 'Nagad' ? 'Nagad' : 'bKash') as 'bKash' | 'Nagad',
+          transactionId: reqItem.transactionId,
+          activatedAt: verifiedAtIso,
+          expiresAt,
+          validityType,
+          status: 'active',
+          ...(validityType === 'exam_date' ? { targetExamDateSnapshot: targetExamDate } : {}),
+          createdAt: verifiedAtIso
         };
-        const d1RecoveryAudit: AuditLog = {
-          id: `log_d1_recover_approve_${id}`,
-          userId: authUser.uid,
-          userName: String(fsPayDoc.verifiedBy || verifier),
-          action: 'PAYMENT_APPROVED',
-          details: `Reconciled D1 edge state for approved ${recoveredPay.method} TrxID: ${recoveredPay.transactionId} (৳${recoveredPay.amount}) for UID ${recoveredPay.userId}.`,
-          timestamp: verifiedAtIso
-        };
-        try {
-          await Promise.all([
-            upsertPaymentRequestD1(db, recoveredPay, true, verifiedAtIso),
-            upsertSubscriptionD1(db, recoveredSub, true),
-            writeAuditLogD1(db, d1RecoveryAudit, true)
-          ]);
-        } catch {
-          return {
-            status: 503,
-            payload: {
-              success: false,
-              error: 'D1_SYNC_FAILED_RECOVERY_REQUIRED',
-              message:
-                'Payment is approved in Firestore, but edge D1 synchronization failed. Retry to complete D1 recovery.',
-              firestoreCommitted: true,
-              d1Synced: false,
-              recoveryRequired: true,
-              paymentRequest: recoveredPay,
-              subscription: recoveredSub
-            }
-          };
-        }
+      }
+
+      const recoveredPay: PaymentRequest = {
+        ...reqItem,
+        id,
+        status: 'approved',
+        verifiedAt: verifiedAtIso,
+        verifiedBy: String(reqItem.verifiedBy || verifier),
+        subscriptionId: expectedSubId
+      };
+      const d1RecoveryAudit: AuditLog = {
+        id: `log_d1_recover_approve_${id}`,
+        userId: authUser.uid,
+        userName: String(reqItem.verifiedBy || verifier),
+        action: 'PAYMENT_APPROVED',
+        details: `Reconciled D1 edge state for approved ${recoveredPay.method} TrxID: ${recoveredPay.transactionId} (৳${recoveredPay.amount}) for UID ${recoveredPay.userId}.`,
+        timestamp: verifiedAtIso
+      };
+      try {
+        await Promise.all([
+          upsertPaymentRequestD1(db, recoveredPay, true, verifiedAtIso),
+          upsertSubscriptionD1(db, recoveredSub, true),
+          writeAuditLogD1(db, d1RecoveryAudit, true)
+        ]);
+      } catch {
         return {
-          status: 200,
+          status: 503,
           payload: {
-            success: true,
-            recovered: true,
+            success: false,
+            error: 'D1_SYNC_FAILED_RECOVERY_REQUIRED',
+            message: fsPayDoc
+              ? 'Payment is approved in Firestore, but edge D1 synchronization failed. Retry to complete D1 recovery.'
+              : 'Payment is already approved in edge state, but D1 synchronization failed. Retry to complete D1 recovery.',
+            firestoreCommitted: Boolean(fsPayDoc),
+            d1Synced: false,
+            recoveryRequired: true,
             paymentRequest: recoveredPay,
             subscription: recoveredSub
           }
         };
       }
-      throw new WorkerHttpError(409, 'ALREADY_APPROVED', 'Payment already approved.');
-    }
-
-    if (reqItem.status === 'approved') {
-      throw new WorkerHttpError(409, 'ALREADY_APPROVED', 'Payment already approved.');
+      return {
+        status: 200,
+        payload: {
+          success: true,
+          recovered: true,
+          paymentRequest: recoveredPay,
+          subscription: recoveredSub
+        }
+      };
     }
     if (reqItem.status === 'rejected') {
       throw new WorkerHttpError(400, 'ALREADY_REJECTED', 'Rejected payment request cannot be approved.');
@@ -780,7 +869,8 @@ export async function handlePaymentsAndAdminRoutes(
       );
     }
 
-    const pkgData = (pkgDoc || undefined) as Partial<SubscriptionPackage> | undefined;
+    const baselinePkg = INITIAL_PACKAGES.find(p => p.id === reqItem.packageId);
+    const pkgData = (pkgDoc || baselinePkg || undefined) as Partial<SubscriptionPackage> | undefined;
     const targetExamDate =
       typeof configDoc?.targetExamDate === 'string' && configDoc.targetExamDate
         ? configDoc.targetExamDate
@@ -982,7 +1072,13 @@ export async function handlePaymentsAndAdminRoutes(
     const reqItem = sourcePay as unknown as PaymentRequest;
 
     if (fsPayDoc && fsPayDoc.status === 'rejected') {
-      if (d1Pay && d1Pay.status === 'rejected') {
+      const hasRejectAuditLog = await hasPaymentAuditLogD1(
+        db,
+        'PAYMENT_REJECTED',
+        reqItem.transactionId,
+        id
+      );
+      if (d1Pay && d1Pay.status === 'rejected' && hasRejectAuditLog) {
         throw new WorkerHttpError(409, 'ALREADY_REJECTED', 'Payment request has already been rejected.');
       }
       const verifiedAtIso =
@@ -1031,7 +1127,54 @@ export async function handlePaymentsAndAdminRoutes(
       throw new WorkerHttpError(400, 'ALREADY_APPROVED', 'Approved payment request cannot be rejected.');
     }
     if (reqItem.status === 'rejected') {
-      throw new WorkerHttpError(409, 'ALREADY_REJECTED', 'Payment request has already been rejected.');
+      const hasRejectAuditLog = await hasPaymentAuditLogD1(
+        db,
+        'PAYMENT_REJECTED',
+        reqItem.transactionId,
+        id
+      );
+      if (d1Pay && d1Pay.status === 'rejected' && hasRejectAuditLog) {
+        throw new WorkerHttpError(409, 'ALREADY_REJECTED', 'Payment request has already been rejected.');
+      }
+      const verifiedAtIso =
+        typeof reqItem.verifiedAt === 'string' && reqItem.verifiedAt ? reqItem.verifiedAt : nowIso;
+      const recoveredPay: PaymentRequest = {
+        ...reqItem,
+        id,
+        status: 'rejected',
+        rejectionReason: String(reqItem.rejectionReason || rejectionReason),
+        verifiedAt: verifiedAtIso,
+        verifiedBy: String(reqItem.verifiedBy || verifier)
+      };
+      const d1RecoveryAudit: AuditLog = {
+        id: `log_d1_recover_reject_${id}`,
+        userId: authUser.uid,
+        userName: String(reqItem.verifiedBy || verifier),
+        action: 'PAYMENT_REJECTED',
+        details: `Reconciled D1 edge state for rejected ${recoveredPay.method} TrxID: ${recoveredPay.transactionId}. Reason: ${recoveredPay.rejectionReason}`,
+        timestamp: verifiedAtIso
+      };
+      try {
+        await Promise.all([
+          upsertPaymentRequestD1(db, recoveredPay, true, verifiedAtIso),
+          writeAuditLogD1(db, d1RecoveryAudit, true)
+        ]);
+      } catch {
+        return {
+          status: 503,
+          payload: {
+            success: false,
+            error: 'D1_SYNC_FAILED_RECOVERY_REQUIRED',
+            message:
+              'Payment rejection is saved in edge state, but D1 synchronization failed. Retry to complete D1 recovery.',
+            firestoreCommitted: Boolean(fsPayDoc),
+            d1Synced: false,
+            recoveryRequired: true,
+            paymentRequest: recoveredPay
+          }
+        };
+      }
+      return { status: 200, payload: { success: true, recovered: true, paymentRequest: recoveredPay } };
     }
 
     const auditId = makeAuditId(nowMs);

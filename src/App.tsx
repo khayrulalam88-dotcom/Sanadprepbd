@@ -8,7 +8,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import { Navbar } from './components/Navbar';
 import { LandingPage } from './components/LandingPage';
 import { Logo } from './components/Logo';
-import { Shield, AlertTriangle, X } from 'lucide-react';
+import { AlertTriangle, X } from 'lucide-react';
 
 const Dashboard = lazy(() =>
   import('./components/Dashboard').then(m => ({ default: m.Dashboard }))
@@ -51,6 +51,9 @@ const TestingSuiteModal = lazy(() =>
 );
 const AdminPanel = lazy(() =>
   import('./components/AdminPanel').then(m => ({ default: m.AdminPanel }))
+);
+const AdminLoginPage = lazy(() =>
+  import('./components/AdminLoginPage').then(m => ({ default: m.AdminLoginPage }))
 );
 
 const ScreenLoaderFallback: React.FC = () => (
@@ -107,6 +110,7 @@ const MainContent: React.FC = () => {
             {activeScreen === 'subjects' && <SubjectsView />}
             {activeScreen === 'question_bank' && <QuestionBankView />}
             {activeScreen === 'history' && <HistoryView />}
+            {activeScreen === 'admin_login' && <AdminLoginPage />}
             {activeScreen === 'admin' && <AdminPanel />}
           </Suspense>
         )}
@@ -202,12 +206,6 @@ const MainContent: React.FC = () => {
                   <li>
                     <button onClick={() => setActiveScreen('history')} className="hover:text-[#102A43]">
                       {t('ফলাফল ইতিহাস', 'Exam History')}
-                    </button>
-                  </li>
-                  <li>
-                    <button onClick={() => setActiveScreen('admin')} className="hover:text-[#102A43] flex items-center gap-1">
-                      <Shield className="w-3 h-3 text-[#D4AF37]" />
-                      <span>{t('অ্যাডমিন লগইন', 'Admin Login')}</span>
                     </button>
                   </li>
                 </ul>

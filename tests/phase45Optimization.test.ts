@@ -531,20 +531,55 @@ describe('Phase 4.5 — Task 1: Student Profile Creation & Rules Compliance', ()
     assertMatchesFirestoreCreateRule(forgedPayload, 'student_attacker');
   });
 
-  test('Verified Owner Admin profile receives admin role while read errors fail safely without overwriting', async () => {
+  test('Verified Owner Admin profile receives admin role only with google.com + explicit allowAdminRole: true while read errors fail safely without overwriting', async () => {
+    const omittedAllowAdminRes = await ensureUserProfileInitialized({
+      authUser: {
+        uid: OWNER_ADMIN_UID,
+        email: OWNER_ADMIN_EMAIL,
+        emailVerified: true,
+        signInProvider: 'google.com',
+        displayName: 'মো: খাইরুল আলম'
+      },
+      fetchProfileStatus: async () => ({ status: 'missing' }),
+      createProfile: async () => undefined
+    });
+    assert.equal(omittedAllowAdminRes.ok, true);
+    if (omittedAllowAdminRes.ok) {
+      assert.equal(omittedAllowAdminRes.profile.role, 'student');
+    }
+
     const ownerRes = await ensureUserProfileInitialized({
       authUser: {
         uid: OWNER_ADMIN_UID,
         email: OWNER_ADMIN_EMAIL,
         emailVerified: true,
+        signInProvider: 'google.com',
         displayName: 'মো: খাইরুল আলম'
       },
+      allowAdminRole: true,
       fetchProfileStatus: async () => ({ status: 'missing' }),
       createProfile: async () => undefined
     });
     assert.equal(ownerRes.ok, true);
     if (ownerRes.ok) {
       assert.equal(ownerRes.profile.role, 'admin');
+    }
+
+    const ownerPasswordRes = await ensureUserProfileInitialized({
+      authUser: {
+        uid: OWNER_ADMIN_UID,
+        email: OWNER_ADMIN_EMAIL,
+        emailVerified: true,
+        signInProvider: 'password',
+        displayName: 'মো: খাইরুল আলম'
+      },
+      allowAdminRole: false,
+      fetchProfileStatus: async () => ({ status: 'missing' }),
+      createProfile: async () => undefined
+    });
+    assert.equal(ownerPasswordRes.ok, true);
+    if (ownerPasswordRes.ok) {
+      assert.equal(ownerPasswordRes.profile.role, 'student');
     }
 
     let createCalledOnErr = false;
@@ -823,6 +858,7 @@ describe('Phase 4.5 — Tasks 4 & 5: Cache TTL, Pagination, Empty-Cache Guard, C
       user_id: OWNER_ADMIN_UID,
       email: OWNER_ADMIN_EMAIL,
       email_verified: true,
+      firebase: { sign_in_provider: 'google.com' },
       iat,
       exp: iat + 3600
     });

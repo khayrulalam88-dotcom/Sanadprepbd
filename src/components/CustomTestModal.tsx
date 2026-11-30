@@ -31,13 +31,27 @@ export const CustomTestModal: React.FC<CustomTestModalProps> = ({
     language, 
     t, 
     currentUser,
+    isVerifiedAdmin,
+    verifiedSignInProvider,
     subjects, 
     questions, 
     createAndStartCustomExam, 
     setActiveScreen 
   } = useApp();
 
-  const isAdmin = isVerifiedOwnerAccount(auth?.currentUser) && currentUser.role === 'admin';
+  const isAdmin =
+    isVerifiedAdmin &&
+    isVerifiedOwnerAccount(
+      auth?.currentUser
+        ? {
+            uid: auth.currentUser.uid,
+            email: auth.currentUser.email,
+            emailVerified: auth.currentUser.emailVerified,
+            signInProvider: verifiedSignInProvider
+          }
+        : null
+    ) &&
+    currentUser.role === 'admin';
 
   // Mode: 'auto_mix' (All 7 subjects), 'select_subjects' (Custom subjects), or 'pre_selected' (if user selected in bank)
   const [selectedSubjectIds, setSelectedSubjectIds] = useState<string[]>([]);

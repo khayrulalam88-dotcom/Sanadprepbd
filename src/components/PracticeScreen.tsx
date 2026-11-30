@@ -36,6 +36,8 @@ export const PracticeScreen: React.FC = () => {
     activeSubscription,
     calculateDaysRemaining,
     currentUser,
+    isVerifiedAdmin: isServerVerifiedAdmin,
+    verifiedSignInProvider,
     openSubscriptionModal,
     isProSubscribed
   } = useApp();
@@ -84,7 +86,19 @@ export const PracticeScreen: React.FC = () => {
   const displayTotal = Math.max(practiceQuestions.length, subjectLoadState.total);
 
   // Gate: Paid subscription requirement for Subject Practice
-  const isVerifiedAdmin = isVerifiedOwnerAccount(auth?.currentUser) && currentUser.role === 'admin';
+  const isVerifiedAdmin =
+    isServerVerifiedAdmin &&
+    isVerifiedOwnerAccount(
+      auth?.currentUser
+        ? {
+            uid: auth.currentUser.uid,
+            email: auth.currentUser.email,
+            emailVerified: auth.currentUser.emailVerified,
+            signInProvider: verifiedSignInProvider
+          }
+        : null
+    ) &&
+    currentUser.role === 'admin';
 
   useEffect(() => {
     setCurrentIndex(0);

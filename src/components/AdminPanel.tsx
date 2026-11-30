@@ -56,8 +56,9 @@ export const AdminPanel: React.FC = () => {
     t, 
     currentUser, 
     switchRole,
-    loginWithEmail,
-    loginWithGoogle,
+    isVerifiedAdmin,
+    verifiedSignInProvider,
+    loginAsAdminWithGoogle,
     questions, 
     subjectQuestionCounts,
     addQuestion, 
@@ -183,9 +184,7 @@ export const AdminPanel: React.FC = () => {
     return Array.from(map.values()).sort((a, b) => b.monthKey.localeCompare(a.monthKey));
   }, [paymentRequests]);
 
-  // Admin Login Portal state (no prefilled credentials)
-  const [adminEmailInput, setAdminEmailInput] = useState<string>('');
-  const [adminPasswordInput, setAdminPasswordInput] = useState<string>('');
+  // Admin Google verification portal state
   const [adminLoginError, setAdminLoginError] = useState<string>('');
   const [adminLoginLoading, setAdminLoginLoading] = useState<boolean>(false);
   
@@ -236,6 +235,8 @@ export const AdminPanel: React.FC = () => {
   const [paymentFilter, setPaymentFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
   const [paymentSearch, setPaymentSearch] = useState<string>('');
   const [paymentActionError, setPaymentActionError] = useState<string>('');
+  const [paymentActionSuccess, setPaymentActionSuccess] = useState<string>('');
+  const [processingPaymentId, setProcessingPaymentId] = useState<string | null>(null);
   const [adminActionError, setAdminActionError] = useState<string>('');
   const [adminActionSuccess, setAdminActionSuccess] = useState<string>('');
   const [questionModalError, setQuestionModalError] = useState<string>('');
@@ -349,12 +350,25 @@ export const AdminPanel: React.FC = () => {
     }, 3000);
   };
 
-  // Payment approval with safety check
+  // Payment approval with double-submit guard & D1 recovery support
   const handleApprovePayment = async (id: string) => {
+    if (processingPaymentId) return;
     setPaymentActionError('');
-    const res = await approvePaymentRequest(id);
-    if (!res.success) {
-      setPaymentActionError(res.error || 'Approval failed');
+    setPaymentActionSuccess('');
+    setProcessingPaymentId(id);
+    try {
+      const res = await approvePaymentRequest(id);
+      if (!res.success) {
+        setPaymentActionError(res.error || 'Approval failed');
+        return;
+      }
+      setPaymentActionSuccess(
+        res.recovered
+          ? t('পেমেন্ট অনুমোদন পুনরুদ্ধার ও সিঙ্ক সফল হয়েছে।', 'Payment approval recovered and synced successfully.')
+          : t('পেমেন্ট সফলভাবে অনুমোদিত ও সাবস্ক্রিপশন সক্রিয় হয়েছে।', 'Payment approved and subscription activated.')
+      );
+    } finally {
+      setProcessingPaymentId(null);
     }
   };
 
@@ -461,7 +475,17 @@ export const AdminPanel: React.FC = () => {
 
   function isLoggedInOrReady(): boolean {
     const uid = resolveFrontendOwnerAdminUid();
-    return Boolean(auth?.currentUser && uid && isVerifiedOwnerAccount(auth?.currentUser) && currentUser.uid === uid);
+    return Boolean(
+      auth?.currentUser &&
+        uid &&
+        isVerifiedOwnerAccount({
+          uid: auth.currentUser.uid,
+          email: auth.currentUser.email,
+          emailVerified: auth.currentUser.emailVerified,
+          signInProvider: verifiedSignInProvider
+        }) &&
+        currentUser.uid === uid
+    );
   }
 
   // Server-paginated D1 question list
@@ -508,65 +532,37 @@ export const AdminPanel: React.FC = () => {
   };
 
   const handleConfirmReject = async () => {
-    if (rejectingPaymentId) {
-      setPaymentActionError('');
-      const res = await rejectPaymentRequest(rejectingPaymentId, rejectionReasonInput);
+    if (!rejectingPaymentId || processingPaymentId) return;
+    const targetId = rejectingPaymentId;
+    setPaymentActionError('');
+    setPaymentActionSuccess('');
+    setProcessingPaymentId(targetId);
+    try {
+      const res = await rejectPaymentRequest(targetId, rejectionReasonInput);
       if (!res.success) {
         setPaymentActionError(res.error || 'Rejection failed');
+      } else {
+        setPaymentActionSuccess(
+          t('পেমেন্ট রিকোয়েস্ট বাতিল হিসেবে সংরক্ষিত হয়েছে।', 'Payment request rejected.')
+        );
       }
       setRejectingPaymentId(null);
-    }
-  };
-
-  const handleAdminLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAdminLoginError('');
-    setAdminLoginLoading(true);
-
-    try {
-      const cleanEmail = adminEmailInput.trim().toLowerCase();
-      const cleanPass = adminPasswordInput;
-
-      if (!cleanPass) {
-        setAdminLoginError(t('পাসওয়ার্ড প্রদান করুন অথবা গুগল দিয়ে সাইন ইন করুন।', 'Please enter your password or sign in with Google.'));
-        return;
-      }
-
-      const res = await loginWithEmail(cleanEmail, cleanPass, false);
-      if (!res.success) {
-        setAdminLoginError(res.error || t('ভুল ইমেইল অথবা পাসওয়ার্ড। সঠিক তথ্য প্রদান করুন।', 'Invalid admin credentials. Please enter authorized credentials.'));
-        return;
-      }
-
-      const fbUser = auth?.currentUser;
-      const isVerifiedAdmin = Boolean(fbUser && isVerifiedOwnerAccount(fbUser));
-      if (!isVerifiedAdmin) {
-        setAdminLoginError(t('আপনার অ্যাকাউন্টে অ্যাডমিন অনুমতি নেই।', 'This account does not have verified administrator privileges.'));
-        return;
-      }
-
-      switchRole('admin');
-      setAdminPasswordInput('');
-    } catch (err: any) {
-      setAdminLoginError(err?.message || t('প্রমাণীকরণ ব্যর্থ হয়েছে।', 'Authentication failed.'));
     } finally {
-      setAdminLoginLoading(false);
+      setProcessingPaymentId(null);
     }
   };
 
   const handleAdminGoogleVerify = async () => {
+    if (adminLoginLoading) return;
     setAdminLoginError('');
     setAdminLoginLoading(true);
     try {
-      const res = await loginWithGoogle();
+      const res = await loginAsAdminWithGoogle();
       if (!res.success) {
-        setAdminLoginError(res.error || t('গুগল সাইন ইন ব্যর্থ হয়েছে।', 'Google sign-in failed.'));
-        return;
-      }
-      const fbUser = auth?.currentUser;
-      const isVerifiedAdmin = Boolean(fbUser && isVerifiedOwnerAccount(fbUser));
-      if (!isVerifiedAdmin) {
-        setAdminLoginError(t('শুধুমাত্র অনুমোদিত সুপার অ্যাডমিন প্রবেশ করতে পারবেন।', 'Access restricted to verified Super Administrator only.'));
+        setAdminLoginError(
+          res.error ||
+            'This admin panel and question manager are strictly restricted to the Firebase-verified Super Administrator. Access is forbidden for other accounts.'
+        );
         return;
       }
       switchRole('admin');
@@ -579,14 +575,24 @@ export const AdminPanel: React.FC = () => {
     switchRole('student');
   };
 
-  // Access Control: Only verified Firebase authenticated super admin UID is allowed
+  // Access Control: Requires verified Firebase Super Admin claims AND server-side /api/admin/verify confirmation
   const hasRealFirebaseAuth = Boolean(auth?.currentUser);
   const effectiveOwnerAdminUid = resolveFrontendOwnerAdminUid();
   const isOwnerAuthenticated =
     hasRealFirebaseAuth &&
     Boolean(effectiveOwnerAdminUid) &&
-    isVerifiedOwnerAccount(auth?.currentUser) &&
-    currentUser.uid === effectiveOwnerAdminUid;
+    isVerifiedOwnerAccount(
+      auth?.currentUser
+        ? {
+            uid: auth.currentUser.uid,
+            email: auth.currentUser.email,
+            emailVerified: auth.currentUser.emailVerified,
+            signInProvider: verifiedSignInProvider
+          }
+        : null
+    ) &&
+    currentUser.uid === effectiveOwnerAdminUid &&
+    isVerifiedAdmin;
 
   if (!isOwnerAuthenticated) {
     return (
@@ -595,31 +601,40 @@ export const AdminPanel: React.FC = () => {
           <div className="w-16 h-16 rounded-2xl bg-rose-50 text-rose-600 border border-rose-200 mx-auto flex items-center justify-center shadow-xs">
             <Lock className="w-8 h-8" />
           </div>
-          <span className="text-[11px] font-bold tracking-wider uppercase text-rose-700 bg-rose-50 px-3 py-1 rounded-full border border-rose-200">
+          <span className="inline-block text-[11px] font-bold tracking-wider uppercase text-rose-700 bg-rose-50 px-3 py-1 rounded-full border border-rose-200">
             403 • Access Restricted
           </span>
           <h2 className="text-xl font-black text-slate-900 mt-2">
             {t('অননুমোদিত প্রবেশাধিকার', 'Access Restricted')}
           </h2>
-          <p className="text-xs text-slate-500 leading-relaxed">
-            {t(
-              'এই প্রশাসনিক প্যানেল ও প্রশ্ন ব্যবস্থাপনা শুধুমাত্র প্রধান প্রশাসকের যাচাইকৃত ফায়ারবেস অ্যাকাউন্টের জন্য সংরক্ষিত। অন্যান্য শিক্ষার্থী বা পরীক্ষার্থীদের জন্য এই অংশে প্রবেশের অনুমতি নেই।',
-              'This admin panel and question manager are strictly restricted to the Firebase-verified Super Administrator. Access is forbidden for other accounts.'
-            )}
+          <p className="text-xs text-slate-600 leading-relaxed">
+            This admin panel and question manager are strictly restricted to the Firebase-verified Super Administrator. Access is forbidden for other accounts.
           </p>
+          {language === 'bn' && (
+            <p className="text-[11px] text-slate-500 leading-relaxed">
+              এই প্রশাসনিক প্যানেল ও প্রশ্ন ব্যবস্থাপনা শুধুমাত্র প্রধান প্রশাসকের যাচাইকৃত ফায়ারবেস অ্যাকাউন্টের জন্য সংরক্ষিত। অন্যান্য শিক্ষার্থী বা পরীক্ষার্থীদের জন্য এই অংশে প্রবেশের অনুমতি নেই।
+            </p>
+          )}
+          {adminLoginError && (
+            <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold text-left">
+              {adminLoginError}
+            </div>
+          )}
           <div className="pt-2 space-y-2">
             <button
+              type="button"
               onClick={handleAdminGoogleVerify}
               disabled={adminLoginLoading}
-              className="w-full py-3 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs transition cursor-pointer shadow-sm"
+              className="w-full py-3 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs transition cursor-pointer shadow-sm disabled:opacity-60"
             >
-              {t('অ্যাডমিন গুগল অ্যাকাউন্ট দিয়ে যাচাই করুন', 'Verify Super Admin via Google')}
+              {adminLoginLoading ? t('যাচাই করা হচ্ছে...', 'Verifying...') : 'Verify Super Admin via Google'}
             </button>
             <button
+              type="button"
               onClick={() => setActiveScreen('dashboard')}
               className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition cursor-pointer"
             >
-              {t('ড্যাশবোর্ডে ফিরে যান', 'Return to Student Dashboard')}
+              Return to Student Dashboard
             </button>
           </div>
         </div>
@@ -627,7 +642,7 @@ export const AdminPanel: React.FC = () => {
     );
   }
 
-  // If super admin is in student view, prompt to authenticate to admin mode
+  // If super admin switched temporarily to student view, require Google re-verification to re-enter Admin Mode
   if (!isAdmin && !isQuestionManager) {
     return (
       <div className="max-w-md mx-auto py-12 px-4">
@@ -644,7 +659,7 @@ export const AdminPanel: React.FC = () => {
                 {t('প্রশাসনিক নিয়ন্ত্রণ কেন্দ্র', 'Admin Control Portal')}
               </h2>
               <p className="text-xs text-slate-500 mt-1">
-                {t('স্বাগতম মো: খাইরুল আলম। অ্যাডমিন প্যানেলে প্রবেশ করতে ফায়ারবেস অ্যাকাউন্ট যাচাই করুন।', 'Welcome Khayrul Alam. Please re-authenticate via Firebase to access the admin console.')}
+                {t('স্বাগতম মো: খাইরুল আলম। অ্যাডমিন প্যানেলে প্রবেশ করতে গুগল দিয়ে ফায়ারবেস অ্যাকাউন্ট যাচাই করুন।', 'Welcome Khayrul Alam. Please verify via Google Sign-In to enter Admin Mode.')}
               </p>
             </div>
           </div>
@@ -656,54 +671,24 @@ export const AdminPanel: React.FC = () => {
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={handleAdminGoogleVerify}
-            disabled={adminLoginLoading}
-            className="w-full py-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs transition flex items-center justify-center gap-2 shadow-xs cursor-pointer disabled:opacity-50"
-          >
-            <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            <span>{t('গুগল (Firebase Auth) দিয়ে অ্যাডমিন মোড চালু করুন', 'Enter Admin Mode with Google')}</span>
-          </button>
-
-          <form onSubmit={handleAdminLogin} className="space-y-4 text-xs sm:text-sm pt-2 border-t border-slate-100">
-            <div>
-              <label className="font-bold text-slate-700 block mb-1">
-                {t('অ্যাডমিন ইমেইল', 'Admin Email')}
-              </label>
-              <input
-                type="email"
-                required
-                value={adminEmailInput}
-                onChange={(e) => setAdminEmailInput(e.target.value)}
-                placeholder="admin@example.com"
-                className="w-full p-3 rounded-xl border border-slate-300 bg-white font-mono text-xs text-slate-800 focus:ring-2 focus:ring-[#102A43]"
-              />
-            </div>
-
-            <div>
-              <label className="font-bold text-slate-700 block mb-1">
-                {t('ফায়ারবেস অ্যাকাউন্ট পাসওয়ার্ড', 'Firebase Account Password')}
-              </label>
-              <input
-                type="password"
-                required
-                value={adminPasswordInput}
-                onChange={(e) => setAdminPasswordInput(e.target.value)}
-                placeholder="••••••••••••"
-                className="w-full p-3 rounded-xl border border-slate-300 font-mono text-xs focus:ring-2 focus:ring-[#102A43]"
-              />
-            </div>
-
+          <div className="space-y-2.5">
             <button
-              type="submit"
+              type="button"
+              onClick={handleAdminGoogleVerify}
               disabled={adminLoginLoading}
-              className="w-full py-3 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs sm:text-sm transition flex items-center justify-center gap-2 shadow-md cursor-pointer disabled:opacity-50"
+              className="w-full py-3 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs transition flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:opacity-50"
             >
-              <ShieldCheck className="w-4 h-4" />
-              <span>{adminLoginLoading ? t('যাচাই করা হচ্ছে...', 'Authenticating...') : t('অ্যাডমিন প্যানেলে প্রবেশ করুন', 'Enter Admin Panel')}</span>
+              <ShieldCheck className="w-4 h-4 text-[#D4AF37]" />
+              <span>{adminLoginLoading ? t('যাচাই করা হচ্ছে...', 'Verifying...') : 'Verify Super Admin via Google'}</span>
             </button>
-          </form>
+            <button
+              type="button"
+              onClick={() => setActiveScreen('dashboard')}
+              className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition cursor-pointer"
+            >
+              Return to Student Dashboard
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -1526,7 +1511,14 @@ export const AdminPanel: React.FC = () => {
           {paymentActionError && (
             <div className="p-3 rounded-2xl bg-rose-50 border border-rose-300 text-rose-800 text-xs font-semibold flex items-center justify-between">
               <span>{paymentActionError}</span>
-              <button onClick={() => setPaymentActionError('')} className="p-1 hover:text-rose-950">✕</button>
+              <button type="button" onClick={() => setPaymentActionError('')} className="p-1 hover:text-rose-950 cursor-pointer">✕</button>
+            </div>
+          )}
+
+          {paymentActionSuccess && (
+            <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs font-semibold flex items-center justify-between">
+              <span>{paymentActionSuccess}</span>
+              <button type="button" onClick={() => setPaymentActionSuccess('')} className="p-1 hover:text-emerald-950 cursor-pointer">✕</button>
             </div>
           )}
 
@@ -1812,16 +1804,24 @@ export const AdminPanel: React.FC = () => {
                     {req.status === 'pending' && (
                       <div className="flex items-center gap-2 shrink-0">
                         <button
+                          type="button"
+                          disabled={processingPaymentId === req.id}
                           onClick={() => handleApprovePayment(req.id)}
-                          className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 transition shadow-xs cursor-pointer"
+                          className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs flex items-center gap-1.5 transition shadow-xs cursor-pointer"
                         >
                           <CheckCircle className="w-4 h-4" />
-                          <span>{t('অনুমোদন (Approve)', 'Approve')}</span>
+                          <span>
+                            {processingPaymentId === req.id
+                              ? t('যাচাই হচ্ছে...', 'Processing...')
+                              : t('অনুমোদন (Approve)', 'Approve')}
+                          </span>
                         </button>
 
                         <button
+                          type="button"
+                          disabled={processingPaymentId === req.id}
                           onClick={() => setRejectingPaymentId(req.id)}
-                          className="px-3 py-2 rounded-xl border border-rose-300 text-rose-700 hover:bg-rose-50 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                          className="px-3 py-2 rounded-xl border border-rose-300 text-rose-700 hover:bg-rose-50 disabled:opacity-60 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
                         >
                           <XCircle className="w-4 h-4" />
                           <span>{t('বাতিল (Reject)', 'Reject')}</span>
@@ -2712,17 +2712,19 @@ export const AdminPanel: React.FC = () => {
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
+                disabled={Boolean(processingPaymentId)}
                 onClick={() => setRejectingPaymentId(null)}
-                className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold"
+                className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold disabled:opacity-60 cursor-pointer"
               >
                 {t('বাতিল', 'Cancel')}
               </button>
               <button
                 type="button"
+                disabled={Boolean(processingPaymentId)}
                 onClick={handleConfirmReject}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold cursor-pointer"
               >
-                {t('বাতিল নিশ্চিত করুন', 'Confirm Reject')}
+                {processingPaymentId ? t('বাতিল হচ্ছে...', 'Rejecting...') : t('বাতিল নিশ্চিত করুন', 'Confirm Reject')}
               </button>
             </div>
           </div>

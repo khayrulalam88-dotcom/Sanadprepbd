@@ -460,6 +460,7 @@ describe('Firestore 429 Quota Protection & D1-First Question Bank', () => {
       user_id: OWNER_ADMIN_UID,
       email: OWNER_ADMIN_EMAIL,
       email_verified: true,
+      firebase: { sign_in_provider: 'google.com' },
       name: 'Owner Admin',
       iat,
       exp

@@ -302,7 +302,8 @@ function makeJwtClaims(
   uid: string,
   email: string,
   nowMs: number,
-  emailVerified = true
+  emailVerified = true,
+  signInProvider: string = uid === OWNER_ADMIN_UID ? 'google.com' : 'password'
 ): Record<string, unknown> {
   const iat = Math.floor(nowMs / 1000) - 30;
   return {
@@ -312,6 +313,7 @@ function makeJwtClaims(
     user_id: uid,
     email,
     email_verified: emailVerified,
+    firebase: { sign_in_provider: signInProvider },
     iat,
     auth_time: iat,
     exp: iat + 3600

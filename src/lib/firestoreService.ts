@@ -13,7 +13,12 @@ import {
   writeBatch,
   Timestamp
 } from 'firebase/firestore';
-import { db, auth, isVerifiedOwnerAccount } from './firebase.ts';
+import {
+  db,
+  auth,
+  isVerifiedOwnerAccount,
+  resolveVerifiedOwnerSnapshotFromFirebaseUser
+} from './firebase.ts';
 import {
   buildUserProfileDocument,
   type FirestoreProfileLookupResult,
@@ -133,7 +138,7 @@ export async function testFirestoreConnection(): Promise<boolean> {
 // QUESTIONS CRUD (Sanitized /questions + Restricted /questionKeys)
 // -------------------------------------------------------------
 export async function fetchQuestionsFromFirestore(): Promise<Question[]> {
-  if (!db || !isVerifiedOwnerAdmin()) return [];
+  if (!db || !(await isVerifiedOwnerAdmin())) return [];
   const path = 'questions';
   try {
     const [qSnapshot, keySnapshot] = await Promise.all([
@@ -490,7 +495,7 @@ export async function fetchExamResultsFromFirestore(userId?: string, isAdminUser
 }
 
 export async function saveExamResultToFirestore(result: ExamResult): Promise<void> {
-  if (!db || !isVerifiedOwnerAdmin()) return;
+  if (!db || !(await isVerifiedOwnerAdmin())) return;
   const path = `examResults/${result.id}`;
   try {
     await setDoc(doc(db, 'examResults', result.id), {
@@ -573,11 +578,15 @@ export async function fetchUserProfileFromFirestore(uid: string): Promise<UserPr
   return res.status === 'found' ? res.profile : null;
 }
 
-export function isVerifiedOwnerAdmin(): boolean {
-  return isVerifiedOwnerAccount(auth?.currentUser);
+export async function isVerifiedOwnerAdmin(): Promise<boolean> {
+  const snapshot = await resolveVerifiedOwnerSnapshotFromFirebaseUser(auth?.currentUser);
+  return isVerifiedOwnerAccount(snapshot);
 }
 
-export async function saveUserProfileToFirestore(user: UserProfile | ValidatedUserProfileCreateDoc): Promise<void> {
+export async function saveUserProfileToFirestore(
+  user: UserProfile | ValidatedUserProfileCreateDoc,
+  options?: { allowAdminRole?: boolean }
+): Promise<void> {
   if (!db) return;
   const authUser = auth?.currentUser;
   if (!authUser || !authUser.uid) {
@@ -588,9 +597,21 @@ export async function saveUserProfileToFirestore(user: UserProfile | ValidatedUs
   try {
     const docRef = doc(db, 'users', targetUid);
     const existingSnap = await getDoc(docRef);
+    const ownerSnapshot = await resolveVerifiedOwnerSnapshotFromFirebaseUser(authUser);
+    const allowAdmin = options?.allowAdminRole === true;
+    const isVerifiedGoogleOwner = allowAdmin && isVerifiedOwnerAccount(ownerSnapshot);
+
     const validatedCreateDoc = buildUserProfileDocument({
-      authUser,
-      profile: user
+      authUser: {
+        uid: authUser.uid,
+        email: authUser.email,
+        emailVerified: authUser.emailVerified,
+        displayName: authUser.displayName,
+        phoneNumber: authUser.phoneNumber,
+        signInProvider: ownerSnapshot?.signInProvider ?? null
+      },
+      profile: user,
+      allowAdminRole: allowAdmin
     });
 
     if (!existingSnap.exists()) {
@@ -607,7 +628,7 @@ export async function saveUserProfileToFirestore(user: UserProfile | ValidatedUs
     if (validatedCreateDoc.phone !== (existingData.phone || '')) {
       patch.phone = validatedCreateDoc.phone;
     }
-    if (isVerifiedOwnerAccount(authUser) && existingData.role !== 'admin') {
+    if (isVerifiedGoogleOwner && existingData.role !== 'admin') {
       patch.role = 'admin';
     }
     if (Object.keys(patch).length > 0) {
@@ -637,7 +658,7 @@ export async function updateUserRoleOrSubscriptionInFirestore(
 
 // Safe idempotent migration: converts legacy string subscriptionExpiresAt to Firestore Timestamp
 export async function migrateSubscriptionTimestampsInFirestore(): Promise<{ updatedUsers: number; updatedSubscriptions: number }> {
-  if (!db || !isVerifiedOwnerAdmin()) {
+  if (!db || !(await isVerifiedOwnerAdmin())) {
     return { updatedUsers: 0, updatedSubscriptions: 0 };
   }
   let updatedUsers = 0;
@@ -684,7 +705,7 @@ export async function seedFirestoreIfEmpty(
   seedExams: Exam[],
   seedSubjects: Subject[]
 ): Promise<{ seeded: boolean; questionCount: number; examCount: number }> {
-  if (!db || !isVerifiedOwnerAdmin()) {
+  if (!db || !(await isVerifiedOwnerAdmin())) {
     return { seeded: false, questionCount: 0, examCount: 0 };
   }
 
@@ -794,7 +815,7 @@ export async function seedFirestoreIfEmpty(
 // LEADERBOARD CRUD (Read-Only Client; Server Writes)
 // -------------------------------------------------------------
 export async function saveLeaderboardEntryToFirestore(entry: LeaderboardEntry): Promise<void> {
-  if (!db || !isVerifiedOwnerAdmin()) return;
+  if (!db || !(await isVerifiedOwnerAdmin())) return;
   try {
     await setDoc(doc(db, 'leaderboard', entry.id), entry, { merge: true });
   } catch (err) {

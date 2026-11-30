@@ -163,8 +163,15 @@ try {
 
 export const firebaseConfig: FirebaseConfig = resolvedConfig;
 
+export interface OwnerAuthUserSnapshot {
+  uid?: string | null;
+  email?: string | null;
+  emailVerified?: boolean | null;
+  signInProvider?: string | null;
+}
+
 export function isVerifiedOwnerAccount(
-  user?: { uid?: string | null; email?: string | null; emailVerified?: boolean | null } | null,
+  user?: OwnerAuthUserSnapshot | null,
   rawEnvOverride?: Record<string, string | undefined>
 ): boolean {
   if (!user || !user.uid || !user.email) return false;
@@ -172,13 +179,49 @@ export function isVerifiedOwnerAccount(
   if (!effectiveOwnerUid || user.uid !== effectiveOwnerUid) return false;
   if (user.email.toLowerCase().trim() !== OWNER_ADMIN_EMAIL) return false;
   if (user.emailVerified !== true) return false;
+  if (typeof user.signInProvider !== 'string' || user.signInProvider.trim() !== 'google.com') {
+    return false;
+  }
   return true;
+}
+
+/**
+ * Resolves verified owner claims directly from a Firebase User's signed ID token
+ * (`getIdTokenResult()`). Fails closed (`signInProvider: null`) if unavailable.
+ */
+export async function resolveVerifiedOwnerSnapshotFromFirebaseUser(
+  fbUser?: {
+    uid?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    getIdTokenResult?: (forceRefresh?: boolean) => Promise<{ signInProvider?: string | null }>;
+  } | null,
+  forceRefresh = false
+): Promise<OwnerAuthUserSnapshot | null> {
+  if (!fbUser || !fbUser.uid) return null;
+  let signInProvider: string | null = null;
+  if (typeof fbUser.getIdTokenResult === 'function') {
+    try {
+      const tokenResult = await fbUser.getIdTokenResult(forceRefresh);
+      signInProvider = tokenResult?.signInProvider ?? null;
+    } catch {
+      signInProvider = null;
+    }
+  }
+  return {
+    uid: fbUser.uid,
+    email: fbUser.email ?? null,
+    emailVerified: Boolean(fbUser.emailVerified),
+    signInProvider
+  };
 }
 
 export const app = appInstance!;
 export const auth = authInstance!;
 export const db = firestoreInstance!;
 export const googleProvider = new GoogleAuthProvider();
+export const adminGoogleProvider = new GoogleAuthProvider();
+adminGoogleProvider.setCustomParameters({ prompt: 'select_account' });
 export const isFirebaseConnected = () => isInitializedSuccessfully;
 export const getFirebaseInitError = () => initError;
 export const getFirebaseProjectDetails = () => ({

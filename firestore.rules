@@ -18,12 +18,13 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
-    // Sole Verified Owner Account: UID + email + verified email claim
+    // Sole Verified Owner Account: UID + email + verified email claim + Google sign-in provider
     function isOwnerAccount() {
       return isAuthenticated() &&
              request.auth.uid == 'PjBRV7LAQ8cIwOdM3z474A16dWg2' &&
              request.auth.token.email == 'khayrulalam88@gmail.com' &&
-             request.auth.token.email_verified == true;
+             request.auth.token.email_verified == true &&
+             request.auth.token.firebase.sign_in_provider == 'google.com';
     }
 
     // Verified Paid Access Gate:

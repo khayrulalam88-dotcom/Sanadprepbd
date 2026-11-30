@@ -23,6 +23,7 @@ function makeOwnerJwt(overrides = {}) {
       user_id: OWNER_ADMIN_UID,
       email: OWNER_ADMIN_EMAIL,
       email_verified: true,
+      firebase: { sign_in_provider: 'google.com' },
       exp: Math.floor(Date.now() / 1000) + 3600,
       ...overrides
     })
@@ -579,16 +580,16 @@ describe('Worker-Mediated Keyless Firestore Seeder CLI', () => {
     assert.equal(report.mode, 'dry-run');
     assert.equal(report.safeToExecute, true);
     assert.deepEqual(report.sourceCounts, {
-      questions: 3000,
-      questionKeys: 3000,
+      questions: 3001,
+      questionKeys: 3001,
       exams: 33
     });
     assert.deepEqual(report.wouldCreate, {
-      questions: 3000,
-      questionKeys: 3000,
+      questions: 3001,
+      questionKeys: 3001,
       exams: 33,
       versionDocument: 1,
-      total: 6034
+      total: 6036
     });
     assert.equal(report.conflicts.length, 0);
     assert.ok(requests.length >= 42);

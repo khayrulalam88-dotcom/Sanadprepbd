@@ -57,6 +57,7 @@ const TOKEN_MAP: Record<string, DecodedAuthUser> = {
     uid: OWNER_ADMIN_UID,
     email: OWNER_ADMIN_EMAIL,
     emailVerified: true,
+    signInProvider: 'google.com',
     name: 'Owner Admin'
   },
   [STUDENT_A_TOKEN]: {
@@ -1146,8 +1147,8 @@ describe('Sanad Prep BD – P0 Production Multi-Instance, Transaction & Failure 
     ]);
 
     const statuses = [appRes1.status, appRes2.status].sort();
-    assert.deepEqual(statuses, [200, 400]);
-    const failureRes = appRes1.status === 400 ? appRes1 : appRes2;
+    assert.deepEqual(statuses, [200, 409]);
+    const failureRes = appRes1.status === 409 ? appRes1 : appRes2;
     assert.equal(failureRes.json.error, 'ALREADY_APPROVED');
 
     // Verify duplicate TrxID detection inside payment approval even if a stale duplicate pending record existed

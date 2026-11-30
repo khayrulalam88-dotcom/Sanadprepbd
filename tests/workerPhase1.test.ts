@@ -598,21 +598,41 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 1 Test Suite', async () => {
     assert.equal(decodedRotated.uid, 'student_uid_001');
   });
 
-  test('3. Strict Owner Admin UID + verified email gate', () => {
+  test('3. Strict Owner Admin UID + verified email + Google provider gate', () => {
+    assert.equal(
+      isOwnerUser({
+        uid: OWNER_ADMIN_UID,
+        email: OWNER_ADMIN_EMAIL,
+        emailVerified: true,
+        signInProvider: 'google.com'
+      }),
+      true
+    );
+    // Email/Password or missing signInProvider on Owner UID -> reject
+    assert.equal(
+      isOwnerUser({
+        uid: OWNER_ADMIN_UID,
+        email: OWNER_ADMIN_EMAIL,
+        emailVerified: true,
+        signInProvider: 'password'
+      }),
+      false
+    );
     assert.equal(
       isOwnerUser({
         uid: OWNER_ADMIN_UID,
         email: OWNER_ADMIN_EMAIL,
         emailVerified: true
       }),
-      true
+      false
     );
     // Spoofed email on Owner UID -> reject
     assert.equal(
       isOwnerUser({
         uid: OWNER_ADMIN_UID,
         email: 'attacker@gmail.com',
-        emailVerified: true
+        emailVerified: true,
+        signInProvider: 'google.com'
       }),
       false
     );
@@ -621,7 +641,8 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 1 Test Suite', async () => {
       isOwnerUser({
         uid: OWNER_ADMIN_UID,
         email: OWNER_ADMIN_EMAIL,
-        emailVerified: false
+        emailVerified: false,
+        signInProvider: 'google.com'
       }),
       false
     );
@@ -630,12 +651,29 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 1 Test Suite', async () => {
       isOwnerUser({
         uid: 'other_uid',
         email: OWNER_ADMIN_EMAIL,
-        emailVerified: true
+        emailVerified: true,
+        signInProvider: 'google.com'
       }),
       false
     );
     assert.throws(
-      () => assertOwnerAdmin({ uid: 'student_uid', email: OWNER_ADMIN_EMAIL, emailVerified: true }),
+      () =>
+        assertOwnerAdmin({
+          uid: 'student_uid',
+          email: OWNER_ADMIN_EMAIL,
+          emailVerified: true,
+          signInProvider: 'google.com'
+        }),
+      (err: any) => err.status === 403 && err.code === 'FORBIDDEN'
+    );
+    assert.throws(
+      () =>
+        assertOwnerAdmin({
+          uid: OWNER_ADMIN_UID,
+          email: OWNER_ADMIN_EMAIL,
+          emailVerified: true,
+          signInProvider: 'password'
+        }),
       (err: any) => err.status === 403 && err.code === 'FORBIDDEN'
     );
   });

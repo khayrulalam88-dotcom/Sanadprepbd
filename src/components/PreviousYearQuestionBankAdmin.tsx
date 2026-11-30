@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -47,7 +47,23 @@ const PAGE_SIZE = 50;
 const IMPORT_CHUNK_SIZE = 250;
 
 export const PreviousYearQuestionBankAdmin: React.FC = () => {
-  const { language, t, registerCreatedExam } = useApp();
+  const { language, t, registerCreatedExam, verifiedSignInProvider } = useApp();
+  const languageRef = useRef(language);
+  languageRef.current = language;
+  const checkVerifiedOwner = useCallback(
+    () =>
+      isVerifiedOwnerAccount(
+        auth?.currentUser
+          ? {
+              uid: auth.currentUser.uid,
+              email: auth.currentUser.email,
+              emailVerified: auth.currentUser.emailVerified,
+              signInProvider: verifiedSignInProvider
+            }
+          : null
+      ),
+    [verifiedSignInProvider]
+  );
 
   // Data & Stats State
   const [questions, setQuestions] = useState<PreviousYearQuestion[]>([]);
@@ -158,7 +174,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
       setBannerError('');
       try {
         const res = await executeAuthoritativeAdminApi({
-          isVerifiedOwner: isVerifiedOwnerAccount(auth?.currentUser),
+          isVerifiedOwner: checkVerifiedOwner(),
           operation: () =>
             apiAdminFetchPreviousYearQuestions({
               years: effectiveFilterYears,
@@ -173,7 +189,10 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
 
         if (!res.success || !res.data) {
           setBannerError(
-            res.error || t('বিগত বছরের প্রশ্ন লোড করা যায়নি।', 'Failed to load Previous Year questions.')
+            res.error ||
+              (languageRef.current === 'bn'
+                ? 'বিগত বছরের প্রশ্ন লোড করা যায়নি।'
+                : 'Failed to load Previous Year questions.')
           );
           return;
         }
@@ -191,13 +210,13 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
       }
     },
     [
+      checkVerifiedOwner,
       effectiveFilterYears,
       filterDifficulty,
       filterSearch,
       filterSubjectId,
       filterTopic,
-      offset,
-      t
+      offset
     ]
   );
 
@@ -214,7 +233,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
     setBannerSuccess('');
     try {
       const res = await executeAuthoritativeAdminApi({
-        isVerifiedOwner: isVerifiedOwnerAccount(auth?.currentUser),
+        isVerifiedOwner: checkVerifiedOwner(),
         operation: () => apiAdminSyncPreviousYearBank()
       });
       if (!res.success || !res.data) {
@@ -331,7 +350,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
     try {
       const cleanOptsEn = formOptionsEn.map((o, i) => o.trim() || cleanOptsBn[i]);
       const res = await executeAuthoritativeAdminApi({
-        isVerifiedOwner: isVerifiedOwnerAccount(auth?.currentUser),
+        isVerifiedOwner: checkVerifiedOwner(),
         operation: () =>
           apiAdminSavePreviousYearQuestion({
             ...(editingQuestion ? { id: editingQuestion.id } : {}),
@@ -375,7 +394,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
     try {
       const targetId = deletingQuestion.id;
       const res = await executeAuthoritativeAdminApi({
-        isVerifiedOwner: isVerifiedOwnerAccount(auth?.currentUser),
+        isVerifiedOwner: checkVerifiedOwner(),
         operation: () => apiAdminDeletePreviousYearQuestion(targetId)
       });
       if (!res.success) {
@@ -425,7 +444,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
     let existingPool: PreviousYearQuestion[] = questions;
     if (totalAll > questions.length) {
       const fullRes = await executeAuthoritativeAdminApi({
-        isVerifiedOwner: isVerifiedOwnerAccount(auth?.currentUser),
+        isVerifiedOwner: checkVerifiedOwner(),
         operation: () => apiAdminFetchPreviousYearQuestions({ limit: 5000, offset: 0 })
       });
       if (fullRes.success && fullRes.data?.questions) {
@@ -490,7 +509,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
       for (let i = 0; i < items.length; i += IMPORT_CHUNK_SIZE) {
         const chunk = items.slice(i, i + IMPORT_CHUNK_SIZE);
         const res = await executeAuthoritativeAdminApi({
-          isVerifiedOwner: isVerifiedOwnerAccount(auth?.currentUser),
+          isVerifiedOwner: checkVerifiedOwner(),
           operation: () => apiAdminImportPreviousYearQuestions(chunk, csvSkipDuplicates)
         });
         if (!res.success || !res.data) {
@@ -526,7 +545,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
     setMtLoadingPool(true);
     try {
       const res = await executeAuthoritativeAdminApi({
-        isVerifiedOwner: isVerifiedOwnerAccount(auth?.currentUser),
+        isVerifiedOwner: checkVerifiedOwner(),
         operation: () =>
           apiAdminFetchPreviousYearQuestions({
             years: mtYears.length > 0 ? mtYears : undefined,
@@ -548,7 +567,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
     } finally {
       setMtLoadingPool(false);
     }
-  }, [mtDifficulty, mtSearch, mtSubjectIds, mtTopic, mtYears]);
+  }, [checkVerifiedOwner, mtDifficulty, mtSearch, mtSubjectIds, mtTopic, mtYears]);
 
   useEffect(() => {
     if (!showModelTestModal) return;
@@ -642,7 +661,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
     setMtCreating(true);
     try {
       const res = await executeAuthoritativeAdminApi({
-        isVerifiedOwner: isVerifiedOwnerAccount(auth?.currentUser),
+        isVerifiedOwner: checkVerifiedOwner(),
         operation: () =>
           apiAdminCreatePreviousYearModelTest({
             titleBn: mtTitleBn.trim() || mtTitleEn.trim(),

@@ -547,6 +547,7 @@ async function setupHarness(options?: {
       user_id: OWNER_ADMIN_UID,
       email: OWNER_ADMIN_EMAIL,
       email_verified: true,
+      firebase: { sign_in_provider: 'google.com' },
       iat: Math.floor(nowMs / 1000) - 60,
       exp: Math.floor(nowMs / 1000) + 3600,
       ...overrides

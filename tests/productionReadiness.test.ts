@@ -369,6 +369,7 @@ describe('Sanad Prep BD — Final Production Readiness & Publish Verification Su
       user_id: OWNER_ADMIN_UID,
       email: OWNER_ADMIN_EMAIL,
       email_verified: true,
+      firebase: { sign_in_provider: 'google.com' },
       iat: Math.floor(fixedNowMs / 1000) - 10,
       exp: Math.floor(fixedNowMs / 1000) + 3600
     });

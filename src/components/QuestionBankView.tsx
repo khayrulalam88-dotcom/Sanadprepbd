@@ -33,6 +33,8 @@ export const QuestionBankView: React.FC = () => {
   const { 
     language, 
     t, 
+    isVerifiedAdmin,
+    verifiedSignInProvider,
     currentUser,
     questions, 
     subjects, 
@@ -43,7 +45,19 @@ export const QuestionBankView: React.FC = () => {
     setActiveScreen 
   } = useApp();
 
-  const isAdmin = isVerifiedOwnerAccount(auth?.currentUser) && currentUser.role === 'admin';
+  const isAdmin =
+    isVerifiedAdmin &&
+    isVerifiedOwnerAccount(
+      auth?.currentUser
+        ? {
+            uid: auth.currentUser.uid,
+            email: auth.currentUser.email,
+            emailVerified: auth.currentUser.emailVerified,
+            signInProvider: verifiedSignInProvider
+          }
+        : null
+    ) &&
+    currentUser.role === 'admin';
 
   const [activeTab, setActiveTab] = useState<'browse' | 'generator' | 'my_tests'>('browse');
   const [searchQuery, setSearchQuery] = useState<string>('');
