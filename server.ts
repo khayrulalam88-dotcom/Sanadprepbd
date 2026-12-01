@@ -4094,30 +4094,11 @@ export function createSanadPrepApp(options?: {
     }
   });
 
-  app.post('/api/previous-year-practice/check', requireFirebaseAuth, practiceCheckRateLimiter, authenticateSession, async (req: AuthenticatedRequest, res) => {
-    try {
-      const { questionId, selectedOption } = req.body || {};
-      const cleanId = typeof questionId === 'string' ? questionId.trim() : '';
-      if (!cleanId || typeof selectedOption !== 'number' || !Number.isInteger(selectedOption) || selectedOption < 0 || selectedOption > 3) {
-        return res.status(400).json({ error: 'INVALID_REQUEST', message: 'Valid questionId and integer selectedOption (0-3) are required.' });
-      }
-      const pool = await loadAuthoritativePyqPool();
-      const q = pool.find(item => item.id === cleanId);
-      if (!q) {
-        return res.status(404).json({ error: 'QUESTION_NOT_FOUND', message: 'Published previous year question not found.' });
-      }
-      return res.json({
-        success: true,
-        questionId: q.id,
-        isCorrect: selectedOption === q.correctOptionIndex,
-        correctOptionIndex: q.correctOptionIndex,
-        explanationBn: q.explanationBn || '',
-        explanationEn: q.explanationEn || q.explanationBn || '',
-        legalReference: q.legalReference || ''
-      });
-    } catch (err) {
-      return sendRouteError(res, 'POST /api/previous-year-practice/check', err);
-    }
+  app.post('/api/previous-year-practice/check', (_req, res) => {
+    return res.status(404).json({
+      error: 'ENDPOINT_DISABLED',
+      message: 'Pre-submission answer checking is disabled. Submit the complete practice attempt instead.'
+    });
   });
 
   app.post('/api/previous-year-practice/attempts', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {

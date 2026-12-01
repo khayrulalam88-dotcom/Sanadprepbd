@@ -688,8 +688,8 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
     );
     assert.equal(badYrRes.status, 400);
 
-    // 3. Instant check reveals answer key + explanation ONLY for published >= 2012 questions
-    const checkCorrectRes = await handler(
+    // 3. Pre-submission instant check endpoint is disabled (must NOT leak answer keys or explanations)
+    const checkBlockedRes = await handler(
       new Request('https://api.example.com/api/previous-year-practice/check', {
         method: 'POST',
         headers: { Authorization: `Bearer ${studentAToken}`, 'x-session-id': sessionA, 'Content-Type': 'application/json' },
@@ -697,11 +697,13 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
       }),
       env
     );
-    assert.equal(checkCorrectRes.status, 200);
-    const checkCorrectJson = (await checkCorrectRes.json()) as any;
-    assert.equal(checkCorrectJson.isCorrect, true);
-    assert.equal(checkCorrectJson.correctOptionIndex, 1);
-    assert.equal(checkCorrectJson.explanationBn, 'ব্যাখ্যা সিপিসি ধারা ১১।');
+    assert.equal(checkBlockedRes.status, 404);
+    const checkBlockedJson = (await checkBlockedRes.json()) as Record<string, unknown>;
+    assert.equal(checkBlockedJson.correctOptionIndex, undefined);
+    assert.equal(checkBlockedJson.isCorrect, undefined);
+    assert.equal(checkBlockedJson.explanationBn, undefined);
+    assert.equal(checkBlockedJson.explanationEn, undefined);
+    assert.equal(checkBlockedJson.legalReference, undefined);
 
     const checkDraftRes = await handler(
       new Request('https://api.example.com/api/previous-year-practice/check', {
@@ -738,6 +740,9 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
     assert.equal(attemptJson.attempt.netScore, 0.75);
     assert.equal(attemptJson.attempt.accuracyPercentage, 50);
     assert.equal(attemptJson.attempt.items.length, 2);
+    assert.equal(attemptJson.attempt.items[0].correctOptionIndex, 1);
+    assert.equal(attemptJson.attempt.items[0].isCorrect, true);
+    assert.equal(attemptJson.attempt.items[0].explanationBn, 'ব্যাখ্যা সিপিসি ধারা ১১।');
 
     // Meta userStats updated for Student A only
     const metaAfterRes = await handler(
@@ -786,7 +791,7 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
     assert.ok(snapRow?.payload_json.includes('Immutable Snapshot Q'));
   });
 
-  test('2. Express parity: server.ts serves PYQ practice meta, sanitized questions, instant check, attempt scoring, and cross-user isolation', async () => {
+  test('2. Express parity: server.ts serves PYQ practice meta, sanitized questions, blocks pre-submit check, scores attempts, and enforces cross-user isolation', async () => {
     const fakeDb = new FakeAdminFirestore();
     const STUDENT_A = 'pyq_exp_student_a';
     const STUDENT_B = 'pyq_exp_student_b';
@@ -863,16 +868,21 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
       assert.equal(qJson.questions.length, 1);
       assert.equal(qJson.questions[0].id, 'exp_pyq_1');
       assert.equal(qJson.questions[0].correctOptionIndex, undefined);
+      assert.equal(qJson.questions[0].explanationBn, undefined);
+      assert.equal(qJson.questions[0].explanationEn, undefined);
 
       const chkRes = await fetch(`${baseUrl}/api/previous-year-practice/check`, {
         method: 'POST',
         headers: { Authorization: 'Bearer tok_a', 'x-session-id': sidA, 'Content-Type': 'application/json' },
         body: JSON.stringify({ questionId: 'exp_pyq_1', selectedOption: 2 })
       });
-      assert.equal(chkRes.status, 200);
-      const chkJson = (await chkRes.json()) as any;
-      assert.equal(chkJson.isCorrect, true);
-      assert.equal(chkJson.correctOptionIndex, 2);
+      assert.equal(chkRes.status, 404);
+      const chkJson = (await chkRes.json()) as Record<string, unknown>;
+      assert.equal(chkJson.isCorrect, undefined);
+      assert.equal(chkJson.correctOptionIndex, undefined);
+      assert.equal(chkJson.explanationBn, undefined);
+      assert.equal(chkJson.explanationEn, undefined);
+      assert.equal(chkJson.legalReference, undefined);
 
       const attRes = await fetch(`${baseUrl}/api/previous-year-practice/attempts`, {
         method: 'POST',
@@ -885,6 +895,9 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
       assert.equal(attRes.status, 200);
       const attJson = (await attRes.json()) as any;
       assert.equal(attJson.attempt.netScore, 1);
+      assert.equal(attJson.attempt.items[0].correctOptionIndex, 2);
+      assert.equal(attJson.attempt.items[0].isCorrect, true);
+      assert.equal(attJson.attempt.items[0].explanationBn, 'ধারা ১২ অনুযায়ী চুক্তি প্রবলের ডিক্রি।');
 
       const crossRes = await fetch(`${baseUrl}/api/previous-year-practice/history/${attJson.attempt.id}`, {
         headers: { Authorization: 'Bearer tok_b', 'x-session-id': sidB }

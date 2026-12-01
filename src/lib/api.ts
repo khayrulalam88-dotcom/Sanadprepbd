@@ -16,7 +16,6 @@ import type {
   PaymentRequest,
   PaymentSettings,
   PreviousYearPracticeAttempt,
-  PreviousYearPracticeCheckResult,
   PreviousYearPracticeMeta,
   PreviousYearQuestion,
   PublicLeaderboardEntry,
@@ -814,14 +813,6 @@ export async function apiGetPyqPracticeQuestions(params?: {
     offset: number;
     hasMore: boolean;
   }>(`/api/previous-year-practice/questions${qs}`, {
-    requireAuth: true
-  });
-}
-
-export async function apiCheckPyqPracticeAnswer(questionId: string, selectedOption: number) {
-  return apiRequest<PreviousYearPracticeCheckResult>('/api/previous-year-practice/check', {
-    method: 'POST',
-    body: { questionId, selectedOption },
     requireAuth: true
   });
 }

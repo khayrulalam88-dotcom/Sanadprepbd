@@ -3,14 +3,13 @@ import { useApp } from '../context/AppContext';
 import {
   apiGetPyqPracticeMeta,
   apiGetPyqPracticeQuestions,
-  apiCheckPyqPracticeAnswer,
   apiSubmitPyqPracticeAttempt,
   apiGetPyqPracticeHistory,
   apiGetPyqPracticeAttemptDetail
 } from '../lib/api';
 import type {
   PreviousYearPracticeAttempt,
-  PreviousYearPracticeCheckResult,
+  PreviousYearPracticeAttemptItem,
   PreviousYearPracticeMeta,
   PreviousYearQuestion,
   QuestionDifficulty
@@ -66,8 +65,6 @@ export const PreviousYearPracticeScreen: React.FC = () => {
   // Practice session state
   const [startedAt, setStartedAt] = useState<string>(() => new Date().toISOString());
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>({});
-  const [instantChecks, setInstantChecks] = useState<Record<string, PreviousYearPracticeCheckResult>>({});
-  const [checkingQuestionId, setCheckingQuestionId] = useState<string | null>(null);
   const [submittingAttempt, setSubmittingAttempt] = useState<boolean>(false);
   const [submittedAttempt, setSubmittedAttempt] = useState<PreviousYearPracticeAttempt | null>(null);
   const [submitError, setSubmitError] = useState<string>('');
@@ -137,7 +134,6 @@ export const PreviousYearPracticeScreen: React.FC = () => {
         } else {
           setQuestions(res.data.questions);
           setSelectedAnswers({});
-          setInstantChecks({});
           setStartedAt(new Date().toISOString());
         }
         setTotalMatching(res.data.total);
@@ -194,21 +190,8 @@ export const PreviousYearPracticeScreen: React.FC = () => {
   };
 
   const handleSelectOption = (questionId: string, optIdx: number) => {
-    if (submittedAttempt || instantChecks[questionId]) return;
+    if (submittedAttempt) return;
     setSelectedAnswers(prev => ({ ...prev, [questionId]: optIdx }));
-  };
-
-  const handleCheckSingleQuestion = async (questionId: string) => {
-    const selected = selectedAnswers[questionId];
-    if (selected === undefined) return;
-    setCheckingQuestionId(questionId);
-    const res = await apiCheckPyqPracticeAnswer(questionId, selected);
-    if (res.ok && res.data) {
-      setInstantChecks(prev => ({ ...prev, [questionId]: res.data! }));
-    } else {
-      setSubmitError(res.message || t('উত্তর যাচাই ব্যর্থ হয়েছে।', 'Failed to verify answer.'));
-    }
-    setCheckingQuestionId(null);
   };
 
   const handleSubmitPractice = async () => {
@@ -237,23 +220,6 @@ export const PreviousYearPracticeScreen: React.FC = () => {
 
     if (res.ok && res.data) {
       setSubmittedAttempt(res.data.attempt);
-      // Merge post-submission graded details into instantChecks map for inline review
-      if (res.data.attempt.items) {
-        const nextChecks: Record<string, PreviousYearPracticeCheckResult> = { ...instantChecks };
-        for (const item of res.data.attempt.items) {
-          if (typeof item.correctOptionIndex === 'number') {
-            nextChecks[item.questionId] = {
-              questionId: item.questionId,
-              isCorrect: Boolean(item.isCorrect),
-              correctOptionIndex: item.correctOptionIndex,
-              explanationBn: item.explanationBn || '',
-              explanationEn: item.explanationEn || '',
-              legalReference: item.legalReference || ''
-            };
-          }
-        }
-        setInstantChecks(nextChecks);
-      }
       void loadMeta();
     } else {
       setSubmitError(res.message || t('অনুশীলন সাবমিট করতে ব্যর্থ হয়েছে।', 'Failed to submit practice attempt.'));
@@ -263,7 +229,6 @@ export const PreviousYearPracticeScreen: React.FC = () => {
 
   const handleResetSession = () => {
     setSelectedAnswers({});
-    setInstantChecks({});
     setSubmittedAttempt(null);
     setSubmitError('');
     setStartedAt(new Date().toISOString());
@@ -285,6 +250,16 @@ export const PreviousYearPracticeScreen: React.FC = () => {
     subjects.forEach(s => map.set(s.id, s));
     return map;
   }, [subjects]);
+
+  const gradedItemByQuestionId = useMemo(() => {
+    const map = new Map<string, PreviousYearPracticeAttemptItem>();
+    if (submittedAttempt?.items) {
+      for (const item of submittedAttempt.items) {
+        map.set(item.questionId, item);
+      }
+    }
+    return map;
+  }, [submittedAttempt]);
 
   const answeredCount = Object.keys(selectedAnswers).length;
 
@@ -638,7 +613,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
                   {t(`উত্তর দেওয়া হয়েছে: ${answeredCount} টি`, `Answered: ${answeredCount}`)}
                 </span>
                 <span className="text-[11px] text-slate-400">
-                  {t('(সাবমিটের পর উত্তর ও ব্যাখ্যা প্রদর্শিত হবে)', '(Answer keys & explanations unlock after check/submit)')}
+                  {t('(সাবমিটের পর উত্তর ও ব্যাখ্যা প্রদর্শিত হবে)', '(Answer keys & explanations unlock after submit)')}
                 </span>
               </div>
 
@@ -684,7 +659,9 @@ export const PreviousYearPracticeScreen: React.FC = () => {
             <div className="space-y-4">
               {questions.map((q, qIdx) => {
                 const selectedOpt = selectedAnswers[q.id];
-                const checkResult = instantChecks[q.id];
+                const gradedResult = submittedAttempt ? gradedItemByQuestionId.get(q.id) : undefined;
+                const hasGradedKey =
+                  gradedResult !== undefined && typeof gradedResult.correctOptionIndex === 'number';
                 const subInfo = subjectLookup.get(q.subjectId);
                 const opts =
                   language === 'bn'
@@ -699,8 +676,8 @@ export const PreviousYearPracticeScreen: React.FC = () => {
                   <div
                     key={q.id}
                     className={`bg-white rounded-3xl border p-5 sm:p-6 shadow-xs space-y-4 ${
-                      checkResult
-                        ? checkResult.isCorrect
+                      hasGradedKey
+                        ? gradedResult.isCorrect
                           ? 'border-emerald-300'
                           : 'border-rose-300'
                         : 'border-slate-200'
@@ -725,15 +702,15 @@ export const PreviousYearPracticeScreen: React.FC = () => {
                         </span>
                       </div>
 
-                      {checkResult && (
+                      {hasGradedKey && (
                         <span
                           className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold flex items-center gap-1 ${
-                            checkResult.isCorrect
+                            gradedResult.isCorrect
                               ? 'bg-emerald-100 text-emerald-800'
                               : 'bg-rose-100 text-rose-800'
                           }`}
                         >
-                          {checkResult.isCorrect ? (
+                          {gradedResult.isCorrect ? (
                             <>
                               <CheckCircle2 className="w-3.5 h-3.5" />
                               <span>{t('সঠিক', 'Correct')}</span>
@@ -757,15 +734,16 @@ export const PreviousYearPracticeScreen: React.FC = () => {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       {opts.map((optText, optIdx) => {
                         const isSelected = selectedOpt === optIdx;
-                        const isCorrectOpt = checkResult && checkResult.correctOptionIndex === optIdx;
+                        const isCorrectOpt =
+                          hasGradedKey && gradedResult.correctOptionIndex === optIdx;
                         const isWrongSelected =
-                          checkResult && isSelected && checkResult.correctOptionIndex !== optIdx;
+                          hasGradedKey && isSelected && gradedResult.correctOptionIndex !== optIdx;
 
                         return (
                           <button
                             key={optIdx}
                             type="button"
-                            disabled={Boolean(checkResult) || Boolean(submittedAttempt)}
+                            disabled={Boolean(submittedAttempt)}
                             onClick={() => handleSelectOption(q.id, optIdx)}
                             className={`p-3 rounded-2xl border text-left text-xs sm:text-sm font-medium transition flex items-start gap-2.5 cursor-pointer disabled:cursor-default ${
                               isCorrectOpt
@@ -796,23 +774,8 @@ export const PreviousYearPracticeScreen: React.FC = () => {
                       })}
                     </div>
 
-                    {/* Instant Check Action */}
-                    {!checkResult && !submittedAttempt && (
-                      <div className="flex justify-end">
-                        <button
-                          type="button"
-                          disabled={selectedOpt === undefined || checkingQuestionId === q.id}
-                          onClick={() => void handleCheckSingleQuestion(q.id)}
-                          className="px-4 py-1.5 rounded-xl bg-slate-100 hover:bg-[#102A43] hover:text-[#D4AF37] disabled:opacity-40 text-[#102A43] font-bold text-xs transition flex items-center gap-1.5 cursor-pointer"
-                        >
-                          {checkingQuestionId === q.id && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                          <span>{t('উত্তর যাচাই করুন', 'Check Answer')}</span>
-                        </button>
-                      </div>
-                    )}
-
-                    {/* Post-Check / Post-Submit Explanation */}
-                    {checkResult && (
+                    {/* Post-Submission Explanation */}
+                    {hasGradedKey && (
                       <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs space-y-1.5">
                         <div className="font-bold text-[#102A43] flex items-center gap-1.5">
                           <Info className="w-4 h-4 text-[#D4AF37]" />
@@ -820,12 +783,12 @@ export const PreviousYearPracticeScreen: React.FC = () => {
                         </div>
                         <p className="text-slate-700 leading-relaxed">
                           {language === 'bn'
-                            ? checkResult.explanationBn || checkResult.explanationEn || t('ব্যাখ্যা উপলব্ধ নেই।', 'No explanation recorded.')
-                            : checkResult.explanationEn || checkResult.explanationBn || 'No explanation recorded.'}
+                            ? gradedResult.explanationBn || gradedResult.explanationEn || t('ব্যাখ্যা উপলব্ধ নেই।', 'No explanation recorded.')
+                            : gradedResult.explanationEn || gradedResult.explanationBn || 'No explanation recorded.'}
                         </p>
-                        {checkResult.legalReference && (
+                        {gradedResult.legalReference && (
                           <p className="text-[11px] font-mono font-semibold text-emerald-800 pt-1">
-                            {t('ধারা/রেফারেন্স:', 'Reference:')} {checkResult.legalReference}
+                            {t('ধারা/রেফারেন্স:', 'Reference:')} {gradedResult.legalReference}
                           </p>
                         )}
                       </div>

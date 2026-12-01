@@ -537,91 +537,11 @@ export async function handlePyqPracticeAndNoticeRoutes(
   }
 
   if (pathname === '/api/previous-year-practice/check' && method === 'POST') {
-    const authUser = await authenticateFirebaseRequest(ctx.request, {
-      projectId,
-      environment: env.ENVIRONMENT,
-      jwksFetcher: ctx.jwksFetcher,
-      tokenVerifier: ctx.tokenVerifier,
-      nowMs
-    });
-
-    const maxCheck = ctx.rateLimitOverrides?.routeMax?.pyq_check ?? 120;
-    const rateRes = await consumeRateLimitD1(db, {
-      key: `pyq_check:uid_${authUser.uid}`,
-      windowMs,
-      maxRequests: maxCheck,
-      nowMs
-    });
-    if (!rateRes.allowed) {
-      return {
-        status: 429,
-        payload: {
-          error: 'RATE_LIMITED',
-          retryAfterSeconds: rateRes.retryAfterSeconds,
-          message: `অতিরিক্ত অনুরোধ পাঠানো হয়েছে। ${rateRes.retryAfterSeconds} সেকেন্ড পর আবার চেষ্টা করুন।`
-        },
-        headers: { 'Retry-After': String(rateRes.retryAfterSeconds) }
-      };
-    }
-
-    await validateAndTouchSessionD1(db, {
-      sessionId: ctx.request.headers.get('x-session-id') || '',
-      uid: authUser.uid,
-      nowIso
-    });
-
-    const body = await parseJsonBody(ctx.request);
-    const questionId = typeof body.questionId === 'string' ? body.questionId.trim() : '';
-    const selectedOption = body.selectedOption;
-
-    if (
-      !questionId ||
-      questionId.length > 128 ||
-      typeof selectedOption !== 'number' ||
-      !Number.isInteger(selectedOption) ||
-      selectedOption < 0 ||
-      selectedOption > 3
-    ) {
-      throw new WorkerHttpError(
-        400,
-        'INVALID_REQUEST',
-        'Valid questionId and integer selectedOption (0-3) are required.'
-      );
-    }
-
-    const row = await db
-      .prepare(
-        `SELECT q.id, q.legal_reference AS q_ref,
-                k.correct_option_index, k.explanation_bn, k.explanation_en, k.legal_reference AS k_ref
-         FROM previous_year_questions_cache q
-         INNER JOIN previous_year_question_keys_cache k ON k.question_id = q.id
-         WHERE q.id = ?1 AND q.status = 'published' AND q.exam_year >= ?2`
-      )
-      .bind(questionId, MIN_PREVIOUS_EXAM_YEAR)
-      .first<{
-        id: string;
-        q_ref: string;
-        correct_option_index: number;
-        explanation_bn: string;
-        explanation_en: string;
-        k_ref: string;
-      }>();
-
-    if (!row) {
-      throw new WorkerHttpError(404, 'QUESTION_NOT_FOUND', 'Published previous year question not found.');
-    }
-
-    const correctIdx = Number(row.correct_option_index);
     return {
-      status: 200,
+      status: 404,
       payload: {
-        success: true,
-        questionId: row.id,
-        isCorrect: selectedOption === correctIdx,
-        correctOptionIndex: correctIdx,
-        explanationBn: row.explanation_bn || '',
-        explanationEn: row.explanation_en || row.explanation_bn || '',
-        legalReference: row.k_ref || row.q_ref || ''
+        error: 'ENDPOINT_DISABLED',
+        message: 'Pre-submission answer checking is disabled. Submit the complete practice attempt instead.'
       }
     };
   }
