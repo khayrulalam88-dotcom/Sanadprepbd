@@ -243,10 +243,25 @@ export const StudentPaymentHistoryModal: React.FC<Props> = ({ isOpen, onClose })
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap justify-end">
+                      {payment.discountAmount && payment.discountAmount > 0 && payment.originalPrice && (
+                        <span className="text-[11px] text-slate-400 line-through font-mono">
+                          ৳ {payment.originalPrice}
+                        </span>
+                      )}
                       <span className="font-black text-sm text-[#102A43]">
                         ৳ {payment.amount} BDT
                       </span>
+                      {payment.discountAmount && payment.discountAmount > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                          -৳{payment.discountAmount}
+                        </span>
+                      )}
+                      {payment.appliedCouponCode && (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-mono text-[10px] font-bold">
+                          {payment.appliedCouponCode}
+                        </span>
+                      )}
                     </div>
                   </div>
 

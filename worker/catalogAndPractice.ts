@@ -16,11 +16,17 @@ import {
   consumeRateLimitD1,
   getExamFromCacheD1,
   listExamsFromCacheD1,
+  listPackagesCacheD1,
   upsertExamsBatchD1,
   validateAndTouchSessionD1,
   writeAuditLogD1,
   type RateLimitResult
 } from './d1Store.ts';
+import {
+  computeEffectivePackagePrice,
+  sortAndFilterPublicPackages,
+  sortPackagesByDisplayOrder
+} from '../src/utils/packagePricing.ts';
 import {
   createQuestionBankVersionPayload,
   deleteQuestionFromCacheD1,
@@ -297,7 +303,7 @@ export async function handlePhase2Routes(
   }
 
   if (pathname === '/api/packages' && method === 'GET') {
-    const [pkgDocs, configDoc] = await Promise.all([
+    const [pkgDocs, d1Packages, configDoc] = await Promise.all([
       firestoreClient
         .listDocuments<Record<string, unknown>>('packages', {
           pageSize: 50,
@@ -310,6 +316,7 @@ export async function handlePhase2Routes(
           }
           throw err;
         }),
+      listPackagesCacheD1(db),
       firestoreClient.getDocument<Record<string, unknown>>('config', 'examDate').catch(err => {
         if (isTransientFirestoreReadError(err)) {
           return null;
@@ -318,17 +325,93 @@ export async function handlePhase2Routes(
       })
     ]);
 
-    const sourceList = (pkgDocs.length > 0 ? pkgDocs : INITIAL_PACKAGES) as unknown as SubscriptionPackage[];
+    const mergedMap = new Map<string, SubscriptionPackage>();
+    for (const p of INITIAL_PACKAGES) {
+      mergedMap.set(p.id, { ...p });
+    }
+    for (const p of d1Packages) {
+      if (p?.id) mergedMap.set(p.id, p);
+    }
+    for (const doc of pkgDocs) {
+      const p = doc as unknown as SubscriptionPackage;
+      if (p?.id) {
+        const prev = mergedMap.get(p.id);
+        mergedMap.set(p.id, prev ? { ...prev, ...p } : p);
+      }
+    }
+
     const examPassPrice =
       configDoc && typeof configDoc.examPassPrice === 'number'
         ? configDoc.examPassPrice
         : INITIAL_EXAM_DATE_CONFIG.examPassPrice;
 
-    const mapped = sourceList
-      .filter(p => p.isActive && !p.isArchived)
-      .map(p => (p.id === 'pkg_exam_pass' ? { ...p, price: examPassPrice } : p));
+    const mapped = sortAndFilterPublicPackages(
+      Array.from(mergedMap.values()),
+      examPassPrice,
+      nowMs
+    );
 
     return { status: 200, payload: { packages: mapped } };
+  }
+
+  if (pathname === '/api/packages/validate-coupon' && method === 'POST') {
+    const body = await parseJsonObjectBody(ctx.request);
+    const packageId = typeof body.packageId === 'string' ? body.packageId.trim() : '';
+    const couponCode = typeof body.couponCode === 'string' ? body.couponCode.trim() : '';
+    if (!packageId || !couponCode) {
+      throw new WorkerHttpError(
+        400,
+        'INVALID_REQUEST',
+        'Both packageId and couponCode are required.'
+      );
+    }
+
+    const [pkgDoc, d1Packages, configDoc] = await Promise.all([
+      firestoreClient
+        .getDocument<Record<string, unknown>>('packages', packageId)
+        .catch(() => null),
+      listPackagesCacheD1(db),
+      firestoreClient.getDocument<Record<string, unknown>>('config', 'examDate').catch(() => null)
+    ]);
+
+    const d1Match = d1Packages.find(p => p.id === packageId);
+    const fallbackInit = INITIAL_PACKAGES.find(p => p.id === packageId);
+    const pkg = (pkgDoc
+      ? { ...(fallbackInit || {}), ...(d1Match || {}), ...(pkgDoc as unknown as SubscriptionPackage) }
+      : d1Match || fallbackInit) as SubscriptionPackage | undefined;
+
+    if (!pkg || !pkg.isActive || pkg.isArchived) {
+      throw new WorkerHttpError(404, 'PACKAGE_NOT_FOUND', 'Package not found or inactive.');
+    }
+
+    const examPassPrice =
+      configDoc && typeof configDoc.examPassPrice === 'number'
+        ? configDoc.examPassPrice
+        : INITIAL_EXAM_DATE_CONFIG.examPassPrice;
+    const pricing = computeEffectivePackagePrice({ pkg, examPassPrice, couponCode, nowMs });
+
+    const valid = pricing.couponApplied && !pricing.couponInvalid;
+    return {
+      status: 200,
+      payload: {
+        success: true,
+        valid,
+        packageId: pkg.id,
+        originalPrice: pricing.originalPrice,
+        discountAmount: valid ? pricing.discountAmount : 0,
+        finalPrice: valid ? pricing.finalPrice : pricing.originalPrice,
+        pricing,
+        ...(valid && pricing.appliedCouponCode ? { appliedCouponCode: pricing.appliedCouponCode } : {}),
+        ...(valid && pricing.promoTitleBn ? { promoTitleBn: pricing.promoTitleBn } : {}),
+        ...(valid && pricing.promoTitleEn ? { promoTitleEn: pricing.promoTitleEn } : {}),
+        messageBn: valid
+          ? 'কুপন কোড সফলভাবে প্রয়োগ হয়েছে।'
+          : 'কুপন কোডটি সঠিক নয় বা মেয়াদ শেষ হয়ে গেছে।',
+        messageEn: valid
+          ? 'Coupon code applied successfully.'
+          : 'Coupon code is invalid or expired.'
+      }
+    };
   }
 
   if (pathname === '/api/exam-config' && method === 'GET') {

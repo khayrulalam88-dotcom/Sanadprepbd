@@ -39,16 +39,21 @@ import {
   TrendingUp,
   DollarSign,
   Receipt,
-  History
+  History,
+  Percent,
+  Megaphone
 } from 'lucide-react';
 import { Question, QuestionDifficulty, QuestionStatus, Exam, SubscriptionPackage, ExamDateConfig } from '../types';
 import { BulkImportModal } from './BulkImportModal';
 import { EditUserModal, EditableUserData } from './EditUserModal';
 import { AdminCreateExamModal } from './AdminCreateExamModal';
 import { PreviousYearQuestionBankAdmin } from './PreviousYearQuestionBankAdmin';
+import { AdminDiscountsTab } from './AdminDiscountsTab';
+import { AdminNoticesTab } from './AdminNoticesTab';
 import { auth, OWNER_ADMIN_EMAIL, isVerifiedOwnerAccount, resolveFrontendOwnerAdminUid } from '../lib/firebase';
 import { buildManualQuestionInput } from '../lib/adminQuestionHelpers';
 import { buildExamResultsCsv } from '../utils/csvExport';
+import { sortPackagesByDisplayOrder } from '../utils/packagePricing';
 
 export const AdminPanel: React.FC = () => {
   const { 
@@ -78,7 +83,10 @@ export const AdminPanel: React.FC = () => {
     supportSettings,
     updateSupportSettings,
     packages,
+    adminPackages,
+    refreshAdminPackages,
     updatePackage,
+    updatePackageDetails,
     examDateConfig,
     updateExamDateConfig,
     subscriptions,
@@ -98,7 +106,7 @@ export const AdminPanel: React.FC = () => {
 
   const [isSyncingEdgeCache, setIsSyncingEdgeCache] = useState<boolean>(false);
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'packages' | 'subscribers' | 'payments' | 'questions' | 'previous_year_bank' | 'exams' | 'sessions' | 'audit'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'packages' | 'discounts' | 'notices' | 'subscribers' | 'payments' | 'questions' | 'previous_year_bank' | 'exams' | 'sessions' | 'audit'>('overview');
 
   // 8 Authoritative Admin Overview Metrics (Section 5 Requirement)
   const totalStudents = React.useMemo(() => {
@@ -241,24 +249,51 @@ export const AdminPanel: React.FC = () => {
   const [adminActionSuccess, setAdminActionSuccess] = useState<string>('');
   const [questionModalError, setQuestionModalError] = useState<string>('');
   const [isSavingQuestion, setIsSavingQuestion] = useState<boolean>(false);
+  const effectiveAdminPackages = React.useMemo(
+    () => sortPackagesByDisplayOrder(adminPackages.length > 0 ? adminPackages : packages),
+    [adminPackages, packages]
+  );
+
   const [savingPackageId, setSavingPackageId] = useState<string | null>(null);
   const [packageDrafts, setPackageDrafts] = useState<Record<string, { price: number; durationDays: number }>>(() => {
     const initial: Record<string, { price: number; durationDays: number }> = {};
-    packages.forEach(p => {
+    effectiveAdminPackages.forEach(p => {
       initial[p.id] = { price: p.price, durationDays: p.durationDays || 90 };
     });
     return initial;
   });
 
+  // Full Package Details Editor Modal State
+  const [editingPackage, setEditingPackage] = useState<SubscriptionPackage | null>(null);
+  const [pkgDetailsForm, setPkgDetailsForm] = useState<{
+    nameBn: string;
+    nameEn: string;
+    taglineBn: string;
+    taglineEn: string;
+    fullDescriptionBn: string;
+    fullDescriptionEn: string;
+    featuresBnText: string;
+    featuresEnText: string;
+    badgeBn: string;
+    badgeEn: string;
+    displayOrder: number;
+    price: number;
+    durationDays: number;
+    isActive: boolean;
+    popular: boolean;
+  } | null>(null);
+  const [savingPackageDetails, setSavingPackageDetails] = useState<boolean>(false);
+  const [pkgDetailsError, setPkgDetailsError] = useState<string>('');
+
   useEffect(() => {
     setPackageDrafts(prev => {
       const next: Record<string, { price: number; durationDays: number }> = { ...prev };
-      packages.forEach(p => {
+      effectiveAdminPackages.forEach(p => {
         next[p.id] = { price: p.price, durationDays: p.durationDays || 90 };
       });
       return next;
     });
-  }, [packages]);
+  }, [effectiveAdminPackages]);
 
   // Subscribers filter
   const [subscriberFilter, setSubscriberFilter] = useState<'all' | 'active' | 'expired'>('all');
@@ -391,6 +426,78 @@ export const AdminPanel: React.FC = () => {
       setAdminActionSuccess(t(`প্যাকেজ (${pkg.nameBn}) সফলভাবে আপডেট হয়েছে।`, `Package "${pkg.nameEn}" updated.`));
     } finally {
       setSavingPackageId(null);
+    }
+  };
+
+  const openPackageDetailsEditor = (pkg: SubscriptionPackage) => {
+    setEditingPackage(pkg);
+    setPkgDetailsError('');
+    setPkgDetailsForm({
+      nameBn: pkg.nameBn || '',
+      nameEn: pkg.nameEn || '',
+      taglineBn: pkg.taglineBn || '',
+      taglineEn: pkg.taglineEn || '',
+      fullDescriptionBn: pkg.fullDescriptionBn || '',
+      fullDescriptionEn: pkg.fullDescriptionEn || '',
+      featuresBnText: (pkg.featuresBn || []).join('\n'),
+      featuresEnText: (pkg.featuresEn || []).join('\n'),
+      badgeBn: pkg.badgeBn || '',
+      badgeEn: pkg.badgeEn || '',
+      displayOrder: pkg.displayOrder ?? 1,
+      price: pkg.price,
+      durationDays: pkg.durationDays || 30,
+      isActive: Boolean(pkg.isActive),
+      popular: Boolean(pkg.popular)
+    });
+  };
+
+  const handleSavePackageDetails = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingPackage || !pkgDetailsForm || savingPackageDetails) return;
+    setPkgDetailsError('');
+    setAdminActionError('');
+    setAdminActionSuccess('');
+    setSavingPackageDetails(true);
+    try {
+      const res = await updatePackageDetails(editingPackage.id, {
+        nameBn: pkgDetailsForm.nameBn.trim(),
+        nameEn: pkgDetailsForm.nameEn.trim(),
+        taglineBn: pkgDetailsForm.taglineBn.trim(),
+        taglineEn: pkgDetailsForm.taglineEn.trim(),
+        fullDescriptionBn: pkgDetailsForm.fullDescriptionBn.trim(),
+        fullDescriptionEn: pkgDetailsForm.fullDescriptionEn.trim(),
+        featuresBn: pkgDetailsForm.featuresBnText
+          .split('\n')
+          .map(s => s.trim())
+          .filter(Boolean),
+        featuresEn: pkgDetailsForm.featuresEnText
+          .split('\n')
+          .map(s => s.trim())
+          .filter(Boolean),
+        badgeBn: pkgDetailsForm.badgeBn.trim(),
+        badgeEn: pkgDetailsForm.badgeEn.trim(),
+        displayOrder: Number(pkgDetailsForm.displayOrder) || 1,
+        price: Number(pkgDetailsForm.price),
+        ...(editingPackage.validityType === 'days'
+          ? { durationDays: Number(pkgDetailsForm.durationDays) }
+          : {}),
+        isActive: pkgDetailsForm.isActive,
+        popular: pkgDetailsForm.popular
+      });
+      if (!res.success) {
+        setPkgDetailsError(res.error || t('প্যাকেজের বিস্তারিত আপডেট ব্যর্থ হয়েছে।', 'Failed to update package details.'));
+        return;
+      }
+      setAdminActionSuccess(
+        t(
+          `প্যাকেজ "${pkgDetailsForm.nameBn}" এর নাম ও বিবরণ সফলভাবে আপডেট হয়েছে।`,
+          `Updated details for "${pkgDetailsForm.nameEn}".`
+        )
+      );
+      setEditingPackage(null);
+      setPkgDetailsForm(null);
+    } finally {
+      setSavingPackageDetails(false);
     }
   };
 
@@ -746,13 +853,43 @@ export const AdminPanel: React.FC = () => {
 
         {isAdmin && (
           <button
-            onClick={() => setActiveTab('packages')}
+            onClick={() => {
+              setActiveTab('packages');
+              void refreshAdminPackages();
+            }}
             className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
               activeTab === 'packages' ? 'bg-[#102A43] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
             <Layers className="w-4 h-4" />
             <span>{t('প্যাকেজ ও পরীক্ষার তারিখ', 'Packages & Exam Date')}</span>
+          </button>
+        )}
+
+        {isAdmin && (
+          <button
+            onClick={() => {
+              setActiveTab('discounts');
+              void refreshAdminPackages();
+            }}
+            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'discounts' ? 'bg-[#102A43] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <Percent className="w-4 h-4" />
+            <span>{t('প্যাকেজ ডিসকাউন্ট', 'Discounts')}</span>
+          </button>
+        )}
+
+        {isAdmin && (
+          <button
+            onClick={() => setActiveTab('notices')}
+            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'notices' ? 'bg-[#102A43] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <Megaphone className="w-4 h-4" />
+            <span>{t('নোটিশ ও ঘোষণা', 'Notices')}</span>
           </button>
         )}
 
@@ -1257,36 +1394,64 @@ export const AdminPanel: React.FC = () => {
             </form>
           </div>
 
-          {/* Section 2.2: Packages Cards & Inline Editing */}
+          {/* Section 2.2: Packages Cards, Quick Price & Full Details Management */}
           <div className="space-y-4">
-            <h3 className="font-bold text-slate-900 text-base">
-              {t('সাবস্ক্রিপশন প্যাকেজসমূহ (Package A, B, C)', 'Configured Subscription Packages (A, B, C)')}
-            </h3>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <h3 className="font-bold text-slate-900 text-base">
+                {t('সাবস্ক্রিপশন প্যাকেজসমূহ (নাম, বিবরণ ও মূল্য ব্যবস্থাপনা)', 'Subscription Packages (Name, Details & Pricing)')}
+              </h3>
+              <button
+                type="button"
+                onClick={() => void refreshAdminPackages()}
+                className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-[#102A43] flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>{t('রিফ্রেশ', 'Refresh')}</span>
+              </button>
+            </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {packages.map(pkg => (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {effectiveAdminPackages.map(pkg => (
                 <div key={pkg.id} className="bg-white rounded-3xl border border-slate-200 p-5 shadow-xs flex flex-col justify-between">
                   <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        {pkg.id}
-                      </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">
+                          {pkg.id}
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-mono font-bold">
+                          Order #{pkg.displayOrder ?? 1}
+                        </span>
+                      </div>
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${pkg.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'}`}>
                         {pkg.isActive ? 'ACTIVE' : 'INACTIVE'}
                       </span>
                     </div>
 
-                    <h4 className="font-bold text-slate-900 text-base">
-                      {language === 'bn' ? pkg.nameBn : pkg.nameEn}
-                    </h4>
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="font-bold text-slate-900 text-base">
+                        {language === 'bn' ? pkg.nameBn : pkg.nameEn}
+                      </h4>
+                      {(pkg.badgeBn || pkg.badgeEn) && (
+                        <span className="px-2 py-0.5 rounded-full bg-[#102A43] text-[#D4AF37] text-[10px] font-bold shrink-0">
+                          {language === 'bn' ? pkg.badgeBn : pkg.badgeEn}
+                        </span>
+                      )}
+                    </div>
 
                     <p className="text-xs text-slate-500">
                       {language === 'bn' ? pkg.taglineBn : pkg.taglineEn}
                     </p>
 
+                    {(pkg.fullDescriptionBn || pkg.fullDescriptionEn) && (
+                      <p className="text-[11px] text-slate-500 bg-slate-50 p-2.5 rounded-xl border border-slate-100 line-clamp-2">
+                        {language === 'bn' ? pkg.fullDescriptionBn : pkg.fullDescriptionEn}
+                      </p>
+                    )}
+
                     <div className="pt-2 border-t border-slate-100 space-y-2 text-xs">
                       <div className="flex justify-between">
-                        <span className="text-slate-500">{t('প্যাকেজ ফি:', 'Price:')}</span>
+                        <span className="text-slate-500">{t('মূল ফি:', 'Base Price:')}</span>
                         <strong className="text-base font-mono font-black text-[#102A43]">৳ {pkg.price} BDT</strong>
                       </div>
 
@@ -1304,8 +1469,8 @@ export const AdminPanel: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Inline Quick Price / Duration Editor */}
-                  <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                  {/* Inline Quick Price / Duration + Full Details Editor */}
+                  <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                     {pkg.validityType === 'days' && (
                       <div className="flex items-center gap-1 text-xs">
                         <span className="text-slate-400">Days:</span>
@@ -1354,6 +1519,15 @@ export const AdminPanel: React.FC = () => {
                     >
                       {savingPackageId === pkg.id ? t('সেভ হচ্ছে...', 'Saving...') : t('সেভ', 'Save')}
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => openPackageDetailsEditor(pkg)}
+                      className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[#102A43] text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                    >
+                      <Edit className="w-3 h-3" />
+                      <span>{t('বিস্তারিত এডিট', 'Edit Details')}</span>
+                    </button>
                   </div>
                 </div>
               ))}
@@ -1361,6 +1535,12 @@ export const AdminPanel: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* TAB 2B: Discounts & Promo Management */}
+      {activeTab === 'discounts' && isAdmin && <AdminDiscountsTab />}
+
+      {/* TAB 2C: Notices & Announcements */}
+      {activeTab === 'notices' && isAdmin && <AdminNoticesTab />}
 
       {/* TAB 3: Subscribers Ledger (Section 2 requirement) */}
       {activeTab === 'subscribers' && (
@@ -1782,7 +1962,19 @@ export const AdminPanel: React.FC = () => {
                         </div>
                         <div>
                           <span className="text-slate-400 block text-[10px]">{t('পরিশোধিত ফি', 'Amount')}</span>
-                          <strong className="text-[#102A43] text-sm">৳ {req.amount} BDT</strong>
+                          <div className="flex items-baseline gap-1.5 flex-wrap">
+                            {req.discountAmount && req.discountAmount > 0 && req.originalPrice && (
+                              <span className="text-[11px] text-slate-400 line-through font-mono">
+                                ৳{req.originalPrice}
+                              </span>
+                            )}
+                            <strong className="text-[#102A43] text-sm">৳ {req.amount} BDT</strong>
+                          </div>
+                          {(req.discountAmount && req.discountAmount > 0) || req.appliedCouponCode ? (
+                            <span className="text-[10px] font-bold text-emerald-700 block">
+                              {req.discountAmount ? `-৳${req.discountAmount} off` : ''} {req.appliedCouponCode ? `(${req.appliedCouponCode})` : ''}
+                            </span>
+                          ) : null}
                         </div>
                       </div>
 
@@ -2901,6 +3093,263 @@ export const AdminPanel: React.FC = () => {
         onClose={() => setShowAdminCreateExamModal(false)}
         preSelectedQuestionIds={adminSelectedQuestionIds}
       />
+
+      {/* Full Package Details Editor Modal */}
+      {editingPackage && pkgDetailsForm && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto"
+          onClick={() => {
+            setEditingPackage(null);
+            setPkgDetailsForm(null);
+          }}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto space-y-4 text-xs"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div>
+                <span className="text-[10px] font-mono font-bold uppercase text-slate-400">
+                  {t('অপরিবর্তনীয় ক্যাননিকাল আইডি:', 'Immutable Canonical ID:')} {editingPackage.id}
+                </span>
+                <h3 className="text-lg font-black text-[#102A43]">
+                  {t('প্যাকেজের নাম ও বিস্তারিত সম্পাদনা', 'Edit Package Name & Details')}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingPackage(null);
+                  setPkgDetailsForm(null);
+                }}
+                className="p-1.5 rounded-full hover:bg-slate-100 text-slate-500 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {pkgDetailsError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 font-semibold">
+                {pkgDetailsError}
+              </div>
+            )}
+
+            <form onSubmit={handleSavePackageDetails} className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">
+                    {t('প্যাকেজ নাম (বাংলা) [২-৮০ অক্ষর]', 'Package Name (Bangla) [2-80 chars]')}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    maxLength={80}
+                    value={pkgDetailsForm.nameBn}
+                    onChange={e => setPkgDetailsForm(f => f && ({ ...f, nameBn: e.target.value }))}
+                    className="w-full p-2.5 rounded-xl border border-slate-300 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">
+                    {t('প্যাকেজ নাম (ইংরেজি) [২-৮০ অক্ষর]', 'Package Name (English) [2-80 chars]')}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    maxLength={80}
+                    value={pkgDetailsForm.nameEn}
+                    onChange={e => setPkgDetailsForm(f => f && ({ ...f, nameEn: e.target.value }))}
+                    className="w-full p-2.5 rounded-xl border border-slate-300 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">
+                    {t('সংক্ষিপ্ত ট্যাগলাইন (বাংলা)', 'Short Tagline (Bangla)')}
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={240}
+                    value={pkgDetailsForm.taglineBn}
+                    onChange={e => setPkgDetailsForm(f => f && ({ ...f, taglineBn: e.target.value }))}
+                    className="w-full p-2.5 rounded-xl border border-slate-300 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">
+                    {t('সংক্ষিপ্ত ট্যাগলাইন (ইংরেজি)', 'Short Tagline (English)')}
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={240}
+                    value={pkgDetailsForm.taglineEn}
+                    onChange={e => setPkgDetailsForm(f => f && ({ ...f, taglineEn: e.target.value }))}
+                    className="w-full p-2.5 rounded-xl border border-slate-300 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">
+                    {t('বিস্তারিত বিবরণ (বাংলা)', 'Full Description (Bangla)')}
+                  </label>
+                  <textarea
+                    rows={3}
+                    maxLength={2000}
+                    value={pkgDetailsForm.fullDescriptionBn}
+                    onChange={e => setPkgDetailsForm(f => f && ({ ...f, fullDescriptionBn: e.target.value }))}
+                    className="w-full p-2.5 rounded-xl border border-slate-300 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">
+                    {t('বিস্তারিত বিবরণ (ইংরেজি)', 'Full Description (English)')}
+                  </label>
+                  <textarea
+                    rows={3}
+                    maxLength={2000}
+                    value={pkgDetailsForm.fullDescriptionEn}
+                    onChange={e => setPkgDetailsForm(f => f && ({ ...f, fullDescriptionEn: e.target.value }))}
+                    className="w-full p-2.5 rounded-xl border border-slate-300 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">
+                    {t('সুবিধাসমূহ — প্রতি লাইনে একটি (বাংলা)', 'Features — 1 per line (Bangla)')}
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={pkgDetailsForm.featuresBnText}
+                    onChange={e => setPkgDetailsForm(f => f && ({ ...f, featuresBnText: e.target.value }))}
+                    className="w-full p-2.5 rounded-xl border border-slate-300 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">
+                    {t('সুবিধাসমূহ — প্রতি লাইনে একটি (ইংরেজি)', 'Features — 1 per line (English)')}
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={pkgDetailsForm.featuresEnText}
+                    onChange={e => setPkgDetailsForm(f => f && ({ ...f, featuresEnText: e.target.value }))}
+                    className="w-full p-2.5 rounded-xl border border-slate-300 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">{t('ব্যাজ (বাংলা)', 'Badge (Bn)')}</label>
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={pkgDetailsForm.badgeBn}
+                    onChange={e => setPkgDetailsForm(f => f && ({ ...f, badgeBn: e.target.value }))}
+                    className="w-full p-2 rounded-xl border border-slate-300 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">{t('ব্যাজ (ইংরেজি)', 'Badge (En)')}</label>
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={pkgDetailsForm.badgeEn}
+                    onChange={e => setPkgDetailsForm(f => f && ({ ...f, badgeEn: e.target.value }))}
+                    className="w-full p-2 rounded-xl border border-slate-300 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">{t('ক্রম (Order)', 'Display Order')}</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={99}
+                    value={pkgDetailsForm.displayOrder}
+                    onChange={e => setPkgDetailsForm(f => f && ({ ...f, displayOrder: Number(e.target.value) }))}
+                    className="w-full p-2 rounded-xl border border-slate-300 font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">{t('মূল ফি (৳)', 'Base Price (৳)')}</label>
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={pkgDetailsForm.price}
+                    onChange={e => setPkgDetailsForm(f => f && ({ ...f, price: Number(e.target.value) }))}
+                    className="w-full p-2 rounded-xl border border-slate-300 font-mono font-bold text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center pt-1">
+                {editingPackage.validityType === 'days' && (
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1">{t('মেয়াদ (দিন)', 'Duration (Days)')}</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={3650}
+                      value={pkgDetailsForm.durationDays}
+                      onChange={e => setPkgDetailsForm(f => f && ({ ...f, durationDays: Number(e.target.value) }))}
+                      className="w-full p-2 rounded-xl border border-slate-300 font-mono text-xs"
+                    />
+                  </div>
+                )}
+
+                <label className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer pt-2">
+                  <input
+                    type="checkbox"
+                    checked={pkgDetailsForm.isActive}
+                    onChange={e => setPkgDetailsForm(f => f && ({ ...f, isActive: e.target.checked }))}
+                    className="w-4 h-4 accent-[#102A43]"
+                  />
+                  <span>{t('প্যাকেজ সক্রিয় (Active / Visible)', 'Package Active / Visible')}</span>
+                </label>
+
+                <label className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer pt-2">
+                  <input
+                    type="checkbox"
+                    checked={pkgDetailsForm.popular}
+                    onChange={e => setPkgDetailsForm(f => f && ({ ...f, popular: e.target.checked }))}
+                    className="w-4 h-4 accent-[#102A43]"
+                  />
+                  <span>{t('জনপ্রিয় হাইলাইট (Popular)', 'Highlight as Popular')}</span>
+                </label>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingPackage(null);
+                    setPkgDetailsForm(null);
+                  }}
+                  className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-bold cursor-pointer"
+                >
+                  {t('বাতিল', 'Cancel')}
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingPackageDetails}
+                  className="px-5 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] disabled:opacity-50 text-[#D4AF37] border border-[#D4AF37] font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{savingPackageDetails ? t('সংরক্ষণ হচ্ছে...', 'Saving...') : t('বিস্তারিত সংরক্ষণ করুন', 'Save Package Details')}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
     </div>
   );

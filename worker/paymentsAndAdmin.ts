@@ -33,6 +33,7 @@ import {
   insertPaymentRequestAtomicD1,
   listAllExamResultsD1,
   listAuditLogsD1,
+  listPackagesCacheD1,
   listPaymentRequestsD1,
   listSubscriptionsD1,
   listUnsyncedAuditLogsD1,
@@ -50,12 +51,21 @@ import {
   upsertExamCacheD1,
   upsertExamsBatchD1,
   upsertLeaderboardEntriesFromFirestoreD1,
+  upsertPackagesCacheD1,
   upsertPaymentRequestD1,
   upsertSubscriptionD1,
   validateAndTouchSessionD1,
   writeAuditLogD1,
   type RateLimitResult
 } from './d1Store.ts';
+import {
+  computeEffectivePackagePrice,
+  isCanonicalPackageId,
+  resolveBasePackagePrice,
+  sortPackagesByDisplayOrder,
+  validatePackageDetailsPatch,
+  validatePackageDiscountInput
+} from '../src/utils/packagePricing.ts';
 import { syncQuestionsAndKeysToD1 } from './questionCache.ts';
 import { handleOwnerExamRepairRoute } from './examRepair.ts';
 import { handleOwnerExamConversionRoute } from './examConversion.ts';
@@ -451,6 +461,7 @@ export async function handlePaymentsAndAdminRoutes(
     const packageId = typeof body.packageId === 'string' ? body.packageId.trim() : '';
     const studentPhone = typeof body.studentPhone === 'string' ? body.studentPhone.trim() : '';
     const studentName = typeof body.studentName === 'string' ? body.studentName.trim() : '';
+    const couponCode = typeof body.couponCode === 'string' ? body.couponCode.trim() : '';
 
     if (!paymentMethod || !senderNumber || !rawTrxId || !packageId) {
       throw new WorkerHttpError(
@@ -492,8 +503,9 @@ export async function handlePaymentsAndAdminRoutes(
     const userClient = firestoreClient.withToken(authUser.idToken);
 
     // Public catalog lookups (packages & config have allow read: if true) + duplicate checks across D1 & Firestore
-    const [pkgDoc, configDoc, d1DupPay, d1DupSub, fsDupPayDocs, fsDupSubDocs] = await Promise.all([
+    const [pkgDoc, d1Packages, configDoc, d1DupPay, d1DupSub, fsDupPayDocs, fsDupSubDocs] = await Promise.all([
       firestoreClient.getDocument<Record<string, unknown>>('packages', packageId),
+      listPackagesCacheD1(db),
       firestoreClient.getDocument<Record<string, unknown>>('config', 'examDate'),
       findPaymentRequestByTrxIdD1(db, cleanTrxId),
       findSubscriptionByTrxIdD1(db, cleanTrxId),
@@ -513,14 +525,19 @@ export async function handlePaymentsAndAdminRoutes(
         .catch(() => [] as Array<Record<string, unknown> & { id: string }>)
     ]);
 
-    if (!pkgDoc) {
+    const d1Pkg = d1Packages.find(p => p.id === packageId);
+    const resolvedPkg = pkgDoc
+      ? ({ ...(d1Pkg || {}), ...(pkgDoc as unknown as SubscriptionPackage) } as SubscriptionPackage)
+      : d1Pkg;
+
+    if (!resolvedPkg) {
       throw new WorkerHttpError(
         404,
         'PACKAGE_NOT_FOUND',
         'নির্বাচিত সাবস্ক্রিপশন প্যাকেজটি ডাটাবেজে পাওয়া যায়নি।'
       );
     }
-    const pkg = pkgDoc as unknown as SubscriptionPackage;
+    const pkg = resolvedPkg;
     if (!pkg.isActive || pkg.isArchived) {
       throw new WorkerHttpError(
         404,
@@ -548,17 +565,28 @@ export async function handlePaymentsAndAdminRoutes(
       );
     }
 
-    const examPassConfigPrice = configDoc ? Number(configDoc.examPassPrice) : NaN;
-    const authoritativeAmount =
-      pkg.id === 'pkg_exam_pass' && !isNaN(examPassConfigPrice) && examPassConfigPrice > 0
-        ? examPassConfigPrice
-        : Number(pkg.price);
+    const examPassConfigPrice = configDoc ? Number(configDoc.examPassPrice) : undefined;
+    const pricing = computeEffectivePackagePrice({
+      pkg,
+      examPassPrice: Number.isFinite(examPassConfigPrice) ? examPassConfigPrice : undefined,
+      couponCode: couponCode || undefined,
+      nowMs
+    });
 
+    if (couponCode && pricing.couponInvalid) {
+      throw new WorkerHttpError(
+        400,
+        'INVALID_COUPON',
+        'প্রদত্ত কুপন কোডটি সঠিক নয় বা মেয়াদোত্তীর্ণ হয়েছে।'
+      );
+    }
+
+    const authoritativeAmount = pricing.finalPrice;
     if (!Number.isFinite(authoritativeAmount) || authoritativeAmount <= 0) {
       throw new WorkerHttpError(
-        500,
-        'INVALID_PACKAGE_CONFIGURATION',
-        'প্যাকেজের মূল্য কনফিগারেশন সঠিক নয়।'
+        400,
+        'INVALID_PAYABLE_AMOUNT',
+        'প্যাকেজের চূড়ান্ত মূল্য শূন্য বা অবৈধ হতে পারবে না।'
       );
     }
 
@@ -575,6 +603,12 @@ export async function handlePaymentsAndAdminRoutes(
       senderNumber: senderNumber.slice(0, 20),
       transactionId: cleanTrxId,
       amount: authoritativeAmount,
+      originalPrice: pricing.originalPrice,
+      discountAmount: pricing.discountAmount,
+      finalPayableAmount: authoritativeAmount,
+      ...(pricing.appliedCouponCode ? { appliedCouponCode: pricing.appliedCouponCode } : {}),
+      ...(pricing.hasActiveDiscount && pricing.promoTitleBn ? { discountTitleBn: pricing.promoTitleBn } : {}),
+      ...(pricing.hasActiveDiscount && pricing.promoTitleEn ? { discountTitleEn: pricing.promoTitleEn } : {}),
       packageId: pkg.id,
       packageNameBn: pkg.nameBn,
       packageNameEn: pkg.nameEn,
@@ -792,6 +826,12 @@ export async function handlePaymentsAndAdminRoutes(
           packageNameBn,
           packageNameEn,
           pricePaid: Number(reqItem.amount),
+          ...(typeof reqItem.originalPrice === 'number' ? { originalPrice: reqItem.originalPrice } : {}),
+          ...(typeof reqItem.discountAmount === 'number' ? { discountAmount: reqItem.discountAmount } : {}),
+          ...(typeof reqItem.finalPayableAmount === 'number' ? { finalPayableAmount: reqItem.finalPayableAmount } : {}),
+          ...(reqItem.appliedCouponCode ? { appliedCouponCode: reqItem.appliedCouponCode } : {}),
+          ...(reqItem.discountTitleBn ? { discountTitleBn: reqItem.discountTitleBn } : {}),
+          ...(reqItem.discountTitleEn ? { discountTitleEn: reqItem.discountTitleEn } : {}),
           paymentRequestId: id,
           paymentMethod: (reqItem.method === 'Nagad' ? 'Nagad' : 'bKash') as 'bKash' | 'Nagad',
           transactionId: reqItem.transactionId,
@@ -928,6 +968,14 @@ export async function handlePaymentsAndAdminRoutes(
       validityType,
       status: 'active',
       ...(validityType === 'exam_date' ? { targetExamDateSnapshot: targetExamDate } : {}),
+      ...(reqItem.originalPrice !== undefined ? { originalPrice: Number(reqItem.originalPrice) } : {}),
+      ...(reqItem.discountAmount !== undefined ? { discountAmount: Number(reqItem.discountAmount) } : {}),
+      ...(reqItem.finalPayableAmount !== undefined
+        ? { finalPayableAmount: Number(reqItem.finalPayableAmount) }
+        : {}),
+      ...(reqItem.appliedCouponCode ? { appliedCouponCode: reqItem.appliedCouponCode } : {}),
+      ...(reqItem.discountTitleBn ? { discountTitleBn: reqItem.discountTitleBn } : {}),
+      ...(reqItem.discountTitleEn ? { discountTitleEn: reqItem.discountTitleEn } : {}),
       createdAt: activatedAt
     };
 
@@ -994,6 +1042,14 @@ export async function handlePaymentsAndAdminRoutes(
           validityType: newSubscription.validityType,
           status: 'active',
           targetExamDateSnapshot: newSubscription.targetExamDateSnapshot || null,
+          ...(newSubscription.originalPrice !== undefined ? { originalPrice: newSubscription.originalPrice } : {}),
+          ...(newSubscription.discountAmount !== undefined ? { discountAmount: newSubscription.discountAmount } : {}),
+          ...(newSubscription.finalPayableAmount !== undefined
+            ? { finalPayableAmount: newSubscription.finalPayableAmount }
+            : {}),
+          ...(newSubscription.appliedCouponCode ? { appliedCouponCode: newSubscription.appliedCouponCode } : {}),
+          ...(newSubscription.discountTitleBn ? { discountTitleBn: newSubscription.discountTitleBn } : {}),
+          ...(newSubscription.discountTitleEn ? { discountTitleEn: newSubscription.discountTitleEn } : {}),
           createdAt: activatedAt
         }
       },
@@ -1414,19 +1470,36 @@ export async function handlePaymentsAndAdminRoutes(
     assertOwnerAdmin(authUser, env);
 
     const ownerClient = firestoreClient.withToken(authUser.idToken);
-    const [pkgDocs, configDoc] = await Promise.all([
+    const [pkgDocs, d1Packages, configDoc] = await Promise.all([
       ownerClient.listDocuments<Record<string, unknown>>('packages', {
         pageSize: 50,
         maxPages: 2,
         fallbackToRunQueryOn403: true
       }),
+      listPackagesCacheD1(db),
       ownerClient.getDocument<Record<string, unknown>>('config', 'examDate')
     ]);
     const examDateConfig = configDoc
       ? { ...INITIAL_EXAM_DATE_CONFIG, ...configDoc }
       : INITIAL_EXAM_DATE_CONFIG;
 
-    return { status: 200, payload: { packages: pkgDocs, examDateConfig } };
+    const mergedMap = new Map<string, SubscriptionPackage>();
+    for (const p of INITIAL_PACKAGES) {
+      mergedMap.set(p.id, { ...p });
+    }
+    for (const p of d1Packages) {
+      if (p?.id) mergedMap.set(p.id, p);
+    }
+    for (const d of pkgDocs) {
+      const p = d as unknown as SubscriptionPackage;
+      if (p?.id) {
+        const prev = mergedMap.get(p.id);
+        mergedMap.set(p.id, prev ? { ...prev, ...p } : p);
+      }
+    }
+
+    const sortedPackages = sortPackagesByDisplayOrder(Array.from(mergedMap.values()));
+    return { status: 200, payload: { packages: sortedPackages, examDateConfig } };
   }
 
   if (pathname === '/api/admin/packages/update' && method === 'POST') {
@@ -1446,29 +1519,56 @@ export async function handlePaymentsAndAdminRoutes(
     }
 
     const ownerClient = firestoreClient.withToken(authUser.idToken);
-    const pkgDoc = await ownerClient.getDocument<Record<string, unknown>>('packages', id);
-    const baselinePkg = !pkgDoc ? INITIAL_PACKAGES.find(p => p.id === id) : undefined;
-    if (!pkgDoc && !baselinePkg) {
+    const [pkgDocs, d1Packages] = await Promise.all([
+      ownerClient
+        .listDocuments<Record<string, unknown>>('packages', {
+          pageSize: 50,
+          maxPages: 2,
+          fallbackToRunQueryOn403: true
+        })
+        .catch(() => [] as Array<Record<string, unknown> & { id: string }>),
+      listPackagesCacheD1(db)
+    ]);
+
+    const pkgDoc =
+      pkgDocs.find(d => d.id === id) ||
+      (await ownerClient.getDocument<Record<string, unknown>>('packages', id).catch(() => null));
+
+    const mergedMap = new Map<string, SubscriptionPackage>();
+    for (const p of INITIAL_PACKAGES) {
+      mergedMap.set(p.id, { ...p, featuresBn: [...p.featuresBn], featuresEn: [...p.featuresEn] });
+    }
+    for (const p of d1Packages) {
+      if (p?.id) mergedMap.set(p.id, p);
+    }
+    for (const d of pkgDocs) {
+      const p = d as unknown as SubscriptionPackage;
+      if (p?.id) {
+        const prev = mergedMap.get(p.id);
+        mergedMap.set(p.id, prev ? { ...prev, ...p } : p);
+      }
+    }
+    if (pkgDoc) {
+      const p = pkgDoc as unknown as SubscriptionPackage;
+      const prev = mergedMap.get(id);
+      mergedMap.set(id, prev ? { ...prev, ...p } : p);
+    }
+
+    const existing = mergedMap.get(id);
+    if (!existing || !isCanonicalPackageId(id)) {
       throw new WorkerHttpError(404, 'PACKAGE_NOT_FOUND', 'Package not found in Firestore.');
     }
-    const existing: SubscriptionPackage = pkgDoc
-      ? (pkgDoc as unknown as SubscriptionPackage)
-      : {
-          ...baselinePkg!,
-          featuresBn: [...baselinePkg!.featuresBn],
-          featuresEn: [...baselinePkg!.featuresEn]
-        };
 
     if (body.price !== undefined) {
       const parsedPrice = Number(body.price);
       if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
-        throw new WorkerHttpError(400, 'INVALID_PACKAGE_PRICE', 'Valid positive price is required.');
+        throw new WorkerHttpError(400, 'INVALID_PACKAGE_PRICE', 'Valid positive package price is required.');
       }
     }
     if (body.durationDays !== undefined) {
       const parsedDays = Number(body.durationDays);
       if (!Number.isFinite(parsedDays) || parsedDays <= 0) {
-        throw new WorkerHttpError(400, 'INVALID_DURATION', 'Valid positive durationDays is required.');
+        throw new WorkerHttpError(400, 'INVALID_DURATION_DAYS', 'Valid positive durationDays is required.');
       }
     }
 
@@ -1477,6 +1577,9 @@ export async function handlePaymentsAndAdminRoutes(
       ...(body.price !== undefined ? { price: Number(body.price) } : {}),
       ...(body.durationDays !== undefined ? { durationDays: Number(body.durationDays) } : {}),
       ...(body.isActive !== undefined ? { isActive: Boolean(body.isActive) } : {}),
+      ...(body.popular !== undefined ? { popular: Boolean(body.popular) } : {}),
+      ...(Array.isArray(body.featuresBn) ? { featuresBn: body.featuresBn.map(String) } : {}),
+      ...(Array.isArray(body.featuresEn) ? { featuresEn: body.featuresEn.map(String) } : {}),
       updatedAt: nowIso
     };
 
@@ -1485,7 +1588,7 @@ export async function handlePaymentsAndAdminRoutes(
       userId: authUser.uid,
       userName: authUser.email || 'Owner Admin',
       action: 'UPDATE_PACKAGE',
-      details: `${pkgDoc ? 'Updated' : 'Created'} package ${updatedPkg.nameEn}: Price=${updatedPkg.price}, Duration=${updatedPkg.durationDays}d, Active=${updatedPkg.isActive}`,
+      details: `${pkgDoc ? 'Updated' : 'Created'} package ${updatedPkg.nameEn}: Price=${updatedPkg.price}, Duration=${updatedPkg.durationDays ?? 'exam_date'}, Active=${updatedPkg.isActive}`,
       timestamp: nowIso
     };
 
@@ -1510,14 +1613,248 @@ export async function handlePaymentsAndAdminRoutes(
         type: 'set',
         collection: 'config',
         docId: 'examDate',
-        data: { examPassPrice: Number(body.price), lastUpdated: nowIso },
+        data: { examPassPrice: Number(updatedPkg.price), lastUpdated: nowIso },
         merge: true
       });
     }
 
     await ownerClient.commitWrites(writes);
-    await writeAuditLogD1(db, auditEntry, true);
+    await Promise.all([
+      upsertPackagesCacheD1(db, [updatedPkg], nowIso),
+      writeAuditLogD1(db, auditEntry, true)
+    ]);
     return { status: 200, payload: { success: true, package: updatedPkg } };
+  }
+
+  const detailsMatch = pathname.match(/^\/api\/admin\/packages\/([^/]+)\/details$/);
+  if (detailsMatch && method === 'POST') {
+    const authUser = await authenticateFirebaseRequest(ctx.request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    assertOwnerAdmin(authUser, env);
+
+    const id = decodeURIComponent(detailsMatch[1]).trim();
+    if (!id || !isCanonicalPackageId(id)) {
+      throw new WorkerHttpError(404, 'PACKAGE_NOT_FOUND', 'Canonical subscription package not found.');
+    }
+
+    const body = await parsePhase3JsonBody(ctx.request);
+    if (body.id !== undefined && String(body.id).trim() !== id) {
+      throw new WorkerHttpError(400, 'IMMUTABLE_PACKAGE_ID', 'Canonical package ID cannot be altered.');
+    }
+
+    const ownerClient = firestoreClient.withToken(authUser.idToken);
+    const [pkgDocs, d1Packages] = await Promise.all([
+      ownerClient
+        .listDocuments<Record<string, unknown>>('packages', {
+          pageSize: 50,
+          maxPages: 2,
+          fallbackToRunQueryOn403: true
+        })
+        .catch(() => [] as Array<Record<string, unknown> & { id: string }>),
+      listPackagesCacheD1(db)
+    ]);
+
+    const pkgDoc =
+      pkgDocs.find(d => d.id === id) ||
+      (await ownerClient.getDocument<Record<string, unknown>>('packages', id).catch(() => null));
+
+    const mergedMap = new Map<string, SubscriptionPackage>();
+    for (const p of INITIAL_PACKAGES) {
+      mergedMap.set(p.id, { ...p, featuresBn: [...p.featuresBn], featuresEn: [...p.featuresEn] });
+    }
+    for (const p of d1Packages) {
+      if (p?.id) mergedMap.set(p.id, p);
+    }
+    for (const d of pkgDocs) {
+      const p = d as unknown as SubscriptionPackage;
+      if (p?.id) {
+        const prev = mergedMap.get(p.id);
+        mergedMap.set(p.id, prev ? { ...prev, ...p } : p);
+      }
+    }
+    if (pkgDoc) {
+      const p = pkgDoc as unknown as SubscriptionPackage;
+      const prev = mergedMap.get(id);
+      mergedMap.set(id, prev ? { ...prev, ...p } : p);
+    }
+
+    const existing = mergedMap.get(id);
+    if (!existing) {
+      throw new WorkerHttpError(404, 'PACKAGE_NOT_FOUND', 'Package not found.');
+    }
+
+    const validation = validatePackageDetailsPatch({
+      packageId: id,
+      patch: body,
+      existingPackage: existing,
+      allPackages: Array.from(mergedMap.values())
+    });
+    if (!validation.ok) {
+      throw new WorkerHttpError(validation.status, validation.code, validation.message);
+    }
+
+    const updatedPkg: SubscriptionPackage = {
+      ...validation.updated,
+      updatedAt: nowIso
+    };
+
+    const auditEntry: AuditLog = {
+      id: makeAuditId(nowMs),
+      userId: authUser.uid,
+      userName: authUser.email || 'Owner Admin',
+      action: 'UPDATE_PACKAGE_DETAILS',
+      details: `Updated package ${updatedPkg.id} ("${updatedPkg.nameEn}", order=${updatedPkg.displayOrder}): Price=${updatedPkg.price}, Active=${updatedPkg.isActive}`,
+      timestamp: nowIso
+    };
+
+    const writes: FirestoreWriteOp[] = [
+      {
+        type: 'set',
+        collection: 'packages',
+        docId: id,
+        data: updatedPkg as unknown as Record<string, unknown>,
+        merge: Boolean(pkgDoc)
+      },
+      {
+        type: 'set',
+        collection: 'auditLogs',
+        docId: auditEntry.id,
+        data: { ...auditEntry }
+      }
+    ];
+
+    if (updatedPkg.id === 'pkg_exam_pass' && body.price !== undefined) {
+      writes.push({
+        type: 'set',
+        collection: 'config',
+        docId: 'examDate',
+        data: { examPassPrice: Number(updatedPkg.price), lastUpdated: nowIso },
+        merge: true
+      });
+    }
+
+    await ownerClient.commitWrites(writes);
+    await Promise.all([
+      upsertPackagesCacheD1(db, [updatedPkg], nowIso),
+      writeAuditLogD1(db, auditEntry, true)
+    ]);
+    return { status: 200, payload: { success: true, package: updatedPkg } };
+  }
+
+  const discountMatch = pathname.match(/^\/api\/admin\/packages\/([^/]+)\/discount$/);
+  if (discountMatch && method === 'POST') {
+    const authUser = await authenticateFirebaseRequest(ctx.request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    assertOwnerAdmin(authUser, env);
+
+    const id = decodeURIComponent(discountMatch[1]).trim();
+    if (!id || !isCanonicalPackageId(id)) {
+      throw new WorkerHttpError(404, 'PACKAGE_NOT_FOUND', 'Canonical subscription package not found.');
+    }
+
+    const body = await parsePhase3JsonBody(ctx.request);
+    const ownerClient = firestoreClient.withToken(authUser.idToken);
+    const [pkgDoc, d1Packages, configDoc] = await Promise.all([
+      ownerClient.getDocument<Record<string, unknown>>('packages', id).catch(() => null),
+      listPackagesCacheD1(db),
+      ownerClient.getDocument<Record<string, unknown>>('config', 'examDate').catch(() => null)
+    ]);
+
+    const baselinePkg = INITIAL_PACKAGES.find(p => p.id === id);
+    const d1Pkg = d1Packages.find(p => p.id === id);
+    const existing: SubscriptionPackage | undefined = pkgDoc
+      ? ({ ...(baselinePkg || {}), ...(d1Pkg || {}), ...(pkgDoc as unknown as SubscriptionPackage) } as SubscriptionPackage)
+      : d1Pkg || (baselinePkg ? { ...baselinePkg } : undefined);
+
+    if (!existing) {
+      throw new WorkerHttpError(404, 'PACKAGE_NOT_FOUND', 'Package not found.');
+    }
+
+    const examPassPrice =
+      configDoc && typeof configDoc.examPassPrice === 'number'
+        ? configDoc.examPassPrice
+        : INITIAL_EXAM_DATE_CONFIG.examPassPrice;
+    const originalPrice = resolveBasePackagePrice(existing, examPassPrice);
+
+    const clearDiscount = body.clear === true;
+    const discountValidation = clearDiscount
+      ? {
+          ok: true as const,
+          discount: {
+            enabled: false,
+            discountType: 'percentage' as const,
+            discountValue: 0,
+            updatedAt: nowIso
+          }
+        }
+      : validatePackageDiscountInput(body, originalPrice);
+
+    if (!discountValidation.ok) {
+      throw new WorkerHttpError(400, discountValidation.code, discountValidation.message);
+    }
+
+    const updatedPkg: SubscriptionPackage = {
+      ...existing,
+      discount: { ...discountValidation.discount, updatedAt: nowIso },
+      updatedAt: nowIso
+    };
+
+    const preview = computeEffectivePackagePrice({
+      pkg: updatedPkg,
+      examPassPrice,
+      couponCode: updatedPkg.discount?.couponCode,
+      nowMs
+    });
+
+    const auditEntry: AuditLog = {
+      id: makeAuditId(nowMs),
+      userId: authUser.uid,
+      userName: authUser.email || 'Owner Admin',
+      action: updatedPkg.discount?.enabled ? 'UPDATE_PACKAGE_DISCOUNT' : 'DISABLE_PACKAGE_DISCOUNT',
+      details: updatedPkg.discount?.enabled
+        ? `Configured ${updatedPkg.discount.discountType} (${updatedPkg.discount.discountValue}) discount on ${updatedPkg.id}; preview=৳${preview.finalPrice} (from ৳${originalPrice})`
+        : `Disabled discount on ${updatedPkg.id} (reverted to ৳${originalPrice})`,
+      timestamp: nowIso
+    };
+
+    await ownerClient.commitWrites([
+      {
+        type: 'set',
+        collection: 'packages',
+        docId: id,
+        data: updatedPkg as unknown as Record<string, unknown>,
+        merge: Boolean(pkgDoc)
+      },
+      {
+        type: 'set',
+        collection: 'auditLogs',
+        docId: auditEntry.id,
+        data: { ...auditEntry }
+      }
+    ]);
+    await Promise.all([
+      upsertPackagesCacheD1(db, [updatedPkg], nowIso),
+      writeAuditLogD1(db, auditEntry, true)
+    ]);
+
+    return {
+      status: 200,
+      payload: {
+        success: true,
+        package: updatedPkg,
+        pricingPreview: preview
+      }
+    };
   }
 
   if (pathname === '/api/admin/exam-config' && method === 'POST') {

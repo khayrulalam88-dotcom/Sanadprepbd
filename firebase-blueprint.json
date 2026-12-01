@@ -258,6 +258,29 @@
         "legalReference": { "type": "string", "maxLength": 300 }
       },
       "required": ["examId", "questionId", "correctOptionIndex"]
+    },
+    "AdminNotice": {
+      "title": "AdminNotice",
+      "description": "Admin notice or announcement with scheduling, pinning, and audience targeting",
+      "type": "object",
+      "properties": {
+        "titleBn": { "type": "string", "maxLength": 160 },
+        "titleEn": { "type": "string", "maxLength": 160 },
+        "messageBn": { "type": "string", "maxLength": 4000 },
+        "messageEn": { "type": "string", "maxLength": 4000 },
+        "category": { "type": "string", "enum": ["exam_announcement", "important_notice", "general_announcement", "payment_notice", "special_announcement"] },
+        "audienceType": { "type": "string", "enum": ["all", "package", "free", "pro"] },
+        "audiencePackageId": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["draft", "scheduled", "published", "unpublished"] },
+        "scheduledAt": { "type": "string" },
+        "publishedAt": { "type": "string" },
+        "isPinned": { "type": "boolean" },
+        "sendPush": { "type": "boolean" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" },
+        "createdBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["titleBn", "messageBn", "category", "audienceType", "status", "createdAt"]
     }
   },
   "firestore": {
@@ -320,6 +343,10 @@
     "/auditLogs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },
       "description": "Administrative compliance audit log"
+    },
+    "/notices/{noticeId}": {
+      "schema": { "$ref": "#/entities/AdminNotice" },
+      "description": "Owner-managed notices and announcements (students receive scheduled/targeted feed via Worker API)"
     }
   }
 }

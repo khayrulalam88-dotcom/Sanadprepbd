@@ -76,6 +76,7 @@ export interface WorkerEnv {
   ALLOWED_ORIGIN?: string;
   ENVIRONMENT?: string;
   QUESTION_BANK_CACHE_TTL_MS?: string;
+  FCM_LEGACY_SERVER_KEY?: string;
 }
 
 export interface DecodedAuthUser {
@@ -120,6 +121,12 @@ export interface UserSubscription {
   validityType: 'days' | 'exam_date';
   status: 'active' | 'expired' | 'cancelled';
   targetExamDateSnapshot?: string;
+  originalPrice?: number;
+  discountAmount?: number;
+  finalPayableAmount?: number;
+  appliedCouponCode?: string;
+  discountTitleBn?: string;
+  discountTitleEn?: string;
   createdAt: string;
 }
 

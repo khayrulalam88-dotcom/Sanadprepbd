@@ -17,7 +17,10 @@ import type {
   Subject,
   SubscriptionPackage,
   ExamDateConfig,
-  AuditLog
+  AuditLog,
+  PreviousYearQuestion,
+  PreviousYearPracticeAttempt,
+  AdminNotice
 } from '../../src/types/index.ts';
 import { INITIAL_SUBJECTS } from '../../src/data/mockData.ts';
 import { INITIAL_EXAMS } from '../../src/data/initialExams.ts';
@@ -350,6 +353,11 @@ export interface MemoryMirror {
   examResults: ExamResult[];
   leaderboard: LeaderboardEntry[];
   auditLogs: AuditLog[];
+  previousYearQuestions: PreviousYearQuestion[];
+  pyqPracticeAttempts: PreviousYearPracticeAttempt[];
+  notices: AdminNotice[];
+  noticeReads: Record<string, string[]>;
+  pushTokens: Array<{ userId: string; token: string; platform: string; updatedAt: string }>;
 }
 
 export function createMemoryMirror(): MemoryMirror {
@@ -389,7 +397,12 @@ export function createMemoryMirror(): MemoryMirror {
         details: `Initialized with ${FULL_QUESTIONS_RAW.length} full MCQs and ${INITIAL_EXAMS.length} exams.`,
         timestamp: new Date().toISOString()
       }
-    ]
+    ],
+    previousYearQuestions: [],
+    pyqPracticeAttempts: [],
+    notices: [],
+    noticeReads: {},
+    pushTokens: []
   };
 }
 

@@ -114,19 +114,26 @@ class SqliteD1Adapter implements D1Database {
     return stmtObj;
   }
 
+  private batchQueue: Promise<unknown> = Promise.resolve();
+
   async batch<T = Record<string, unknown>>(statements: D1PreparedStatement[]): Promise<D1Result<T>[]> {
-    this.sqlite.exec('BEGIN IMMEDIATE');
-    try {
-      const results: D1Result<T>[] = [];
-      for (const s of statements) {
-        results.push(await s.all<T>().catch(async () => s.run<T>()));
+    const runBatch = async (): Promise<D1Result<T>[]> => {
+      this.sqlite.exec('BEGIN IMMEDIATE');
+      try {
+        const results: D1Result<T>[] = [];
+        for (const s of statements) {
+          results.push(await s.all<T>().catch(async () => s.run<T>()));
+        }
+        this.sqlite.exec('COMMIT');
+        return results;
+      } catch (err) {
+        this.sqlite.exec('ROLLBACK');
+        throw err;
       }
-      this.sqlite.exec('COMMIT');
-      return results;
-    } catch (err) {
-      this.sqlite.exec('ROLLBACK');
-      throw err;
-    }
+    };
+    const next = this.batchQueue.then(runBatch, runBatch);
+    this.batchQueue = next.catch(() => undefined);
+    return next;
   }
 
   async exec(query: string): Promise<D1ExecResult> {

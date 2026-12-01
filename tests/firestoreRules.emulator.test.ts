@@ -183,6 +183,16 @@ describe(
         examId: { stringValue: 'exam_model_test_01' },
         score: { integerValue: '85' }
       });
+      await seedWithAdmin('notices', 'notice_emu_1', {
+        id: { stringValue: 'notice_emu_1' },
+        titleBn: { stringValue: 'জরুরি বিজ্ঞপ্তি' },
+        titleEn: { stringValue: 'Urgent Notice' },
+        status: { stringValue: 'published' }
+      });
+      await seedWithAdmin('pushTokens', 'tok_emu_1', {
+        userId: { stringValue: 'emu_student_a' },
+        token: { stringValue: 'fcm_token_emu_sample' }
+      });
     });
 
     test('Student profile create/update enforces verified email and blocks role/subscription escalation', async () => {
@@ -370,6 +380,42 @@ describe(
 
       const pwOwnerReadSub = await fsRequest('GET', '/subscriptions/sub_emu_a', ownerPasswordToken);
       assert.equal(pwOwnerReadSub.status, 403);
+    });
+
+    test('Notices are Owner-only in Firestore and pushTokens deny all client reads/writes', async () => {
+      assert.equal((await fsRequest('GET', '/notices/notice_emu_1')).status, 403);
+      assert.equal((await fsRequest('GET', '/notices/notice_emu_1', studentAToken)).status, 403);
+      assert.equal((await fsRequest('GET', '/notices/notice_emu_1', ownerPasswordToken)).status, 403);
+      assert.equal(
+        (
+          await fsRequest('POST', '/notices?documentId=notice_forged', studentAToken, {
+            fields: { titleEn: { stringValue: 'Forged Notice' } }
+          })
+        ).status,
+        403
+      );
+
+      assert.equal((await fsRequest('GET', '/notices/notice_emu_1', ownerToken)).status, 200);
+      assert.equal(
+        (
+          await fsRequest('PATCH', '/notices/notice_emu_1?updateMask.fieldPaths=titleEn', ownerToken, {
+            fields: { titleEn: { stringValue: 'Urgent Notice Updated' } }
+          })
+        ).status,
+        200
+      );
+
+      assert.equal((await fsRequest('GET', '/pushTokens/tok_emu_1')).status, 403);
+      assert.equal((await fsRequest('GET', '/pushTokens/tok_emu_1', studentAToken)).status, 403);
+      assert.equal((await fsRequest('GET', '/pushTokens/tok_emu_1', ownerToken)).status, 403);
+      assert.equal(
+        (
+          await fsRequest('POST', '/pushTokens?documentId=tok_forged', ownerToken, {
+            fields: { userId: { stringValue: 'emu_student_a' }, token: { stringValue: 'x' } }
+          })
+        ).status,
+        403
+      );
     });
   }
 );

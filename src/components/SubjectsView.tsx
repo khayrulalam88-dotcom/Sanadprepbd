@@ -12,7 +12,8 @@ import {
   TrendingUp,
   Award,
   Sparkles,
-  Lock
+  Lock,
+  History
 } from 'lucide-react';
 
 export const SubjectsView: React.FC = () => {
@@ -23,6 +24,7 @@ export const SubjectsView: React.FC = () => {
     questions, 
     totalQuestionCount,
     startSubjectPractice, 
+    startPreviousYearPractice,
     exams, 
     startExam,
     getSubjectProgress,
@@ -53,16 +55,27 @@ export const SubjectsView: React.FC = () => {
     <div className="space-y-8 pb-16 max-w-7xl mx-auto">
       
       {/* Title */}
-      <div>
-        <span className="text-xs font-bold text-[#D4AF37] uppercase tracking-wider bg-[#102A43] px-3 py-1 rounded-full">
-          Sanad Prep BD • {t('সিলেবাস কাঠামো ও অগ্রগতি', 'Syllabus Framework & Progress')}
-        </span>
-        <h1 className="text-2xl sm:text-3xl font-black text-[#102A43] tracking-tight mt-3">
-          {t('বার কাউন্সিল নির্ধারিত বিষয়ভিত্তিক আইন ও সমাপ্তি অগ্রগতি', 'Bar Council Statutory Subjects & Completion Progress')}
-        </h1>
-        <p className="text-xs sm:text-sm text-slate-500 mt-1">
-          {t('সিলেবাসের ৭টি মূল আইনের প্রতিটি প্রশ্নের অনুশীলন স্থিতি ও প্রগ্রেস বার পর্যবেক্ষণ করুন', 'Track your question-by-question completion status and accuracy across all 7 Bar Council subjects')}
-        </p>
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div>
+          <span className="text-xs font-bold text-[#D4AF37] uppercase tracking-wider bg-[#102A43] px-3 py-1 rounded-full">
+            Sanad Prep BD • {t('সিলেবাস কাঠামো ও অগ্রগতি', 'Syllabus Framework & Progress')}
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-black text-[#102A43] tracking-tight mt-3">
+            {t('বার কাউন্সিল নির্ধারিত বিষয়ভিত্তিক আইন ও সমাপ্তি অগ্রগতি', 'Bar Council Statutory Subjects & Completion Progress')}
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 mt-1">
+            {t('সিলেবাসের ৭টি মূল আইনের প্রতিটি প্রশ্নের অনুশীলন স্থিতি ও প্রগ্রেস বার পর্যবেক্ষণ করুন', 'Track your question-by-question completion status and accuracy across all 7 Bar Council subjects')}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => startPreviousYearPractice('all')}
+          className="px-4 py-2.5 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs flex items-center gap-2 shrink-0 cursor-pointer shadow-xs"
+        >
+          <History className="w-4 h-4" />
+          <span>{t('বিগত বছরের প্রশ্ন অনুশীলন (২০১২+)', 'Previous Year Practice (2012+)')}</span>
+        </button>
       </div>
 
       {/* Pro Subscription Requirement Banner */}
@@ -311,53 +324,8 @@ export const SubjectsView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex items-center gap-3 pt-4 border-t border-slate-100">
-                <button
-                  onClick={() => {
-                    if (!isProSubscribed) {
-                      openSubscriptionModal();
-                    } else {
-                      startSubjectPractice(sub.id);
-                    }
-                  }}
-                  className={`w-1/2 py-2.5 px-3 rounded-xl font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                    !isProSubscribed 
-                      ? 'bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300' 
-                      : 'bg-slate-100 hover:bg-[#102A43] hover:text-white text-[#102A43]'
-                  }`}
-                >
-                  {!isProSubscribed ? (
-                    <>
-                      <Lock className="w-3.5 h-3.5 text-amber-700" />
-                      <span>{t('অনুশীলন (পেইড)', 'Practice (Pro)')}</span>
-                    </>
-                  ) : (
-                    <>
-                      <BookOpen className="w-3.5 h-3.5" />
-                      <span>{t('অনুশীলন (Practice)', 'Practice Mode')}</span>
-                    </>
-                  )}
-                </button>
-
-                {relatedExam ? (
-                  <button
-                    onClick={() => {
-                      if (!isProSubscribed && relatedExam.isPaid) {
-                        openSubscriptionModal();
-                      } else {
-                        startExam(relatedExam.id);
-                      }
-                    }}
-                    className="w-1/2 py-2.5 px-3 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    {!isProSubscribed && relatedExam.isPaid ? (
-                      <Lock className="w-3.5 h-3.5 text-[#D4AF37]" />
-                    ) : (
-                      <Play className="w-3.5 h-3.5 fill-current" />
-                    )}
-                    <span>{t('টাইমড পরীক্ষা', 'Timed Quiz')}</span>
-                  </button>
-                ) : (
+              <div className="space-y-2.5 pt-4 border-t border-slate-100">
+                <div className="flex items-center gap-3">
                   <button
                     onClick={() => {
                       if (!isProSubscribed) {
@@ -366,13 +334,69 @@ export const SubjectsView: React.FC = () => {
                         startSubjectPractice(sub.id);
                       }
                     }}
-                    className="w-1/2 py-2.5 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer"
+                    className={`w-1/2 py-2.5 px-3 rounded-xl font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                      !isProSubscribed 
+                        ? 'bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300' 
+                        : 'bg-slate-100 hover:bg-[#102A43] hover:text-white text-[#102A43]'
+                    }`}
                   >
-                    {!isProSubscribed && <Lock className="w-3.5 h-3.5 text-amber-700" />}
-                    <span>{t('ব্যাখ্যাসহ দেখুন', 'View Questions')}</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
+                    {!isProSubscribed ? (
+                      <>
+                        <Lock className="w-3.5 h-3.5 text-amber-700" />
+                        <span>{t('অনুশীলন (পেইড)', 'Practice (Pro)')}</span>
+                      </>
+                    ) : (
+                      <>
+                        <BookOpen className="w-3.5 h-3.5" />
+                        <span>{t('অনুশীলন (Practice)', 'Practice Mode')}</span>
+                      </>
+                    )}
                   </button>
-                )}
+
+                  {relatedExam ? (
+                    <button
+                      onClick={() => {
+                        if (!isProSubscribed && relatedExam.isPaid) {
+                          openSubscriptionModal();
+                        } else {
+                          startExam(relatedExam.id);
+                        }
+                      }}
+                      className="w-1/2 py-2.5 px-3 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      {!isProSubscribed && relatedExam.isPaid ? (
+                        <Lock className="w-3.5 h-3.5 text-[#D4AF37]" />
+                      ) : (
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                      )}
+                      <span>{t('টাইমড পরীক্ষা', 'Timed Quiz')}</span>
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => {
+                        if (!isProSubscribed) {
+                          openSubscriptionModal();
+                        } else {
+                          startSubjectPractice(sub.id);
+                        }
+                      }}
+                      className="w-1/2 py-2.5 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      {!isProSubscribed && <Lock className="w-3.5 h-3.5 text-amber-700" />}
+                      <span>{t('ব্যাখ্যাসহ দেখুন', 'View Questions')}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => startPreviousYearPractice(sub.id)}
+                  className="w-full py-2.5 px-3 rounded-xl bg-amber-50/70 hover:bg-amber-100 text-[#102A43] border border-[#D4AF37]/60 font-bold text-xs transition flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <History className="w-3.5 h-3.5 text-[#102A43]" />
+                  <span>{t('বিগত বছরের প্রশ্ন অনুশীলন (Previous Year Practice)', 'Previous Year Practice (2012+)')}</span>
+                </button>
               </div>
             </div>
           );

@@ -39,6 +39,7 @@ import {
 } from './paymentsAndAdmin.ts';
 import { handleExamsAndResultsRoutes } from './examsAndResults.ts';
 import { handlePreviousYearBankRoutes } from './previousYearBank.ts';
+import { handlePyqPracticeAndNoticeRoutes } from './pyqPracticeAndNotices.ts';
 
 export { assertOwnerAdmin, isOwnerUser };
 
@@ -712,6 +713,33 @@ export function createWorkerHandler(deps?: WorkerDependencies) {
           jsonResponse(paymentAdminResult.status, paymentAdminResult.payload, {
             ...rateLimitHeaders,
             ...(paymentAdminResult.headers || {})
+          }),
+          request,
+          pathname,
+          isProduction,
+          corsOrigin
+        );
+      }
+
+      const pyqPracticeAndNoticeResult = await handlePyqPracticeAndNoticeRoutes({
+        request,
+        url,
+        pathname,
+        method,
+        env,
+        projectId,
+        nowMs,
+        firestoreClient,
+        fetchImpl: deps?.fetchImpl,
+        jwksFetcher: deps?.jwksFetcher,
+        tokenVerifier: deps?.tokenVerifier,
+        rateLimitOverrides: deps?.rateLimitOverrides
+      });
+      if (pyqPracticeAndNoticeResult) {
+        return withStandardHeaders(
+          jsonResponse(pyqPracticeAndNoticeResult.status, pyqPracticeAndNoticeResult.payload, {
+            ...rateLimitHeaders,
+            ...(pyqPracticeAndNoticeResult.headers || {})
           }),
           request,
           pathname,

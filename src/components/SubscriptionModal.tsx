@@ -15,10 +15,14 @@ import {
   Clock,
   Calendar,
   Sparkles,
-  Layers
+  Layers,
+  Tag,
+  Loader2
 } from 'lucide-react';
-import { SubscriptionPackage } from '../types';
+import { EffectivePackagePricing, SubscriptionPackage } from '../types';
 import { WhatsAppSupportButton } from './WhatsAppSupportButton';
+import { sortAndFilterPublicPackages } from '../utils/packagePricing';
+import { apiValidatePackageCoupon } from '../lib/api';
 
 export const SubscriptionModal: React.FC = () => {
   const { 
@@ -35,14 +39,24 @@ export const SubscriptionModal: React.FC = () => {
     createPaymentRequest 
   } = useApp();
 
+  const sortedActivePackages = React.useMemo(
+    () => sortAndFilterPublicPackages(packages, examDateConfig.examPassPrice),
+    [packages, examDateConfig.examPassPrice]
+  );
+
   const [activePkg, setActivePkg] = useState<SubscriptionPackage>(() => {
-    return selectedPackageForPayment || packages[0];
+    return selectedPackageForPayment || sortedActivePackages[0] || packages[0];
   });
 
   const [selectedMethod, setSelectedMethod] = useState<'bKash' | 'Nagad'>('bKash');
   const [studentPhone, setStudentPhone] = useState<string>(currentUser.phone || '');
   const [senderNumber, setSenderNumber] = useState<string>(currentUser.phone || '');
   const [transactionId, setTransactionId] = useState<string>('');
+  const [couponInput, setCouponInput] = useState<string>('');
+  const [appliedCouponCode, setAppliedCouponCode] = useState<string>('');
+  const [validatedPricing, setValidatedPricing] = useState<EffectivePackagePricing | null>(null);
+  const [couponValidating, setCouponValidating] = useState<boolean>(false);
+  const [couponError, setCouponError] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [copiedMethod, setCopiedMethod] = useState<'bKash' | 'Nagad' | null>(null);
   const [submitted, setSubmitted] = useState<boolean>(false);
@@ -52,26 +66,76 @@ export const SubscriptionModal: React.FC = () => {
   // Keep activePkg synced with selectedPackageForPayment when opened
   useEffect(() => {
     if (selectedPackageForPayment) {
-      setActivePkg(selectedPackageForPayment);
-    } else if (packages.length > 0) {
-      setActivePkg(packages[0]);
+      const matched = sortedActivePackages.find(p => p.id === selectedPackageForPayment.id);
+      setActivePkg(matched || selectedPackageForPayment);
+    } else if (sortedActivePackages.length > 0) {
+      setActivePkg(sortedActivePackages[0]);
     }
-  }, [selectedPackageForPayment, packages]);
+    setCouponInput('');
+    setAppliedCouponCode('');
+    setValidatedPricing(null);
+    setCouponError('');
+  }, [selectedPackageForPayment, sortedActivePackages, showPaymentModal]);
 
-  // Authoritative package price (read-only on client; backend also enforces package price)
-  const authoritativeAmount = activePkg
-    ? activePkg.id === 'pkg_exam_pass'
-      ? examDateConfig.examPassPrice
-      : activePkg.price
+  const baseOriginalPrice = activePkg
+    ? activePkg.originalPrice ??
+      (activePkg.id === 'pkg_exam_pass' ? examDateConfig.examPassPrice : activePkg.price)
     : 300;
+  const authoritativeOriginalPrice = validatedPricing?.originalPrice ?? baseOriginalPrice;
+  const authoritativeAmount =
+    validatedPricing?.finalPrice ?? activePkg?.effectivePrice ?? baseOriginalPrice;
+  const authoritativeDiscountAmount =
+    validatedPricing?.discountAmount ?? activePkg?.discountAmount ?? Math.max(0, authoritativeOriginalPrice - authoritativeAmount);
+  const hasAnyDiscount = authoritativeDiscountAmount > 0 && authoritativeAmount < authoritativeOriginalPrice;
 
   // When changing package inside modal
   const handleSelectPackage = (pkg: SubscriptionPackage) => {
     setActivePkg(pkg);
     setSelectedPackageForPayment(pkg);
+    setCouponInput('');
+    setAppliedCouponCode('');
+    setValidatedPricing(null);
+    setCouponError('');
   };
 
   if (!showPaymentModal || !activePkg) return null;
+
+  const handleApplyCoupon = async () => {
+    const code = couponInput.trim().toUpperCase();
+    if (!code) {
+      setCouponError(t('কুপন কোড লিখুন।', 'Please enter a coupon code.'));
+      return;
+    }
+    setCouponValidating(true);
+    setCouponError('');
+    const res = await apiValidatePackageCoupon(activePkg.id, code);
+    if (res.ok && res.data) {
+      const pricing = res.data.pricing;
+      if (pricing.couponInvalid || !pricing.couponApplied) {
+        setValidatedPricing(null);
+        setAppliedCouponCode('');
+        setCouponError(
+          t('কুপন কোডটি সঠিক নয় বা মেয়াদ শেষ হয়েছে।', 'Invalid or expired coupon code for this package.')
+        );
+      } else {
+        setValidatedPricing(pricing);
+        setAppliedCouponCode(pricing.appliedCouponCode || code);
+        setCouponInput(pricing.appliedCouponCode || code);
+      }
+    } else {
+      setValidatedPricing(null);
+      setAppliedCouponCode('');
+      setCouponError(res.message || t('কুপন যাচাই ব্যর্থ হয়েছে।', 'Failed to validate coupon code.'));
+    }
+    setCouponValidating(false);
+  };
+
+  const handleClearCoupon = () => {
+    setCouponInput('');
+    setAppliedCouponCode('');
+    setValidatedPricing(null);
+    setCouponError('');
+  };
 
   const handleCopy = (numberToCopy: string, method: 'bKash' | 'Nagad') => {
     navigator.clipboard.writeText(numberToCopy);
@@ -105,7 +169,8 @@ export const SubscriptionModal: React.FC = () => {
         senderNumber: senderNumber.trim() || studentPhone.trim(),
         transactionId: transactionId.trim().toUpperCase(),
         packageId: activePkg.id,
-        packageTitle: `${activePkg.nameBn} (৳${authoritativeAmount})`
+        packageTitle: `${activePkg.nameBn} (৳${authoritativeAmount})`,
+        ...(appliedCouponCode ? { couponCode: appliedCouponCode } : {})
       });
 
       if (res.success) {
@@ -176,6 +241,14 @@ export const SubscriptionModal: React.FC = () => {
                 <span className="text-slate-500">{t('ট্রানজাকশন আইডি (TrxID):', 'Transaction ID:')}</span>
                 <span className="font-mono font-bold text-emerald-700">{transactionId.toUpperCase()}</span>
               </div>
+              {hasAnyDiscount && (
+                <div className="flex justify-between py-1 border-b border-slate-200">
+                  <span className="text-slate-500">{t('ডিসকাউন্ট সাশ্রয়:', 'Discount Applied:')}</span>
+                  <span className="font-bold text-emerald-700">
+                    -৳ {authoritativeDiscountAmount} {appliedCouponCode ? `(${appliedCouponCode})` : ''}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between py-1">
                 <span className="text-slate-500">{t('পরিশোধিত ফি:', 'Amount Paid:')}</span>
                 <span className="font-bold text-[#102A43]">৳ {authoritativeAmount} BDT</span>
@@ -231,16 +304,19 @@ export const SubscriptionModal: React.FC = () => {
               </p>
             </div>
 
-            {/* Package Selection Tabs (Monthly vs One-Time) */}
+            {/* Package Selection Tabs (Sorted by displayOrder) */}
             <div className="space-y-1.5">
               <label className="font-bold text-xs text-slate-700 block">
                 {t('সাবস্ক্রিপশন প্যাকেজ নির্বাচন করুন (মাসিক বা এককালীন):', 'Select Subscription Package (Monthly or One-Time):')}
               </label>
               
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {packages.filter(p => p.isActive).map(pkg => {
+                {sortedActivePackages.map(pkg => {
                   const isSelected = activePkg.id === pkg.id;
                   const isMonthly = pkg.billingType === 'monthly';
+                  const pkgOrig = pkg.originalPrice ?? pkg.price;
+                  const pkgEff = pkg.effectivePrice ?? pkg.price;
+                  const pkgDisc = Boolean(pkg.hasActiveDiscount && pkgEff < pkgOrig);
                   return (
                     <button
                       key={pkg.id}
@@ -252,17 +328,21 @@ export const SubscriptionModal: React.FC = () => {
                           : 'border-slate-200 hover:border-slate-300 bg-white'
                       }`}
                     >
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-1">
                         <span className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.2 rounded ${
                           isMonthly ? 'bg-blue-100 text-blue-800' : 'bg-slate-100 text-slate-600'
                         }`}>
                           {isMonthly ? t('মাসিক', 'Monthly') : t('এককালীন', 'One-Time')}
                         </span>
-                        {pkg.popular && (
+                        {pkgDisc ? (
+                          <span className="text-[9px] font-bold bg-rose-600 text-white px-1.5 py-0.2 rounded font-mono">
+                            OFFER
+                          </span>
+                        ) : pkg.popular ? (
                           <span className="text-[9px] font-bold bg-[#D4AF37] text-[#102A43] px-1.5 py-0.2 rounded font-mono">
                             BEST
                           </span>
-                        )}
+                        ) : null}
                       </div>
 
                       <div className="font-bold text-xs text-[#102A43] truncate mt-1">
@@ -270,9 +350,16 @@ export const SubscriptionModal: React.FC = () => {
                       </div>
 
                       <div className="flex items-baseline justify-between mt-1 pt-1 border-t border-slate-100">
-                        <span className="text-xs font-black text-[#102A43] font-mono">
-                          ৳ {pkg.price}
-                        </span>
+                        <div className="flex items-baseline gap-1">
+                          {pkgDisc && (
+                            <span className="text-[10px] text-slate-400 line-through font-mono">
+                              ৳{pkgOrig}
+                            </span>
+                          )}
+                          <span className="text-xs font-black text-[#102A43] font-mono">
+                            ৳{pkgEff}
+                          </span>
+                        </div>
                         <span className="text-[10px] text-slate-500 font-medium">
                           {pkg.validityType === 'days' ? `${pkg.durationDays}d` : 'Exam'}
                         </span>
@@ -284,29 +371,101 @@ export const SubscriptionModal: React.FC = () => {
             </div>
 
             {/* Selected Package Details Banner */}
-            <div className="p-3.5 rounded-2xl bg-gradient-to-r from-slate-50 via-amber-50/30 to-slate-50 border border-[#D4AF37]/50 flex items-center justify-between">
-              <div>
-                <span className="text-[11px] text-slate-500 block font-semibold">
-                  {t('নির্বাচিত প্ল্যান:', 'Selected Plan:')} <strong className="text-[#102A43]">{language === 'bn' ? activePkg.nameBn : activePkg.nameEn}</strong>
-                </span>
-                <div className="text-xs text-slate-600 mt-0.5 flex items-center gap-2">
-                  <Clock className="w-3.5 h-3.5 text-[#D4AF37]" />
-                  <span>
-                    {activePkg.billingType === 'monthly'
-                      ? t(`মেয়াদ: ৩০ দিন (মাসিক সাবস্ক্রিপশন)`, `Validity: 30 Days (Monthly Subscription)`)
-                      : activePkg.validityType === 'days' 
-                        ? t(`মেয়াদ: ${activePkg.durationDays} দিন (এককালীন প্যাকেজ)`, `Validity: ${activePkg.durationDays} Days (One-Time Package)`)
-                        : t(`মেয়াদ: ${formattedExamDate} পর্যন্ত (এককালীন)`, `Validity: Until ${formattedExamDate} (One-Time)`)}
+            <div className="p-3.5 rounded-2xl bg-gradient-to-r from-slate-50 via-amber-50/30 to-slate-50 border border-[#D4AF37]/50 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-[11px] text-slate-500 block font-semibold">
+                    {t('নির্বাচিত প্ল্যান:', 'Selected Plan:')} <strong className="text-[#102A43]">{language === 'bn' ? activePkg.nameBn : activePkg.nameEn}</strong>
                   </span>
+                  <div className="text-xs text-slate-600 mt-0.5 flex items-center gap-2">
+                    <Clock className="w-3.5 h-3.5 text-[#D4AF37]" />
+                    <span>
+                      {activePkg.billingType === 'monthly'
+                        ? t(`মেয়াদ: ৩০ দিন (মাসিক সাবস্ক্রিপশন)`, `Validity: 30 Days (Monthly Subscription)`)
+                        : activePkg.validityType === 'days' 
+                          ? t(`মেয়াদ: ${activePkg.durationDays} দিন (এককালীন প্যাকেজ)`, `Validity: ${activePkg.durationDays} Days (One-Time Package)`)
+                          : t(`মেয়াদ: ${formattedExamDate} পর্যন্ত (এককালীন)`, `Validity: Until ${formattedExamDate} (One-Time)`)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="text-right shrink-0">
+                  {hasAnyDiscount && (
+                    <span className="text-xs text-slate-400 line-through font-mono block">
+                      ৳ {authoritativeOriginalPrice}
+                    </span>
+                  )}
+                  <span className="text-2xl font-black text-[#102A43] font-mono">
+                    ৳ {authoritativeAmount}
+                  </span>
+                  <span className="text-[10px] text-slate-400 block font-bold">BDT</span>
                 </div>
               </div>
 
-              <div className="text-right">
-                <span className="text-2xl font-black text-[#102A43] font-mono">
-                  ৳ {activePkg.price}
-                </span>
-                <span className="text-[10px] text-slate-400 block font-bold">BDT</span>
+              {hasAnyDiscount && (
+                <div className="pt-2 border-t border-amber-200/70 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className="font-bold text-emerald-800 flex items-center gap-1">
+                    <Tag className="w-3.5 h-3.5" />
+                    <span>
+                      {(language === 'bn'
+                        ? validatedPricing?.promoTitleBn || activePkg.promoTitleBn
+                        : validatedPricing?.promoTitleEn || activePkg.promoTitleEn) ||
+                        t('বিশেষ ডিসকাউন্ট প্রযোজ্য হয়েছে', 'Active Discount Applied')}
+                    </span>
+                  </span>
+                  <span className="font-mono font-bold text-emerald-700">
+                    {t('সাশ্রয়:', 'Saved:')} ৳{authoritativeDiscountAmount}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Coupon Code Input */}
+            <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                  <Tag className="w-3.5 h-3.5 text-[#102A43]" />
+                  <span>{t('কুপন / প্রোমো কোড (ঐচ্ছিক)', 'Coupon / Promo Code (Optional)')}</span>
+                </label>
+                {appliedCouponCode && (
+                  <button
+                    type="button"
+                    onClick={handleClearCoupon}
+                    className="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer"
+                  >
+                    {t('সরান', 'Remove')}
+                  </button>
+                )}
               </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={couponInput}
+                  onChange={e => setCouponInput(e.target.value.toUpperCase())}
+                  placeholder={t('কুপন কোড লিখুন (যেমন BAR20)', 'Enter coupon code')}
+                  className="flex-1 px-3 py-1.5 rounded-xl border border-slate-300 bg-white font-mono uppercase text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[#102A43]"
+                />
+                <button
+                  type="button"
+                  disabled={couponValidating}
+                  onClick={() => void handleApplyCoupon()}
+                  className="px-4 py-1.5 rounded-xl bg-[#102A43] hover:bg-[#243B53] disabled:opacity-50 text-[#D4AF37] font-bold text-xs flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  {couponValidating && <Loader2 className="w-3 h-3 animate-spin" />}
+                  <span>{t('প্রয়োগ করুন', 'Apply')}</span>
+                </button>
+              </div>
+              {couponError && (
+                <p className="text-[11px] font-semibold text-rose-600">{couponError}</p>
+              )}
+              {appliedCouponCode && validatedPricing?.couponApplied && (
+                <p className="text-[11px] font-semibold text-emerald-700">
+                  {t(
+                    `কুপন "${appliedCouponCode}" সক্রিয়! মূল ফি ৳${authoritativeOriginalPrice} - ছাড় ৳${authoritativeDiscountAmount} = পরিশোধযোগ্য ৳${authoritativeAmount}`,
+                    `Coupon "${appliedCouponCode}" applied! Original ৳${authoritativeOriginalPrice} - Discount ৳${authoritativeDiscountAmount} = Final ৳${authoritativeAmount}`
+                  )}
+                </p>
+              )}
             </div>
 
             {/* Payment Method Selector & Number Display */}
@@ -449,8 +608,8 @@ export const SubscriptionModal: React.FC = () => {
                 <Info className="w-3.5 h-3.5 text-[#102A43] shrink-0 mt-0.5" />
                 <p className="font-semibold text-slate-800">
                   {t(
-                    `১. ${selectedMethod} অ্যাপ থেকে ${selectedMethod === 'bKash' ? paymentSettings.bkashNumber : paymentSettings.nagadNumber} নম্বরে ৳${activePkg.price} "Send Money" করুন।`,
-                    `1. Send ৳${activePkg.price} via "Send Money" to ${selectedMethod === 'bKash' ? paymentSettings.bkashNumber : paymentSettings.nagadNumber} from your ${selectedMethod} app.`
+                    `১. ${selectedMethod} অ্যাপ থেকে ${selectedMethod === 'bKash' ? paymentSettings.bkashNumber : paymentSettings.nagadNumber} নম্বরে ৳${authoritativeAmount} "Send Money" করুন।`,
+                    `1. Send ৳${authoritativeAmount} via "Send Money" to ${selectedMethod === 'bKash' ? paymentSettings.bkashNumber : paymentSettings.nagadNumber} from your ${selectedMethod} app.`
                   )}
                 </p>
               </div>
@@ -469,7 +628,7 @@ export const SubscriptionModal: React.FC = () => {
               </div>
               <WhatsAppSupportButton 
                 variant="compact"
-                specificContextMessage={`Hello Sanad Prep BD Support, I need help with my payment for ${activePkg.nameEn} (৳${activePkg.price}).`}
+                specificContextMessage={`Hello Sanad Prep BD Support, I need help with my payment for ${activePkg.nameEn} (৳${authoritativeAmount}).`}
               />
             </div>
 
@@ -517,15 +676,22 @@ export const SubscriptionModal: React.FC = () => {
 
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">
-                    {t('নির্ধারিত প্যাকেজ ফি (৳)', 'Official Package Fee (BDT)')}
+                    {t('পরিশোধযোগ্য ফি (৳)', 'Payable Fee (BDT)')}
                   </label>
                   <div
                     aria-readonly="true"
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 text-[#102A43] font-mono font-black text-xs sm:text-sm flex items-center justify-between select-none"
                   >
-                    <span>৳ {authoritativeAmount}</span>
+                    <div className="flex items-baseline gap-1.5">
+                      {hasAnyDiscount && (
+                        <span className="text-[11px] font-semibold text-slate-400 line-through">
+                          ৳{authoritativeOriginalPrice}
+                        </span>
+                      )}
+                      <span>৳ {authoritativeAmount}</span>
+                    </div>
                     <span className="text-[10px] font-sans font-semibold text-slate-500">
-                      {t('নির্ধারিত মূল্য', 'Fixed')}
+                      {hasAnyDiscount ? t('ছাড়কৃত', 'Discounted') : t('নির্ধারিত মূল্য', 'Fixed')}
                     </span>
                   </div>
                 </div>

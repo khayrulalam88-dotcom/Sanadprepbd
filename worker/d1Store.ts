@@ -1,4 +1,11 @@
-import type { Exam, ExamAttempt, ExamResult, LeaderboardEntry, PaymentRequest } from '../src/types/index.ts';
+import type {
+  Exam,
+  ExamAttempt,
+  ExamResult,
+  LeaderboardEntry,
+  PaymentRequest,
+  SubscriptionPackage
+} from '../src/types/index.ts';
 import {
   WorkerHttpError,
   type AuditLog,
@@ -1067,3 +1074,54 @@ export function normalizeSubscriptionDoc(
     createdAt: timestampToIso(raw.createdAt) || fallbackIso
   };
 }
+
+export async function upsertPackagesCacheD1(
+  db: D1Database,
+  packages: SubscriptionPackage[],
+  nowIso: string = new Date().toISOString()
+): Promise<void> {
+  if (packages.length === 0) return;
+  try {
+    const stmts: D1PreparedStatement[] = packages.map(pkg =>
+      db
+        .prepare(
+          `INSERT INTO edge_packages_cache (id, display_order, is_active, payload_json, updated_at)
+           VALUES (?1, ?2, ?3, ?4, ?5)
+           ON CONFLICT(id) DO UPDATE SET
+             display_order = excluded.display_order,
+             is_active = excluded.is_active,
+             payload_json = excluded.payload_json,
+             updated_at = excluded.updated_at`
+        )
+        .bind(
+          pkg.id,
+          Number.isFinite(Number(pkg.displayOrder)) ? Number(pkg.displayOrder) : 99,
+          pkg.isActive ? 1 : 0,
+          JSON.stringify(pkg),
+          pkg.updatedAt || nowIso
+        )
+    );
+    for (let i = 0; i < stmts.length; i += 40) {
+      await db.batch(stmts.slice(i, i + 40));
+    }
+  } catch {
+    // Gracefully skip if running against older migrations (0001-0004)
+  }
+}
+
+export async function listPackagesCacheD1(db: D1Database): Promise<SubscriptionPackage[]> {
+  try {
+    const res = await db
+      .prepare(`SELECT payload_json FROM edge_packages_cache ORDER BY display_order ASC, id ASC`)
+      .all<{ payload_json: string }>();
+    const out: SubscriptionPackage[] = [];
+    for (const row of res.results) {
+      const parsed = safeJsonParse<SubscriptionPackage>(row.payload_json);
+      if (parsed && parsed.id) out.push(parsed);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+

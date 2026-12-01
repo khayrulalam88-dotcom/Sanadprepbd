@@ -9,9 +9,11 @@ import {
   ArrowRight, 
   ShieldCheck,
   CheckCircle2,
-  Zap
+  Zap,
+  Tag
 } from 'lucide-react';
 import { WhatsAppSupportButton } from './WhatsAppSupportButton';
+import { sortAndFilterPublicPackages } from '../utils/packagePricing';
 
 interface Props {
   className?: string;
@@ -48,6 +50,11 @@ export const SubscriptionPlansSection: React.FC<Props> = ({
     { day: 'numeric', month: 'long', year: 'numeric' }
   );
 
+  const visiblePackages = React.useMemo(
+    () => sortAndFilterPublicPackages(packages, examDateConfig.examPassPrice),
+    [packages, examDateConfig.examPassPrice]
+  );
+
   return (
     <div className={`space-y-8 ${className}`}>
       
@@ -79,12 +86,23 @@ export const SubscriptionPlansSection: React.FC<Props> = ({
         </span>
       </div>
 
-      {/* Packages Cards (Monthly Subscription, Long Course & Exam Pass) */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
-        {packages.filter(p => p.isActive).map((pkg) => {
+      {/* Packages Cards (Sorted by Admin displayOrder, supports 3 or 4 active plans) */}
+      <div
+        className={`grid grid-cols-1 md:grid-cols-2 ${
+          visiblePackages.length >= 4 ? 'xl:grid-cols-4' : 'lg:grid-cols-3'
+        } gap-6 items-stretch`}
+      >
+        {visiblePackages.map((pkg) => {
           const isCurrentActive = activeSubscription?.packageId === pkg.id && new Date(activeSubscription.expiresAt).getTime() > Date.now();
           const isExamPass = pkg.id === 'pkg_exam_pass';
           const isMonthly = pkg.billingType === 'monthly';
+          const originalPrice = pkg.originalPrice ?? pkg.price;
+          const effectivePrice = pkg.effectivePrice ?? pkg.price;
+          const hasDiscount = Boolean(pkg.hasActiveDiscount && effectivePrice < originalPrice);
+          const customBadge = language === 'bn' ? pkg.badgeBn : pkg.badgeEn;
+          const fullDesc = language === 'bn' ? pkg.fullDescriptionBn : pkg.fullDescriptionEn;
+          const promoTitle = language === 'bn' ? pkg.promoTitleBn : pkg.promoTitleEn;
+          const promoDesc = language === 'bn' ? pkg.promoDescriptionBn : pkg.promoDescriptionEn;
 
           return (
             <div
@@ -95,44 +113,61 @@ export const SubscriptionPlansSection: React.FC<Props> = ({
                   : 'border-slate-200 hover:border-slate-300'
               }`}
             >
-              {/* Badge */}
-              {pkg.popular && (
+              {/* Top Floating Badge */}
+              {pkg.popular ? (
                 <div className="absolute -top-3.5 left-1/2 -translate-x-1/2">
-                  <span className="px-3.5 py-1 rounded-full bg-[#102A43] text-[#D4AF37] border border-[#D4AF37] text-xs font-black uppercase tracking-wider shadow-sm flex items-center gap-1">
+                  <span className="px-3.5 py-1 rounded-full bg-[#102A43] text-[#D4AF37] border border-[#D4AF37] text-xs font-black uppercase tracking-wider shadow-sm flex items-center gap-1 whitespace-nowrap">
                     <Sparkles className="w-3 h-3 text-[#D4AF37]" />
-                    <span>{t('সেরা পছন্দ', 'Most Popular')}</span>
+                    <span>{customBadge || t('সেরা পছন্দ', 'Most Popular')}</span>
                   </span>
                 </div>
-              )}
-
-              {isMonthly && !pkg.popular && (
+              ) : customBadge ? (
                 <div className="absolute -top-3.5 left-1/2 -translate-x-1/2">
-                  <span className="px-3 py-0.5 rounded-full bg-blue-600 text-white text-[11px] font-bold uppercase tracking-wider shadow-xs">
+                  <span className="px-3 py-0.5 rounded-full bg-[#243B53] text-[#D4AF37] text-[11px] font-bold uppercase tracking-wider shadow-xs whitespace-nowrap">
+                    {customBadge}
+                  </span>
+                </div>
+              ) : isMonthly ? (
+                <div className="absolute -top-3.5 left-1/2 -translate-x-1/2">
+                  <span className="px-3 py-0.5 rounded-full bg-blue-600 text-white text-[11px] font-bold uppercase tracking-wider shadow-xs whitespace-nowrap">
                     {t('মাসিক সাবস্ক্রিপশন', 'Monthly Pass')}
                   </span>
                 </div>
-              )}
-
-              {isExamPass && !pkg.popular && (
+              ) : isExamPass ? (
                 <div className="absolute -top-3.5 left-1/2 -translate-x-1/2">
-                  <span className="px-3 py-0.5 rounded-full bg-[#243B53] text-[#D4AF37] text-[11px] font-bold uppercase tracking-wider shadow-xs">
+                  <span className="px-3 py-0.5 rounded-full bg-[#243B53] text-[#D4AF37] text-[11px] font-bold uppercase tracking-wider shadow-xs whitespace-nowrap">
                     {t('পরীক্ষা পর্যন্ত মেয়াদ', 'Until Exam Day')}
                   </span>
                 </div>
-              )}
+              ) : null}
 
               {/* Card Header */}
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
                     {isMonthly ? t('মাসিক প্ল্যান', 'Monthly Pass') : t('এককালীন প্যাকেজ', 'One-Time')}
                   </span>
-                  {isCurrentActive && (
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold flex items-center gap-1 border border-emerald-300">
-                      <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                      <span>{t('সক্রিয় প্যাক', 'Current Plan')}</span>
-                    </span>
-                  )}
+                  <div className="flex items-center gap-1.5">
+                    {hasDiscount && (
+                      <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black uppercase tracking-wider">
+                        {pkg.activeDiscountType === 'percentage' && pkg.activeDiscountValue
+                          ? `${pkg.activeDiscountValue}% OFF`
+                          : `৳${pkg.discountAmount} OFF`}
+                      </span>
+                    )}
+                    {!hasDiscount && pkg.hasCouponCode && (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold flex items-center gap-1">
+                        <Tag className="w-2.5 h-2.5" />
+                        <span>{t('কুপন অফার', 'Coupon Offer')}</span>
+                      </span>
+                    )}
+                    {isCurrentActive && (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold flex items-center gap-1 border border-emerald-300">
+                        <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                        <span>{t('সক্রিয় প্যাক', 'Current Plan')}</span>
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <h3 className="text-xl font-black text-[#102A43] leading-snug">
@@ -143,22 +178,46 @@ export const SubscriptionPlansSection: React.FC<Props> = ({
                   {language === 'bn' ? pkg.taglineBn : pkg.taglineEn}
                 </p>
 
+                {fullDesc && (
+                  <p className="text-[11px] text-slate-500 leading-relaxed bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+                    {fullDesc}
+                  </p>
+                )}
+
+                {/* Promo Banner */}
+                {(promoTitle || promoDesc) && (hasDiscount || pkg.hasCouponCode) && (
+                  <div className="p-2.5 rounded-xl bg-amber-50/90 border border-amber-200 text-[11px] text-amber-950 space-y-0.5">
+                    {promoTitle && <div className="font-bold flex items-center gap-1"><Zap className="w-3 h-3 text-amber-600" /><span>{promoTitle}</span></div>}
+                    {promoDesc && <div className="text-amber-800">{promoDesc}</div>}
+                    {pkg.activeDiscountEndAt && (
+                      <div className="text-[10px] font-semibold text-amber-700 pt-0.5">
+                        {t('অফার শেষ:', 'Ends:')} {new Date(pkg.activeDiscountEndAt).toLocaleDateString()}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Price Display */}
-                <div className="pt-2 pb-3 border-y border-slate-100 flex items-baseline justify-between">
+                <div className="pt-2 pb-3 border-y border-slate-100 flex items-baseline justify-between gap-2">
                   <div>
                     <span className="text-xs text-slate-400 font-semibold uppercase tracking-wider block">
                       {isMonthly ? t('মাসিক ফি', 'Monthly Fee') : t('এককালীন ফি', 'One-Time Fee')}
                     </span>
-                    <div className="flex items-baseline gap-1">
+                    <div className="flex items-baseline gap-2 flex-wrap">
+                      {hasDiscount && (
+                        <span className="text-base font-bold text-slate-400 line-through font-mono">
+                          ৳{originalPrice}
+                        </span>
+                      )}
                       <span className="text-3xl sm:text-4xl font-black text-[#102A43] font-mono">
-                        ৳ {pkg.price}
+                        ৳ {effectivePrice}
                       </span>
                       <span className="text-xs text-slate-500 font-bold">BDT</span>
                     </div>
                   </div>
 
                   {/* Validity Info */}
-                  <div className="text-right">
+                  <div className="text-right shrink-0">
                     <span className="text-xs text-slate-400 font-semibold uppercase tracking-wider block">
                       {t('কার্যকাল', 'Validity')}
                     </span>

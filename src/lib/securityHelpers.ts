@@ -127,6 +127,7 @@ export async function submitPaymentViaAuthoritativeBackend(params: {
   transactionId: string;
   packageId: string;
   studentName?: string;
+  couponCode?: string;
   existingRequests: Pick<PaymentRequest, 'id' | 'transactionId' | 'status'>[];
   apiBaseUrl?: string;
   isProduction?: boolean;
@@ -137,6 +138,7 @@ export async function submitPaymentViaAuthoritativeBackend(params: {
     transactionId: string;
     packageId: string;
     studentName?: string;
+    couponCode?: string;
   }) => Promise<BackendApiResult<{ success: boolean; message: string; paymentRequest: PaymentRequest }>>;
   onUnauthorized?: () => void;
   onSessionRevoked?: (reason: string) => void;
@@ -149,6 +151,7 @@ export async function submitPaymentViaAuthoritativeBackend(params: {
     transactionId,
     packageId,
     studentName,
+    couponCode,
     existingRequests,
     callCreatePaymentApi,
     onUnauthorized,
@@ -203,6 +206,10 @@ export async function submitPaymentViaAuthoritativeBackend(params: {
     };
   }
 
+  const normalizedCoupon = typeof couponCode === 'string' && couponCode.trim()
+    ? couponCode.trim().toUpperCase()
+    : undefined;
+
   // Call backend API strictly without sending any client-calculated amount
   const apiRes = await callCreatePaymentApi({
     method,
@@ -210,7 +217,8 @@ export async function submitPaymentViaAuthoritativeBackend(params: {
     senderNumber: cleanSender,
     transactionId: cleanTrxId,
     packageId: String(packageId).trim(),
-    studentName
+    studentName,
+    ...(normalizedCoupon ? { couponCode: normalizedCoupon } : {})
   });
 
   if (apiRes.ok && apiRes.data?.success && apiRes.data.paymentRequest) {

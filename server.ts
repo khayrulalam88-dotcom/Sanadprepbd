@@ -21,8 +21,28 @@ import type {
   Question,
   ServerQuestion,
   AuditLog,
-  UserRole
+  UserRole,
+  PreviousYearQuestion,
+  PreviousYearPracticeAttempt,
+  PreviousYearPracticeAttemptItem,
+  QuestionDifficulty,
+  AdminNotice,
+  NoticeAudienceType,
+  NoticeCategory,
+  NoticeStatus
 } from './src/types/index.ts';
+import { INITIAL_PACKAGES } from './src/data/initialPackages.ts';
+import { INITIAL_SUBJECTS } from './src/data/mockData.ts';
+import {
+  computeEffectivePackagePrice,
+  isCanonicalPackageId,
+  resolveBasePackagePrice,
+  sortAndFilterPublicPackages,
+  sortPackagesByDisplayOrder,
+  validatePackageDetailsPatch,
+  validatePackageDiscountInput
+} from './src/utils/packagePricing.ts';
+import { MAX_PREVIOUS_EXAM_YEAR, MIN_PREVIOUS_EXAM_YEAR } from './src/utils/previousYearCsvParser.ts';
 import { calculateExamScore } from './src/utils/scoring.ts';
 import { getQuestionsForExam } from './src/utils/modelTestGenerator.ts';
 import { toPublicLeaderboardEntry } from './src/utils/leaderboardProjection.ts';
@@ -556,33 +576,100 @@ export function createSanadPrepApp(options?: {
 
   app.get('/api/packages', async (_req, res) => {
     try {
+      const nowMs = Date.now();
       if (useFirestore()) {
         const [pkgSnap, configSnap] = await Promise.all([
           db.collection('packages').get(),
           db.collection('config').doc('examDate').get()
         ]);
         const examPassPrice = configSnap.exists ? (configSnap.data()?.examPassPrice as number | undefined) : undefined;
-        const packagesList = pkgSnap.docs.map(d => ({
-          id: d.id,
-          ...(d.data() as Omit<SubscriptionPackage, 'id'>)
-        }));
-        const active = packagesList.filter(p => p.isActive && !p.isArchived);
-        const mapped = active.map(p =>
-          p.id === 'pkg_exam_pass' && typeof examPassPrice === 'number' ? { ...p, price: examPassPrice } : p
-        );
-        return res.json({ packages: mapped });
+        const mergedMap = new Map<string, SubscriptionPackage>();
+        for (const p of INITIAL_PACKAGES) {
+          mergedMap.set(p.id, { ...p });
+        }
+        for (const d of pkgSnap.docs) {
+          const p = { id: d.id, ...(d.data() as Omit<SubscriptionPackage, 'id'>) };
+          const prev = mergedMap.get(p.id);
+          mergedMap.set(p.id, prev ? { ...prev, ...p } : p);
+        }
+        return res.json({
+          packages: sortAndFilterPublicPackages(Array.from(mergedMap.values()), examPassPrice, nowMs)
+        });
       }
 
       if (!allowMemoryFallback) {
         return res.status(503).json({ error: 'FIRESTORE_UNAVAILABLE' });
       }
-      const active = mirror.packages.filter(p => p.isActive && !p.isArchived);
-      const mapped = active.map(p =>
-        p.id === 'pkg_exam_pass' ? { ...p, price: mirror.examDateConfig.examPassPrice } : p
-      );
-      return res.json({ packages: mapped });
+      return res.json({
+        packages: sortAndFilterPublicPackages(mirror.packages, mirror.examDateConfig.examPassPrice, nowMs)
+      });
     } catch (err) {
       return sendRouteError(res, 'GET /api/packages', err);
+    }
+  });
+
+  app.post('/api/packages/validate-coupon', async (req, res) => {
+    try {
+      const { packageId, couponCode } = req.body || {};
+      const cleanPkgId = typeof packageId === 'string' ? packageId.trim() : '';
+      const cleanCoupon = typeof couponCode === 'string' ? couponCode.trim().toUpperCase() : '';
+      if (!cleanPkgId) {
+        return res.status(400).json({ error: 'INVALID_PACKAGE_ID', message: 'packageId is required.' });
+      }
+      const nowMs = Date.now();
+      let pkg: SubscriptionPackage | undefined;
+      let examPassPrice: number | undefined;
+
+      if (useFirestore()) {
+        const [pkgSnap, configSnap] = await Promise.all([
+          db.collection('packages').doc(cleanPkgId).get(),
+          db.collection('config').doc('examDate').get()
+        ]);
+        const baseline = INITIAL_PACKAGES.find(p => p.id === cleanPkgId);
+        if (pkgSnap.exists) {
+          pkg = { ...(baseline || {}), id: pkgSnap.id, ...(pkgSnap.data() as Omit<SubscriptionPackage, 'id'>) } as SubscriptionPackage;
+        } else if (baseline) {
+          pkg = { ...baseline };
+        }
+        examPassPrice = configSnap.exists ? (configSnap.data()?.examPassPrice as number | undefined) : undefined;
+      } else {
+        if (!allowMemoryFallback) {
+          return res.status(503).json({ error: 'FIRESTORE_UNAVAILABLE' });
+        }
+        pkg = mirror.packages.find(p => p.id === cleanPkgId);
+        examPassPrice = mirror.examDateConfig.examPassPrice;
+      }
+
+      if (!pkg || !pkg.isActive || pkg.isArchived) {
+        return res.status(404).json({ error: 'PACKAGE_NOT_FOUND', message: 'Active subscription package not found.' });
+      }
+
+      const pricing = computeEffectivePackagePrice({
+        pkg,
+        examPassPrice,
+        couponCode: cleanCoupon || undefined,
+        nowMs
+      });
+
+      if (cleanCoupon && pricing.couponInvalid) {
+        return res.status(400).json({
+          error: 'INVALID_COUPON',
+          message: 'প্রদত্ত কুপন কোডটি সঠিক নয় বা মেয়াদোত্তীর্ণ হয়েছে।',
+          pricing
+        });
+      }
+
+      return res.json({
+        success: true,
+        valid: pricing.couponApplied && !pricing.couponInvalid,
+        packageId: pkg.id,
+        originalPrice: pricing.originalPrice,
+        discountAmount: pricing.discountAmount,
+        finalPrice: pricing.finalPrice,
+        pricing
+      });
+    } catch (err) {
+      return sendRouteError(res, 'POST /api/packages/validate-coupon', err);
     }
   });
 
@@ -1068,8 +1155,9 @@ export function createSanadPrepApp(options?: {
   app.post('/api/payments/create', requireFirebaseAuth, paymentsCreateRateLimiter, authenticateSession, async (req: AuthenticatedRequest, res) => {
     try {
       const uid = req.authUser!.uid;
-      const { method, senderNumber, transactionId, packageId, studentPhone, studentName } = req.body || {};
+      const { method, senderNumber, transactionId, packageId, studentPhone, studentName, couponCode } = req.body || {};
       const cleanSenderNumber = typeof senderNumber === 'string' ? senderNumber.trim() : '';
+      const cleanCouponCode = typeof couponCode === 'string' ? couponCode.trim().toUpperCase() : '';
 
       if (!method || !cleanSenderNumber || !transactionId || !packageId) {
         return res.status(400).json({
@@ -1105,9 +1193,10 @@ export function createSanadPrepApp(options?: {
       }
 
       const docId = `trx_${cleanTrxId}`;
+      const nowMs = Date.now();
 
       let pkg: SubscriptionPackage | undefined;
-      let authoritativeAmount = 0;
+      let examPassPriceOpt: number | undefined;
 
       if (useFirestore()) {
         const [pkgSnap, configSnap, dupQuerySnap, dupSubSnap] = await Promise.all([
@@ -1135,10 +1224,9 @@ export function createSanadPrepApp(options?: {
         const examPassConfigPrice = configSnap.exists
           ? Number(configSnap.data()?.examPassPrice)
           : NaN;
-        authoritativeAmount =
-          pkg.id === 'pkg_exam_pass' && !isNaN(examPassConfigPrice) && examPassConfigPrice > 0
-            ? examPassConfigPrice
-            : Number(pkg.price);
+        if (!isNaN(examPassConfigPrice) && examPassConfigPrice > 0) {
+          examPassPriceOpt = examPassConfigPrice;
+        }
 
         if (!dupQuerySnap.empty) {
           const existingDoc = dupQuerySnap.docs[0].data() as PaymentRequest;
@@ -1167,8 +1255,7 @@ export function createSanadPrepApp(options?: {
             message: 'নির্বাচিত সাবস্ক্রিপশন প্যাকেজটি পাওয়া যায়নি বা নিষ্ক্রিয় রয়েছে।'
           });
         }
-        authoritativeAmount =
-          pkg.id === 'pkg_exam_pass' ? mirror.examDateConfig.examPassPrice : pkg.price;
+        examPassPriceOpt = mirror.examDateConfig.examPassPrice;
 
         const existingLocal = mirror.paymentRequests.find(
           p => p.id === docId || p.transactionId === cleanTrxId
@@ -1191,10 +1278,25 @@ export function createSanadPrepApp(options?: {
         }
       }
 
+      const pricing = computeEffectivePackagePrice({
+        pkg,
+        examPassPrice: examPassPriceOpt,
+        couponCode: cleanCouponCode || undefined,
+        nowMs
+      });
+
+      if (cleanCouponCode && pricing.couponInvalid) {
+        return res.status(400).json({
+          error: 'INVALID_COUPON',
+          message: 'প্রদত্ত কুপন কোডটি সঠিক নয় বা মেয়াদোত্তীর্ণ হয়েছে।'
+        });
+      }
+
+      const authoritativeAmount = pricing.finalPrice;
       if (!Number.isFinite(authoritativeAmount) || authoritativeAmount <= 0) {
-        return res.status(500).json({
-          error: 'INVALID_PACKAGE_CONFIGURATION',
-          message: 'প্যাকেজের মূল্য কনফিগারেশন সঠিক নয়।'
+        return res.status(400).json({
+          error: 'INVALID_PAYABLE_AMOUNT',
+          message: 'প্যাকেজের চূড়ান্ত মূল্য শূন্য বা অবৈধ হতে পারবে না।'
         });
       }
 
@@ -1211,6 +1313,12 @@ export function createSanadPrepApp(options?: {
         senderNumber: cleanSenderNumber.slice(0, 20),
         transactionId: cleanTrxId,
         amount: authoritativeAmount,
+        originalPrice: pricing.originalPrice,
+        discountAmount: pricing.discountAmount,
+        finalPayableAmount: authoritativeAmount,
+        ...(pricing.appliedCouponCode ? { appliedCouponCode: pricing.appliedCouponCode } : {}),
+        ...(pricing.hasActiveDiscount && pricing.promoTitleBn ? { discountTitleBn: pricing.promoTitleBn } : {}),
+        ...(pricing.hasActiveDiscount && pricing.promoTitleEn ? { discountTitleEn: pricing.promoTitleEn } : {}),
         packageId: pkg.id,
         packageNameBn: pkg.nameBn,
         packageNameEn: pkg.nameEn,
@@ -1241,6 +1349,12 @@ export function createSanadPrepApp(options?: {
             senderNumber: newReq.senderNumber,
             transactionId: newReq.transactionId,
             amount: newReq.amount,
+            originalPrice: newReq.originalPrice,
+            discountAmount: newReq.discountAmount,
+            finalPayableAmount: newReq.finalPayableAmount,
+            ...(newReq.appliedCouponCode ? { appliedCouponCode: newReq.appliedCouponCode } : {}),
+            ...(newReq.discountTitleBn ? { discountTitleBn: newReq.discountTitleBn } : {}),
+            ...(newReq.discountTitleEn ? { discountTitleEn: newReq.discountTitleEn } : {}),
             packageId: newReq.packageId,
             packageNameBn: newReq.packageNameBn,
             packageNameEn: newReq.packageNameEn,
@@ -1440,6 +1554,12 @@ export function createSanadPrepApp(options?: {
             packageNameBn,
             packageNameEn,
             pricePaid: reqItem.amount,
+            ...(typeof reqItem.originalPrice === 'number' ? { originalPrice: reqItem.originalPrice } : {}),
+            ...(typeof reqItem.discountAmount === 'number' ? { discountAmount: reqItem.discountAmount } : {}),
+            ...(typeof reqItem.finalPayableAmount === 'number' ? { finalPayableAmount: reqItem.finalPayableAmount } : {}),
+            ...(reqItem.appliedCouponCode ? { appliedCouponCode: reqItem.appliedCouponCode } : {}),
+            ...(reqItem.discountTitleBn ? { discountTitleBn: reqItem.discountTitleBn } : {}),
+            ...(reqItem.discountTitleEn ? { discountTitleEn: reqItem.discountTitleEn } : {}),
             paymentRequestId: reqItem.id,
             paymentMethod: reqItem.method as 'bKash' | 'Nagad',
             transactionId: reqItem.transactionId,
@@ -1469,6 +1589,12 @@ export function createSanadPrepApp(options?: {
             packageNameBn: createdSub.packageNameBn,
             packageNameEn: createdSub.packageNameEn,
             pricePaid: createdSub.pricePaid,
+            ...(typeof createdSub.originalPrice === 'number' ? { originalPrice: createdSub.originalPrice } : {}),
+            ...(typeof createdSub.discountAmount === 'number' ? { discountAmount: createdSub.discountAmount } : {}),
+            ...(typeof createdSub.finalPayableAmount === 'number' ? { finalPayableAmount: createdSub.finalPayableAmount } : {}),
+            ...(createdSub.appliedCouponCode ? { appliedCouponCode: createdSub.appliedCouponCode } : {}),
+            ...(createdSub.discountTitleBn ? { discountTitleBn: createdSub.discountTitleBn } : {}),
+            ...(createdSub.discountTitleEn ? { discountTitleEn: createdSub.discountTitleEn } : {}),
             paymentRequestId: createdSub.paymentRequestId,
             paymentMethod: createdSub.paymentMethod,
             transactionId: createdSub.transactionId,
@@ -1577,6 +1703,12 @@ export function createSanadPrepApp(options?: {
         packageNameBn: reqItem.packageNameBn,
         packageNameEn: reqItem.packageNameEn,
         pricePaid: reqItem.amount,
+        ...(typeof reqItem.originalPrice === 'number' ? { originalPrice: reqItem.originalPrice } : {}),
+        ...(typeof reqItem.discountAmount === 'number' ? { discountAmount: reqItem.discountAmount } : {}),
+        ...(typeof reqItem.finalPayableAmount === 'number' ? { finalPayableAmount: reqItem.finalPayableAmount } : {}),
+        ...(reqItem.appliedCouponCode ? { appliedCouponCode: reqItem.appliedCouponCode } : {}),
+        ...(reqItem.discountTitleBn ? { discountTitleBn: reqItem.discountTitleBn } : {}),
+        ...(reqItem.discountTitleEn ? { discountTitleEn: reqItem.discountTitleEn } : {}),
         paymentRequestId: reqItem.id,
         paymentMethod: reqItem.method as 'bKash' | 'Nagad',
         transactionId: reqItem.transactionId,
@@ -1739,19 +1871,30 @@ export function createSanadPrepApp(options?: {
           db.collection('packages').get(),
           db.collection('config').doc('examDate').get()
         ]);
-        const packagesList = pkgSnap.docs.map(d => ({
-          id: d.id,
-          ...(d.data() as Omit<SubscriptionPackage, 'id'>)
-        }));
+        const mergedMap = new Map<string, SubscriptionPackage>();
+        for (const p of INITIAL_PACKAGES) {
+          mergedMap.set(p.id, { ...p });
+        }
+        for (const d of pkgSnap.docs) {
+          const p = { id: d.id, ...(d.data() as Omit<SubscriptionPackage, 'id'>) };
+          const prev = mergedMap.get(p.id);
+          mergedMap.set(p.id, prev ? { ...prev, ...p } : p);
+        }
         const examDateConfig = configSnap.exists
           ? { ...mirror.examDateConfig, ...(configSnap.data() as Partial<ExamDateConfig>) }
           : mirror.examDateConfig;
-        return res.json({ packages: packagesList, examDateConfig });
+        return res.json({
+          packages: sortPackagesByDisplayOrder(Array.from(mergedMap.values())),
+          examDateConfig
+        });
       }
       if (!allowMemoryFallback) {
         return res.status(503).json({ error: 'FIRESTORE_UNAVAILABLE' });
       }
-      return res.json({ packages: mirror.packages, examDateConfig: mirror.examDateConfig });
+      return res.json({
+        packages: sortPackagesByDisplayOrder(mirror.packages),
+        examDateConfig: mirror.examDateConfig
+      });
     } catch (err) {
       return sendRouteError(res, 'GET /api/admin/packages', err);
     }
@@ -1759,7 +1902,7 @@ export function createSanadPrepApp(options?: {
 
   app.post('/api/admin/packages/update', requireFirebaseAuth, requireOwnerAdmin, async (req: AuthenticatedRequest, res) => {
     try {
-      const { id, price, durationDays, isActive } = req.body || {};
+      const { id, price, durationDays, isActive, popular, featuresBn, featuresEn } = req.body || {};
       if (!id || typeof id !== 'string' || !id.trim()) {
         return res.status(400).json({ error: 'INVALID_PACKAGE_ID', message: 'Package id is required' });
       }
@@ -1789,6 +1932,9 @@ export function createSanadPrepApp(options?: {
           ...(price !== undefined ? { price: Number(price) } : {}),
           ...(durationDays !== undefined ? { durationDays: Number(durationDays) } : {}),
           ...(isActive !== undefined ? { isActive: Boolean(isActive) } : {}),
+          ...(popular !== undefined ? { popular: Boolean(popular) } : {}),
+          ...(Array.isArray(featuresBn) ? { featuresBn: featuresBn.map(String) } : {}),
+          ...(Array.isArray(featuresEn) ? { featuresEn: featuresEn.map(String) } : {}),
           updatedAt: new Date().toISOString()
         };
 
@@ -1826,6 +1972,9 @@ export function createSanadPrepApp(options?: {
       if (price !== undefined) pkg.price = Number(price);
       if (durationDays !== undefined) pkg.durationDays = Number(durationDays);
       if (isActive !== undefined) pkg.isActive = Boolean(isActive);
+      if (popular !== undefined) pkg.popular = Boolean(popular);
+      if (Array.isArray(featuresBn)) pkg.featuresBn = featuresBn.map(String);
+      if (Array.isArray(featuresEn)) pkg.featuresEn = featuresEn.map(String);
       pkg.updatedAt = new Date().toISOString();
 
       if (pkg.id === 'pkg_exam_pass' && price !== undefined) {
@@ -1844,6 +1993,207 @@ export function createSanadPrepApp(options?: {
       return res.json({ success: true, package: pkg });
     } catch (err) {
       return sendRouteError(res, 'POST /api/admin/packages/update', err);
+    }
+  });
+
+  app.post('/api/admin/packages/:id/details', requireFirebaseAuth, requireOwnerAdmin, async (req: AuthenticatedRequest, res) => {
+    try {
+      const id = decodeURIComponent(String(req.params.id || '')).trim();
+      if (!id || !isCanonicalPackageId(id)) {
+        return res.status(404).json({ error: 'PACKAGE_NOT_FOUND', message: 'Canonical subscription package not found.' });
+      }
+      const body = (req.body || {}) as Record<string, unknown>;
+      if (body.id !== undefined && String(body.id).trim() !== id) {
+        return res.status(400).json({ error: 'IMMUTABLE_PACKAGE_ID', message: 'Canonical package ID cannot be altered.' });
+      }
+
+      const nowIso = new Date().toISOString();
+
+      if (useFirestore()) {
+        const pkgSnap = await db.collection('packages').get();
+        const mergedMap = new Map<string, SubscriptionPackage>();
+        for (const p of INITIAL_PACKAGES) {
+          mergedMap.set(p.id, { ...p, featuresBn: [...p.featuresBn], featuresEn: [...p.featuresEn] });
+        }
+        for (const d of pkgSnap.docs) {
+          const p = { id: d.id, ...(d.data() as Omit<SubscriptionPackage, 'id'>) };
+          const prev = mergedMap.get(p.id);
+          mergedMap.set(p.id, prev ? { ...prev, ...p } : p);
+        }
+        const existing = mergedMap.get(id);
+        if (!existing) {
+          return res.status(404).json({ error: 'PACKAGE_NOT_FOUND', message: 'Package not found.' });
+        }
+        const validation = validatePackageDetailsPatch({
+          packageId: id,
+          patch: body,
+          existingPackage: existing,
+          allPackages: Array.from(mergedMap.values())
+        });
+        if (!validation.ok) {
+          return res.status(validation.status).json({ error: validation.code, message: validation.message });
+        }
+        const updatedPkg: SubscriptionPackage = { ...validation.updated, updatedAt: nowIso };
+        const batch = db.batch();
+        batch.set(db.collection('packages').doc(id), updatedPkg, { merge: true });
+        if (updatedPkg.id === 'pkg_exam_pass' && body.price !== undefined) {
+          batch.set(
+            db.collection('config').doc('examDate'),
+            { examPassPrice: Number(updatedPkg.price), lastUpdated: nowIso },
+            { merge: true }
+          );
+        }
+        const auditEntry: AuditLog = {
+          id: `log_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+          userId: req.authUser!.uid,
+          userName: req.authUser!.email || 'Owner Admin',
+          action: 'UPDATE_PACKAGE_DETAILS',
+          details: `Updated package ${updatedPkg.id} ("${updatedPkg.nameEn}", order=${updatedPkg.displayOrder}): Price=${updatedPkg.price}, Active=${updatedPkg.isActive}`,
+          timestamp: nowIso
+        };
+        batch.set(db.collection('auditLogs').doc(auditEntry.id), auditEntry);
+        await batch.commit();
+        return res.json({ success: true, package: updatedPkg });
+      }
+
+      if (!allowMemoryFallback) {
+        return res.status(503).json({ error: 'FIRESTORE_UNAVAILABLE' });
+      }
+      const existing = mirror.packages.find(p => p.id === id);
+      if (!existing) {
+        return res.status(404).json({ error: 'PACKAGE_NOT_FOUND', message: 'Package not found.' });
+      }
+      const validation = validatePackageDetailsPatch({
+        packageId: id,
+        patch: body,
+        existingPackage: existing,
+        allPackages: mirror.packages
+      });
+      if (!validation.ok) {
+        return res.status(validation.status).json({ error: validation.code, message: validation.message });
+      }
+      const updatedPkg: SubscriptionPackage = { ...validation.updated, updatedAt: nowIso };
+      mirror.packages = mirror.packages.map(p => (p.id === id ? updatedPkg : p));
+      if (updatedPkg.id === 'pkg_exam_pass' && body.price !== undefined) {
+        mirror.examDateConfig.examPassPrice = Number(updatedPkg.price);
+      }
+      mirror.auditLogs.unshift({
+        id: `log_${Date.now()}`,
+        userId: req.authUser!.uid,
+        userName: req.authUser!.email || 'Owner Admin',
+        action: 'UPDATE_PACKAGE_DETAILS',
+        details: `Updated package ${updatedPkg.id} ("${updatedPkg.nameEn}", order=${updatedPkg.displayOrder})`,
+        timestamp: nowIso
+      });
+      return res.json({ success: true, package: updatedPkg });
+    } catch (err) {
+      return sendRouteError(res, 'POST /api/admin/packages/:id/details', err);
+    }
+  });
+
+  app.post('/api/admin/packages/:id/discount', requireFirebaseAuth, requireOwnerAdmin, async (req: AuthenticatedRequest, res) => {
+    try {
+      const id = decodeURIComponent(String(req.params.id || '')).trim();
+      if (!id || !isCanonicalPackageId(id)) {
+        return res.status(404).json({ error: 'PACKAGE_NOT_FOUND', message: 'Canonical subscription package not found.' });
+      }
+      const body = (req.body || {}) as Record<string, unknown>;
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+
+      if (useFirestore()) {
+        const [pkgSnap, configSnap] = await Promise.all([
+          db.collection('packages').doc(id).get(),
+          db.collection('config').doc('examDate').get()
+        ]);
+        const baseline = INITIAL_PACKAGES.find(p => p.id === id);
+        const existing = pkgSnap.exists
+          ? ({ ...(baseline || {}), id: pkgSnap.id, ...(pkgSnap.data() as Omit<SubscriptionPackage, 'id'>) } as SubscriptionPackage)
+          : baseline
+          ? { ...baseline }
+          : undefined;
+        if (!existing) {
+          return res.status(404).json({ error: 'PACKAGE_NOT_FOUND', message: 'Package not found.' });
+        }
+        const examPassPrice = configSnap.exists ? (configSnap.data()?.examPassPrice as number | undefined) : undefined;
+        const originalPrice = resolveBasePackagePrice(existing, examPassPrice);
+        const discountValidation =
+          body.clear === true
+            ? {
+                ok: true as const,
+                discount: { enabled: false, discountType: 'percentage' as const, discountValue: 0, updatedAt: nowIso }
+              }
+            : validatePackageDiscountInput(body, originalPrice);
+        if (!discountValidation.ok) {
+          return res.status(400).json({ error: discountValidation.code, message: discountValidation.message });
+        }
+        const updatedPkg: SubscriptionPackage = {
+          ...existing,
+          discount: { ...discountValidation.discount, updatedAt: nowIso },
+          updatedAt: nowIso
+        };
+        const preview = computeEffectivePackagePrice({
+          pkg: updatedPkg,
+          examPassPrice,
+          couponCode: updatedPkg.discount?.couponCode,
+          nowMs
+        });
+        const auditEntry: AuditLog = {
+          id: `log_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+          userId: req.authUser!.uid,
+          userName: req.authUser!.email || 'Owner Admin',
+          action: updatedPkg.discount?.enabled ? 'UPDATE_PACKAGE_DISCOUNT' : 'DISABLE_PACKAGE_DISCOUNT',
+          details: `Discount update on ${id}: preview=৳${preview.finalPrice} (from ৳${originalPrice})`,
+          timestamp: nowIso
+        };
+        const batch = db.batch();
+        batch.set(db.collection('packages').doc(id), updatedPkg, { merge: true });
+        batch.set(db.collection('auditLogs').doc(auditEntry.id), auditEntry);
+        await batch.commit();
+        return res.json({ success: true, package: updatedPkg, pricingPreview: preview });
+      }
+
+      if (!allowMemoryFallback) {
+        return res.status(503).json({ error: 'FIRESTORE_UNAVAILABLE' });
+      }
+      const existing = mirror.packages.find(p => p.id === id);
+      if (!existing) {
+        return res.status(404).json({ error: 'PACKAGE_NOT_FOUND', message: 'Package not found.' });
+      }
+      const originalPrice = resolveBasePackagePrice(existing, mirror.examDateConfig.examPassPrice);
+      const discountValidation =
+        body.clear === true
+          ? {
+              ok: true as const,
+              discount: { enabled: false, discountType: 'percentage' as const, discountValue: 0, updatedAt: nowIso }
+            }
+          : validatePackageDiscountInput(body, originalPrice);
+      if (!discountValidation.ok) {
+        return res.status(400).json({ error: discountValidation.code, message: discountValidation.message });
+      }
+      const updatedPkg: SubscriptionPackage = {
+        ...existing,
+        discount: { ...discountValidation.discount, updatedAt: nowIso },
+        updatedAt: nowIso
+      };
+      mirror.packages = mirror.packages.map(p => (p.id === id ? updatedPkg : p));
+      const preview = computeEffectivePackagePrice({
+        pkg: updatedPkg,
+        examPassPrice: mirror.examDateConfig.examPassPrice,
+        couponCode: updatedPkg.discount?.couponCode,
+        nowMs
+      });
+      mirror.auditLogs.unshift({
+        id: `log_${Date.now()}`,
+        userId: req.authUser!.uid,
+        userName: req.authUser!.email || 'Owner Admin',
+        action: updatedPkg.discount?.enabled ? 'UPDATE_PACKAGE_DISCOUNT' : 'DISABLE_PACKAGE_DISCOUNT',
+        details: `Discount update on ${id}: preview=৳${preview.finalPrice} (from ৳${originalPrice})`,
+        timestamp: nowIso
+      });
+      return res.json({ success: true, package: updatedPkg, pricingPreview: preview });
+    } catch (err) {
+      return sendRouteError(res, 'POST /api/admin/packages/:id/discount', err);
     }
   });
 
@@ -3615,6 +3965,527 @@ export function createSanadPrepApp(options?: {
       return res.json({ results: list });
     } catch (err) {
       return sendRouteError(res, 'GET /api/exams/results', err);
+    }
+  });
+
+  // ---------------------------------------------------------
+  // FEATURE 1: PREVIOUS YEAR QUESTION PRACTICE (Isolated from 3000 bank & snapshots)
+  // ---------------------------------------------------------
+  const loadAuthoritativePyqPool = async (): Promise<PreviousYearQuestion[]> => {
+    if (useFirestore()) {
+      const [qSnap, kSnap] = await Promise.all([
+        db.collection('previousYearQuestions').get(),
+        db.collection('previousYearQuestionKeys').get()
+      ]);
+      const keyMap = new Map<string, Record<string, unknown>>();
+      kSnap.docs.forEach(d => keyMap.set(d.id, d.data() as Record<string, unknown>));
+      return qSnap.docs
+        .map(d => {
+          const data = d.data() as Record<string, unknown>;
+          const k = keyMap.get(d.id);
+          return {
+            ...(data as unknown as PreviousYearQuestion),
+            id: d.id,
+            correctOptionIndex:
+              typeof k?.correctOptionIndex === 'number'
+                ? k.correctOptionIndex
+                : Number(data.correctOptionIndex ?? 0),
+            explanationBn: String(k?.explanationBn ?? data.explanationBn ?? ''),
+            explanationEn: String(k?.explanationEn ?? data.explanationEn ?? ''),
+            legalReference: String(k?.legalReference ?? data.legalReference ?? '')
+          };
+        })
+        .filter(q => q.status === 'published' && Number(q.examYear) >= MIN_PREVIOUS_EXAM_YEAR);
+    }
+    return mirror.previousYearQuestions.filter(
+      q => q.status === 'published' && Number(q.examYear) >= MIN_PREVIOUS_EXAM_YEAR
+    );
+  };
+
+  app.get('/api/previous-year-practice/meta', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {
+    try {
+      const pool = await loadAuthoritativePyqPool();
+      const subjectCounts: Record<string, number> = {};
+      for (const s of INITIAL_SUBJECTS) subjectCounts[s.id] = 0;
+      const yearCounts: Record<number, number> = {};
+      const subjectYearCounts: Record<string, Record<number, number>> = {};
+      const yearSet = new Set<number>();
+
+      for (const q of pool) {
+        const yr = Number(q.examYear);
+        yearSet.add(yr);
+        subjectCounts[q.subjectId] = (subjectCounts[q.subjectId] || 0) + 1;
+        yearCounts[yr] = (yearCounts[yr] || 0) + 1;
+        if (!subjectYearCounts[q.subjectId]) subjectYearCounts[q.subjectId] = {};
+        subjectYearCounts[q.subjectId][yr] = (subjectYearCounts[q.subjectId][yr] || 0) + 1;
+      }
+
+      const attempts = useFirestore()
+        ? (await db.collection('pyqPracticeAttempts').where('userId', '==', req.authUser!.uid).get()).docs.map(
+            d => d.data() as PreviousYearPracticeAttempt
+          )
+        : mirror.pyqPracticeAttempts.filter(a => a.userId === req.authUser!.uid);
+      const totalAnswered = attempts.reduce((acc, a) => acc + a.correctCount + a.incorrectCount, 0);
+      const totalCorrect = attempts.reduce((acc, a) => acc + a.correctCount, 0);
+
+      return res.json({
+        availableYears: Array.from(yearSet).sort((a, b) => b - a),
+        subjectCounts,
+        yearCounts,
+        subjectYearCounts,
+        totalPublished: pool.length,
+        userStats: {
+          totalAttempts: attempts.length,
+          totalAnswered,
+          totalCorrect,
+          accuracy: totalAnswered > 0 ? Math.round((totalCorrect / totalAnswered) * 100) : 0
+        }
+      });
+    } catch (err) {
+      return sendRouteError(res, 'GET /api/previous-year-practice/meta', err);
+    }
+  });
+
+  app.get('/api/previous-year-practice/questions', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {
+    try {
+      const subjectId = typeof req.query.subjectId === 'string' ? req.query.subjectId.trim() : '';
+      const validSubjects = new Set(INITIAL_SUBJECTS.map(s => s.id));
+      if (subjectId && subjectId !== 'all' && !validSubjects.has(subjectId)) {
+        return res.status(400).json({ error: 'INVALID_SUBJECT_ID', message: 'Invalid subjectId.' });
+      }
+
+      const rawYears =
+        typeof req.query.years === 'string' && req.query.years.trim()
+          ? req.query.years.trim()
+          : typeof req.query.year === 'string' && req.query.year.trim()
+          ? req.query.year.trim()
+          : 'all';
+      const selectedYears: number[] = [];
+      if (rawYears.toLowerCase() !== 'all') {
+        for (const part of rawYears.split(',').map(p => p.trim()).filter(Boolean)) {
+          const yr = Number(part);
+          if (!Number.isInteger(yr) || yr < MIN_PREVIOUS_EXAM_YEAR || yr > MAX_PREVIOUS_EXAM_YEAR) {
+            return res.status(400).json({ error: 'INVALID_EXAM_YEAR', message: `Year must be >= ${MIN_PREVIOUS_EXAM_YEAR}.` });
+          }
+          if (!selectedYears.includes(yr)) selectedYears.push(yr);
+        }
+      }
+
+      const difficulty = typeof req.query.difficulty === 'string' ? req.query.difficulty.trim() : '';
+      let list = await loadAuthoritativePyqPool();
+      if (subjectId && subjectId !== 'all') list = list.filter(q => q.subjectId === subjectId);
+      if (selectedYears.length > 0) list = list.filter(q => selectedYears.includes(Number(q.examYear)));
+      if (difficulty && difficulty !== 'all') list = list.filter(q => q.difficulty === (difficulty as QuestionDifficulty));
+
+      list.sort((a, b) => Number(b.examYear) - Number(a.examYear) || a.id.localeCompare(b.id));
+      const limit = Math.min(200, Math.max(1, Number(req.query.limit || 100) || 100));
+      const offset = Math.max(0, Number(req.query.offset || 0) || 0);
+      const sliced = list.slice(offset, offset + limit).map(({ correctOptionIndex: _c, explanationBn: _eb, explanationEn: _ee, ...rest }) => rest);
+
+      return res.json({
+        questions: sliced,
+        total: list.length,
+        limit,
+        offset,
+        hasMore: offset + sliced.length < list.length
+      });
+    } catch (err) {
+      return sendRouteError(res, 'GET /api/previous-year-practice/questions', err);
+    }
+  });
+
+  app.post('/api/previous-year-practice/check', requireFirebaseAuth, practiceCheckRateLimiter, authenticateSession, async (req: AuthenticatedRequest, res) => {
+    try {
+      const { questionId, selectedOption } = req.body || {};
+      const cleanId = typeof questionId === 'string' ? questionId.trim() : '';
+      if (!cleanId || typeof selectedOption !== 'number' || !Number.isInteger(selectedOption) || selectedOption < 0 || selectedOption > 3) {
+        return res.status(400).json({ error: 'INVALID_REQUEST', message: 'Valid questionId and integer selectedOption (0-3) are required.' });
+      }
+      const pool = await loadAuthoritativePyqPool();
+      const q = pool.find(item => item.id === cleanId);
+      if (!q) {
+        return res.status(404).json({ error: 'QUESTION_NOT_FOUND', message: 'Published previous year question not found.' });
+      }
+      return res.json({
+        success: true,
+        questionId: q.id,
+        isCorrect: selectedOption === q.correctOptionIndex,
+        correctOptionIndex: q.correctOptionIndex,
+        explanationBn: q.explanationBn || '',
+        explanationEn: q.explanationEn || q.explanationBn || '',
+        legalReference: q.legalReference || ''
+      });
+    } catch (err) {
+      return sendRouteError(res, 'POST /api/previous-year-practice/check', err);
+    }
+  });
+
+  app.post('/api/previous-year-practice/attempts', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {
+    try {
+      const { subjectId = 'all', answers, years: reqYears, totalQuestionsPool, startedAt } = req.body || {};
+      if (!answers || typeof answers !== 'object' || Array.isArray(answers)) {
+        return res.status(400).json({ error: 'INVALID_ANSWERS', message: 'answers object is required.' });
+      }
+      const pool = await loadAuthoritativePyqPool();
+      const poolMap = new Map(pool.map(q => [q.id, q]));
+      const entries = Object.entries(answers as Record<string, unknown>);
+      if (entries.length === 0 || entries.length > 200) {
+        return res.status(400).json({ error: 'INVALID_ANSWERS', message: 'Submit between 1 and 200 answers.' });
+      }
+
+      let correctCount = 0;
+      let incorrectCount = 0;
+      const yearSet = new Set<number>();
+      const items: PreviousYearPracticeAttemptItem[] = [];
+      for (const [qId, opt] of entries) {
+        const option = Number(opt);
+        if (!Number.isInteger(option) || option < 0 || option > 3) {
+          return res.status(400).json({ error: 'INVALID_ANSWERS', message: 'Invalid option index.' });
+        }
+        const row = poolMap.get(String(qId));
+        if (!row) continue;
+        if (subjectId !== 'all' && row.subjectId !== subjectId) continue;
+        const isCorrect = option === row.correctOptionIndex;
+        if (isCorrect) correctCount++;
+        else incorrectCount++;
+        yearSet.add(Number(row.examYear));
+        items.push({
+          questionId: row.id,
+          examYear: Number(row.examYear),
+          subjectId: row.subjectId,
+          selectedOption: option,
+          correctOptionIndex: row.correctOptionIndex,
+          isCorrect,
+          explanationBn: row.explanationBn || '',
+          explanationEn: row.explanationEn || row.explanationBn || '',
+          legalReference: row.legalReference || '',
+          questionBn: row.questionBn,
+          questionEn: row.questionEn || row.questionBn,
+          optionsBn: row.optionsBn,
+          optionsEn: row.optionsEn && row.optionsEn.length === 4 ? row.optionsEn : row.optionsBn
+        });
+      }
+
+      if (items.length === 0) {
+        return res.status(400).json({ error: 'NO_VALID_QUESTIONS', message: 'No matching published previous year questions.' });
+      }
+
+      const nowIso = new Date().toISOString();
+      const totalQuestions =
+        typeof totalQuestionsPool === 'number' && totalQuestionsPool >= items.length
+          ? Math.min(500, Math.round(totalQuestionsPool))
+          : items.length;
+      const subjectInfo = INITIAL_SUBJECTS.find(s => s.id === subjectId);
+      const attempt: PreviousYearPracticeAttempt = {
+        id: `pyq_att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        userId: req.authUser!.uid,
+        subjectId: String(subjectId),
+        subjectNameBn: subjectId === 'all' ? 'সকল বিষয়' : subjectInfo?.nameBn || String(subjectId),
+        subjectNameEn: subjectId === 'all' ? 'All Subjects' : subjectInfo?.nameEn || String(subjectId),
+        years:
+          Array.isArray(reqYears) && reqYears.length > 0
+            ? reqYears.map(Number).filter(Number.isInteger)
+            : Array.from(yearSet).sort((a, b) => b - a),
+        totalQuestions,
+        correctCount,
+        incorrectCount,
+        unansweredCount: Math.max(0, totalQuestions - items.length),
+        netScore: Number((correctCount - incorrectCount * 0.25).toFixed(2)),
+        accuracyPercentage: Math.round((correctCount / items.length) * 100),
+        startedAt: typeof startedAt === 'string' && !isNaN(Date.parse(startedAt)) ? startedAt : nowIso,
+        submittedAt: nowIso,
+        status: 'completed',
+        items
+      };
+
+      if (useFirestore()) {
+        await db.collection('pyqPracticeAttempts').doc(attempt.id).set(attempt);
+      } else {
+        mirror.pyqPracticeAttempts.unshift(attempt);
+      }
+      return res.json({ success: true, attempt });
+    } catch (err) {
+      return sendRouteError(res, 'POST /api/previous-year-practice/attempts', err);
+    }
+  });
+
+  app.get('/api/previous-year-practice/history', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {
+    try {
+      const subjectId = typeof req.query.subjectId === 'string' ? req.query.subjectId.trim() : '';
+      let attempts: PreviousYearPracticeAttempt[];
+      if (useFirestore()) {
+        const snap = await db.collection('pyqPracticeAttempts').where('userId', '==', req.authUser!.uid).get();
+        attempts = snap.docs.map(d => d.data() as PreviousYearPracticeAttempt);
+      } else {
+        attempts = mirror.pyqPracticeAttempts.filter(a => a.userId === req.authUser!.uid);
+      }
+      if (subjectId && subjectId !== 'all') {
+        attempts = attempts.filter(a => a.subjectId === subjectId);
+      }
+      attempts.sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt));
+      return res.json({ attempts: attempts.slice(0, 50) });
+    } catch (err) {
+      return sendRouteError(res, 'GET /api/previous-year-practice/history', err);
+    }
+  });
+
+  app.get('/api/previous-year-practice/history/:id', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {
+    try {
+      const id = decodeURIComponent(String(req.params.id || '')).trim();
+      const attempt = useFirestore()
+        ? ((await db.collection('pyqPracticeAttempts').doc(id).get()).data() as PreviousYearPracticeAttempt | undefined)
+        : mirror.pyqPracticeAttempts.find(a => a.id === id);
+      if (!attempt) {
+        return res.status(404).json({ error: 'NOT_FOUND', message: 'Practice attempt not found.' });
+      }
+      if (attempt.userId !== req.authUser!.uid && !isOwnerUser(req.authUser)) {
+        return res.status(403).json({ error: 'FORBIDDEN', message: 'Cannot access another student attempt.' });
+      }
+      return res.json({ attempt });
+    } catch (err) {
+      return sendRouteError(res, 'GET /api/previous-year-practice/history/:id', err);
+    }
+  });
+
+  // ---------------------------------------------------------
+  // FEATURE 2: ADMIN NOTICE & ANNOUNCEMENT MANAGEMENT + STUDENT FEED
+  // ---------------------------------------------------------
+  const isNoticeVisibleExpress = (notice: AdminNotice, nowMs: number, isPro: boolean, activePkgId?: string | null) => {
+    if (notice.status === 'draft' || notice.status === 'unpublished') return false;
+    if (notice.status === 'scheduled') {
+      if (!notice.scheduledAt) return false;
+      const schedMs = Date.parse(notice.scheduledAt);
+      if (!Number.isFinite(schedMs) || schedMs > nowMs) return false;
+    } else if (notice.status === 'published' && notice.scheduledAt) {
+      const schedMs = Date.parse(notice.scheduledAt);
+      if (Number.isFinite(schedMs) && schedMs > nowMs) return false;
+    }
+    if (notice.audienceType === 'all') return true;
+    if (notice.audienceType === 'pro') return isPro;
+    if (notice.audienceType === 'free') return !isPro;
+    if (notice.audienceType === 'package') return isPro && Boolean(notice.audiencePackageId) && activePkgId === notice.audiencePackageId;
+    return false;
+  };
+
+  app.get('/api/admin/notices', requireFirebaseAuth, requireOwnerAdmin, async (_req, res) => {
+    try {
+      const nowMs = Date.now();
+      let notices: AdminNotice[] = [];
+      if (useFirestore()) {
+        const [nSnap, rSnap] = await Promise.all([db.collection('notices').get(), db.collection('noticeReads').get()]);
+        const readCounts: Record<string, number> = {};
+        rSnap.forEach(d => {
+          const nid = String(d.data()?.noticeId || '');
+          if (nid) readCounts[nid] = (readCounts[nid] || 0) + 1;
+        });
+        notices = nSnap.docs.map(d => ({ ...(d.data() as AdminNotice), id: d.id, readCount: readCounts[d.id] || 0 }));
+      } else {
+        notices = mirror.notices.map(n => ({ ...n, readCount: (mirror.noticeReads[n.id] || []).length }));
+      }
+      notices.sort((a, b) => Number(b.isPinned) - Number(a.isPinned) || Date.parse(b.createdAt) - Date.parse(a.createdAt));
+      return res.json({
+        notices,
+        stats: {
+          total: notices.length,
+          published: notices.filter(n => n.status === 'published' && (!n.scheduledAt || Date.parse(n.scheduledAt) <= nowMs)).length,
+          scheduled: notices.filter(n => n.status === 'scheduled' || (n.status === 'published' && Boolean(n.scheduledAt) && Date.parse(n.scheduledAt!) > nowMs)).length,
+          draft: notices.filter(n => n.status === 'draft').length,
+          unpublished: notices.filter(n => n.status === 'unpublished').length,
+          totalReads: notices.reduce((acc, n) => acc + Number(n.readCount || 0), 0)
+        }
+      });
+    } catch (err) {
+      return sendRouteError(res, 'GET /api/admin/notices', err);
+    }
+  });
+
+  app.post('/api/admin/notices', requireFirebaseAuth, requireOwnerAdmin, async (req: AuthenticatedRequest, res) => {
+    try {
+      const body = req.body || {};
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const titleBn = String(body.titleBn || body.titleEn || '').trim().slice(0, 160);
+      const titleEn = String(body.titleEn || body.titleBn || '').trim().slice(0, 160);
+      const messageBn = String(body.messageBn || body.messageEn || '').trim().slice(0, 4000);
+      const messageEn = String(body.messageEn || body.messageBn || '').trim().slice(0, 4000);
+      if (titleBn.length < 2 || messageBn.length < 2) {
+        return res.status(400).json({ error: 'INVALID_NOTICE', message: 'Notice title and message (>=2 chars) are required.' });
+      }
+      const category = String(body.category || 'general_announcement').trim() as NoticeCategory;
+      const audienceType = String(body.audienceType || 'all').trim() as NoticeAudienceType;
+      const audiencePackageId = audienceType === 'package' && typeof body.audiencePackageId === 'string' ? body.audiencePackageId.trim() : undefined;
+      if (audienceType === 'package' && (!audiencePackageId || !isCanonicalPackageId(audiencePackageId))) {
+        return res.status(400).json({ error: 'INVALID_AUDIENCE_PACKAGE', message: 'Valid canonical packageId required.' });
+      }
+      let status = String(body.status || 'published').trim() as NoticeStatus;
+      let scheduledAt: string | undefined;
+      if (body.scheduledAt) {
+        const parsed = new Date(String(body.scheduledAt));
+        if (isNaN(parsed.getTime())) {
+          return res.status(400).json({ error: 'INVALID_SCHEDULE_DATE', message: 'Invalid scheduledAt datetime.' });
+        }
+        scheduledAt = parsed.toISOString();
+        if (status === 'published' && parsed.getTime() > nowMs) status = 'scheduled';
+      }
+      const rawId = typeof body.id === 'string' && body.id.trim() ? body.id.trim() : `notice_${nowMs}_${Math.random().toString(36).slice(2, 7)}`;
+      const existing = useFirestore()
+        ? ((await db.collection('notices').doc(rawId).get()).data() as AdminNotice | undefined)
+        : mirror.notices.find(n => n.id === rawId);
+      const isDueNow = status === 'published' || (status === 'scheduled' && Boolean(scheduledAt) && Date.parse(scheduledAt!) <= nowMs);
+      const notice: AdminNotice = {
+        id: rawId,
+        titleBn,
+        titleEn,
+        messageBn,
+        messageEn,
+        category,
+        audienceType,
+        ...(audiencePackageId ? { audiencePackageId } : {}),
+        status,
+        ...(scheduledAt ? { scheduledAt } : {}),
+        ...(isDueNow ? { publishedAt: existing?.publishedAt || nowIso } : existing?.publishedAt ? { publishedAt: existing.publishedAt } : {}),
+        isPinned: Boolean(body.isPinned),
+        sendPush: Boolean(body.sendPush),
+        createdAt: existing?.createdAt || nowIso,
+        updatedAt: nowIso,
+        createdBy: existing?.createdBy || req.authUser!.email || req.authUser!.uid
+      };
+      if (useFirestore()) {
+        await db.collection('notices').doc(notice.id).set(notice);
+      } else {
+        const idx = mirror.notices.findIndex(n => n.id === notice.id);
+        if (idx >= 0) mirror.notices[idx] = notice;
+        else mirror.notices.unshift(notice);
+      }
+      return res.json({ success: true, notice, pushSummary: { attempted: 0, sent: 0 } });
+    } catch (err) {
+      return sendRouteError(res, 'POST /api/admin/notices', err);
+    }
+  });
+
+  app.post('/api/admin/notices/:id/:action(publish|unpublish)', requireFirebaseAuth, requireOwnerAdmin, async (req: AuthenticatedRequest, res) => {
+    try {
+      const id = decodeURIComponent(String(req.params.id || '')).trim();
+      const action = String(req.params.action) as 'publish' | 'unpublish';
+      const nowIso = new Date().toISOString();
+      const existing = useFirestore()
+        ? ((await db.collection('notices').doc(id).get()).data() as AdminNotice | undefined)
+        : mirror.notices.find(n => n.id === id);
+      if (!existing) {
+        return res.status(404).json({ error: 'NOTICE_NOT_FOUND', message: 'Notice not found.' });
+      }
+      const updated: AdminNotice = {
+        ...existing,
+        status: action === 'publish' ? 'published' : 'unpublished',
+        ...(action === 'publish' ? { publishedAt: nowIso } : {}),
+        updatedAt: nowIso
+      };
+      if (action === 'publish') delete updated.scheduledAt;
+      if (useFirestore()) {
+        await db.collection('notices').doc(id).set(updated);
+      } else {
+        mirror.notices = mirror.notices.map(n => (n.id === id ? updated : n));
+      }
+      return res.json({ success: true, notice: updated, pushSummary: { attempted: 0, sent: 0 } });
+    } catch (err) {
+      return sendRouteError(res, 'POST /api/admin/notices/:id/action', err);
+    }
+  });
+
+  app.delete('/api/admin/notices/:id', requireFirebaseAuth, requireOwnerAdmin, async (req: AuthenticatedRequest, res) => {
+    try {
+      const id = decodeURIComponent(String(req.params.id || '')).trim();
+      if (useFirestore()) {
+        const snap = await db.collection('notices').doc(id).get();
+        if (!snap.exists) return res.status(404).json({ error: 'NOTICE_NOT_FOUND', message: 'Notice not found.' });
+        await db.collection('notices').doc(id).delete();
+      } else {
+        const exists = mirror.notices.some(n => n.id === id);
+        if (!exists) return res.status(404).json({ error: 'NOTICE_NOT_FOUND', message: 'Notice not found.' });
+        mirror.notices = mirror.notices.filter(n => n.id !== id);
+        delete mirror.noticeReads[id];
+      }
+      return res.json({ success: true, deletedId: id });
+    } catch (err) {
+      return sendRouteError(res, 'DELETE /api/admin/notices/:id', err);
+    }
+  });
+
+  app.get('/api/notices', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {
+    try {
+      const uid = req.authUser!.uid;
+      const nowMs = Date.now();
+      const subCheck = await checkUserHasActiveSubscription(uid, mirror, db, allowMemoryFallback, useFirestore());
+      const activePkgId = subCheck.activeSubscription?.packageId || null;
+      let rawNotices: AdminNotice[] = [];
+      const readSet = new Set<string>();
+      if (useFirestore()) {
+        const [nSnap, rSnap] = await Promise.all([
+          db.collection('notices').get(),
+          db.collection('noticeReads').where('userId', '==', uid).get()
+        ]);
+        rawNotices = nSnap.docs.map(d => ({ ...(d.data() as AdminNotice), id: d.id }));
+        rSnap.forEach(d => {
+          const nid = String(d.data()?.noticeId || '');
+          if (nid) readSet.add(nid);
+        });
+      } else {
+        rawNotices = mirror.notices;
+        for (const [nid, uids] of Object.entries(mirror.noticeReads)) {
+          if (uids.includes(uid)) readSet.add(nid);
+        }
+      }
+      const visible = rawNotices
+        .filter(n => isNoticeVisibleExpress(n, nowMs, subCheck.active, activePkgId))
+        .map(n => ({ ...n, isRead: readSet.has(n.id) }))
+        .sort((a, b) => Number(b.isPinned) - Number(a.isPinned) || Date.parse(b.publishedAt || b.createdAt) - Date.parse(a.publishedAt || a.createdAt));
+      return res.json({ notices: visible, unreadCount: visible.filter(n => !n.isRead).length });
+    } catch (err) {
+      return sendRouteError(res, 'GET /api/notices', err);
+    }
+  });
+
+  app.post('/api/notices/:id/read', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {
+    try {
+      const id = decodeURIComponent(String(req.params.id || '')).trim();
+      const uid = req.authUser!.uid;
+      const nowIso = new Date().toISOString();
+      if (useFirestore()) {
+        await db.collection('noticeReads').doc(`${id}_${uid}`).set({ noticeId: id, userId: uid, readAt: nowIso }, { merge: true });
+      } else {
+        const arr = mirror.noticeReads[id] || [];
+        if (!arr.includes(uid)) mirror.noticeReads[id] = [...arr, uid];
+      }
+      return res.json({ success: true, noticeId: id, readAt: nowIso });
+    } catch (err) {
+      return sendRouteError(res, 'POST /api/notices/:id/read', err);
+    }
+  });
+
+  app.post('/api/notifications/token', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {
+    try {
+      const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+      if (token.length < 10) {
+        return res.status(400).json({ error: 'INVALID_NOTIFICATION_TOKEN', message: 'Valid token is required.' });
+      }
+      const nowIso = new Date().toISOString();
+      const platform = typeof req.body?.platform === 'string' ? req.body.platform.slice(0, 32) : 'web';
+      if (useFirestore()) {
+        await db.collection('pushTokens').doc(`${req.authUser!.uid}_${token.slice(-16)}`).set({
+          userId: req.authUser!.uid,
+          token,
+          platform,
+          updatedAt: nowIso
+        });
+      } else {
+        mirror.pushTokens = [
+          ...mirror.pushTokens.filter(t => !(t.userId === req.authUser!.uid && t.token === token)),
+          { userId: req.authUser!.uid, token, platform, updatedAt: nowIso }
+        ];
+      }
+      return res.json({ success: true });
+    } catch (err) {
+      return sendRouteError(res, 'POST /api/notifications/token', err);
     }
   });
 

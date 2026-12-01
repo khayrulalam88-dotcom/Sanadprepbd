@@ -20,6 +20,12 @@ export interface UserSubscription {
   validityType: 'days' | 'exam_date';
   status: 'active' | 'expired' | 'cancelled';
   targetExamDateSnapshot?: string;
+  originalPrice?: number;
+  discountAmount?: number;
+  finalPayableAmount?: number;
+  appliedCouponCode?: string;
+  discountTitleBn?: string;
+  discountTitleEn?: string;
   createdAt: string;
 }
 
@@ -139,6 +145,64 @@ export interface PreviousYearQuestion {
   createdBy?: string;
 }
 
+export interface PreviousYearPracticeCheckResult {
+  questionId: string;
+  isCorrect: boolean;
+  correctOptionIndex: number;
+  explanationBn: string;
+  explanationEn: string;
+  legalReference: string;
+}
+
+export interface PreviousYearPracticeAttemptItem {
+  questionId: string;
+  examYear: number;
+  subjectId: string;
+  selectedOption: number;
+  correctOptionIndex?: number;
+  isCorrect?: boolean;
+  explanationBn?: string;
+  explanationEn?: string;
+  legalReference?: string;
+  questionBn?: string;
+  questionEn?: string;
+  optionsBn?: string[];
+  optionsEn?: string[];
+}
+
+export interface PreviousYearPracticeAttempt {
+  id: string;
+  userId: string;
+  subjectId: string;
+  subjectNameBn?: string;
+  subjectNameEn?: string;
+  years: number[];
+  totalQuestions: number;
+  correctCount: number;
+  incorrectCount: number;
+  unansweredCount: number;
+  netScore: number;
+  accuracyPercentage: number;
+  startedAt: string;
+  submittedAt: string;
+  status: 'completed';
+  items?: PreviousYearPracticeAttemptItem[];
+}
+
+export interface PreviousYearPracticeMeta {
+  availableYears: number[];
+  subjectCounts: Record<string, number>;
+  yearCounts: Record<number, number>;
+  subjectYearCounts: Record<string, Record<number, number>>;
+  totalPublished: number;
+  userStats: {
+    totalAttempts: number;
+    totalAnswered: number;
+    totalCorrect: number;
+    accuracy: number;
+  };
+}
+
 export type ExamType = 'full_mock' | 'subject_test' | 'practice_quiz' | 'custom_test';
 
 export interface Exam {
@@ -225,6 +289,12 @@ export interface PaymentRequest {
   senderNumber: string;
   transactionId: string;
   amount: number;
+  originalPrice?: number;
+  discountAmount?: number;
+  finalPayableAmount?: number;
+  appliedCouponCode?: string;
+  discountTitleBn?: string;
+  discountTitleEn?: string;
   packageId: string;
   packageNameBn: string;
   packageNameEn: string;
@@ -263,12 +333,48 @@ export interface PaymentSettings {
   whatsappMessage?: string;
 }
 
+export type PackageDiscountType = 'percentage' | 'fixed';
+
+export interface PackageDiscountConfig {
+  enabled: boolean;
+  discountType: PackageDiscountType;
+  discountValue: number;
+  startAt?: string;
+  endAt?: string;
+  promoTitleBn?: string;
+  promoTitleEn?: string;
+  promoDescriptionBn?: string;
+  promoDescriptionEn?: string;
+  couponCode?: string;
+  updatedAt?: string;
+}
+
+export interface EffectivePackagePricing {
+  originalPrice: number;
+  discountAmount: number;
+  finalPrice: number;
+  hasActiveDiscount: boolean;
+  couponRequired: boolean;
+  couponApplied: boolean;
+  couponInvalid: boolean;
+  appliedCouponCode?: string;
+  discountType?: PackageDiscountType;
+  discountValue?: number;
+  promoTitleBn?: string;
+  promoTitleEn?: string;
+  promoDescriptionBn?: string;
+  promoDescriptionEn?: string;
+  endAt?: string;
+}
+
 export interface SubscriptionPackage {
   id: string; // 'pkg_monthly' | 'pkg_pro_mock' | 'pkg_long_course' | 'pkg_exam_pass'
   nameBn: string;
   nameEn: string;
   taglineBn: string;
   taglineEn: string;
+  fullDescriptionBn?: string;
+  fullDescriptionEn?: string;
   price: number;
   validityType: 'days' | 'exam_date';
   durationDays?: number; // 30 for Monthly, 90 for Pro, 365 for Long Course
@@ -279,10 +385,57 @@ export interface SubscriptionPackage {
   badgeBn?: string;
   badgeEn?: string;
   popular?: boolean;
+  displayOrder?: number;
   isActive: boolean;
   isArchived: boolean;
+  discount?: PackageDiscountConfig;
+  // Computed server/public view fields (never exposes raw secret couponCode on public endpoints)
+  originalPrice?: number;
+  effectivePrice?: number;
+  discountAmount?: number;
+  hasActiveDiscount?: boolean;
+  hasCouponCode?: boolean;
+  activeDiscountType?: PackageDiscountType;
+  activeDiscountValue?: number;
+  activeDiscountEndAt?: string;
+  promoTitleBn?: string;
+  promoTitleEn?: string;
+  promoDescriptionBn?: string;
+  promoDescriptionEn?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export type NoticeCategory =
+  | 'exam_announcement'
+  | 'important_notice'
+  | 'general_announcement'
+  | 'payment_notice'
+  | 'special_announcement';
+
+export type NoticeAudienceType = 'all' | 'package' | 'free' | 'pro';
+export type NoticeStatus = 'draft' | 'scheduled' | 'published' | 'unpublished';
+
+export interface AdminNotice {
+  id: string;
+  titleBn: string;
+  titleEn: string;
+  messageBn: string;
+  messageEn: string;
+  category: NoticeCategory;
+  audienceType: NoticeAudienceType;
+  audiencePackageId?: string;
+  status: NoticeStatus;
+  scheduledAt?: string;
+  publishedAt?: string;
+  isPinned: boolean;
+  sendPush: boolean;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+  readCount?: number;
+  isRead?: boolean;
+  readAt?: string;
 }
 
 export interface ExamDateConfig {

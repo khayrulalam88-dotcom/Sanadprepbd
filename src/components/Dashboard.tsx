@@ -4,6 +4,7 @@ import { Logo } from './Logo';
 import { SubscriptionPlansSection } from './SubscriptionPlansSection';
 import { TopPerformersLeaderboard } from './TopPerformersLeaderboard';
 import { WhatsAppSupportButton } from './WhatsAppSupportButton';
+import { StudentNoticesSection } from './StudentNoticesSection';
 import { 
   Play, 
   Clock, 
@@ -349,6 +350,9 @@ export const Dashboard: React.FC = () => {
         </div>
       </div>
 
+      {/* Official Notices & Announcements Feed */}
+      <StudentNoticesSection />
+
       {/* Metrics Row: Tests Completed, Avg Score, Accuracy Rate, Study Progress */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         
@@ -581,21 +585,22 @@ export const Dashboard: React.FC = () => {
         <TopPerformersLeaderboard />
       </section>
 
-      {/* The 3 Subscription Plans Section (Embedded on Dashboard) */}
+      {/* Subscription Plans Section (Dynamic from Admin Packages & Discounts) */}
       {(() => {
-        const monthlyPkg = packages.find(p => p.id === 'pkg_monthly');
-        const longPkg = packages.find(p => p.id === 'pkg_long_course');
-        const examPkg = packages.find(p => p.id === 'pkg_exam_pass');
-        const mPrice = monthlyPkg?.price ?? 150;
-        const lPrice = longPkg?.price ?? 999;
-        const ePrice = examPkg?.price ?? 650;
+        const activeList = packages.filter(p => p.isActive && !p.isArchived);
+        const bnSummary = activeList
+          .map(p => `${p.nameBn} (৳${p.effectivePrice ?? p.price})`)
+          .join(', ');
+        const enSummary = activeList
+          .map(p => `${p.nameEn} (${p.effectivePrice ?? p.price} BDT)`)
+          .join(', ');
         return (
           <SubscriptionPlansSection
             className="pt-4"
             titleBn="বার কাউন্সিল প্রস্তুতি সাবস্ক্রিপশন প্যাকেজসমূহ"
             titleEn="Bar Council Enrollment Subscription Passes"
-            subtitleBn={`মাসিক সাবস্ক্রিপশন (৳${mPrice}), লং কোর্স পাস (৳${lPrice}) এবং বার কাউন্সিল এক্সাম পাস (৳${ePrice}) থেকে আপনার প্রয়োজনীয় প্যাকেজটি বেছে নিন।`}
-            subtitleEn={`Choose from Monthly Subscription (${mPrice} BDT), Long Course Pass (${lPrice} BDT), and Bar Council Exam Pass (${ePrice} BDT).`}
+            subtitleBn={bnSummary ? `${bnSummary} থেকে আপনার প্রয়োজনীয় প্যাকেজটি বেছে নিন।` : undefined}
+            subtitleEn={enSummary ? `Choose from ${enSummary}.` : undefined}
           />
         );
       })()}

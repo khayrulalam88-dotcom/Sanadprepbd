@@ -26,7 +26,8 @@ export const Navbar: React.FC = () => {
     logoutUser,
     activeScreen, 
     setActiveScreen, 
-    setShowLoginModal
+    setShowLoginModal,
+    unreadNoticeCount
   } = useApp();
 
   const [adminDropdownOpen, setAdminDropdownOpen] = useState(false);
@@ -131,6 +132,11 @@ export const Navbar: React.FC = () => {
                 >
                   <LayoutDashboard className="w-4 h-4" />
                   <span>{t('ড্যাশবোর্ড', 'Dashboard')}</span>
+                  {unreadNoticeCount > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-black">
+                      {unreadNoticeCount > 9 ? '9+' : unreadNoticeCount}
+                    </span>
+                  )}
                 </button>
               </div>
             )}

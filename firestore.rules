@@ -231,5 +231,15 @@ service cloud.firestore {
       allow create: if isOwnerAccount();
       allow update, delete: if false;
     }
+
+    // Notices & Announcements (Owner Admin manages directly; students read due/targeted notices via Worker API)
+    match /notices/{noticeId} {
+      allow read, write: if isOwnerAccount();
+    }
+
+    // Push Tokens (Managed exclusively by authenticated Worker D1 endpoint)
+    match /pushTokens/{tokenId} {
+      allow read, write: if false;
+    }
   }
 }

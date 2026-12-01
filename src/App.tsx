@@ -19,6 +19,9 @@ const ExamScreen = lazy(() =>
 const PracticeScreen = lazy(() =>
   import('./components/PracticeScreen').then(m => ({ default: m.PracticeScreen }))
 );
+const PreviousYearPracticeScreen = lazy(() =>
+  import('./components/PreviousYearPracticeScreen').then(m => ({ default: m.PreviousYearPracticeScreen }))
+);
 const ResultsScreen = lazy(() =>
   import('./components/ResultsScreen').then(m => ({ default: m.ResultsScreen }))
 );
@@ -106,6 +109,7 @@ const MainContent: React.FC = () => {
             {activeScreen === 'dashboard' && <Dashboard />}
             {activeScreen === 'exam' && <ExamScreen />}
             {activeScreen === 'practice' && <PracticeScreen />}
+            {activeScreen === 'previous_year_practice' && <PreviousYearPracticeScreen />}
             {activeScreen === 'result' && <ResultsScreen />}
             {activeScreen === 'subjects' && <SubjectsView />}
             {activeScreen === 'question_bank' && <QuestionBankView />}

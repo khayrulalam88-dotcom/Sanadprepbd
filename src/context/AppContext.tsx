@@ -18,9 +18,16 @@ import {
   StudentSession,
   SubjectPracticeProgress,
   AnsweredQuestionRecord,
-  PublicLeaderboardEntry
+  PublicLeaderboardEntry,
+  AdminNotice,
+  PackageDiscountConfig,
+  EffectivePackagePricing
 } from '../types';
 import { toPublicLeaderboardEntry } from '../utils/leaderboardProjection';
+import {
+  sortAndFilterPublicPackages,
+  sortPackagesByDisplayOrder
+} from '../utils/packagePricing';
 import { INITIAL_SUBJECTS, INITIAL_QUESTIONS } from '../data/mockData';
 import { INITIAL_EXAMS } from '../data/initialExams';
 import { INITIAL_PACKAGES, INITIAL_EXAM_DATE_CONFIG } from '../data/initialPackages';
@@ -88,10 +95,15 @@ import {
   apiAdminFetchDashboardStats,
   apiAdminFetchAuditLogs,
   apiAdminUpdateUser,
+  apiAdminFetchPackages,
   apiAdminUpdatePackage,
+  apiAdminUpdatePackageDetails,
+  apiAdminSavePackageDiscount,
   apiAdminUpdateExamConfig,
   apiAdminUpdatePaymentSettings,
   apiAdminUpdateSupportSettings,
+  apiGetStudentNotices,
+  apiMarkNoticeRead,
   type AdminDashboardStatsResponse
 } from '../lib/api';
 import {
@@ -109,6 +121,7 @@ export type AppScreen =
   | 'dashboard'
   | 'exam'
   | 'practice'
+  | 'previous_year_practice'
   | 'result'
   | 'admin'
   | 'admin_login'
@@ -178,7 +191,17 @@ interface AppContextType {
   
   // Subscription Packages & Exam Date Config
   packages: SubscriptionPackage[];
+  adminPackages: SubscriptionPackage[];
+  refreshAdminPackages: () => Promise<void>;
   updatePackage: (pkg: Partial<SubscriptionPackage> & { id: string }) => Promise<{ success: boolean; error?: string }>;
+  updatePackageDetails: (
+    id: string,
+    pkg: Partial<SubscriptionPackage>
+  ) => Promise<{ success: boolean; error?: string }>;
+  updatePackageDiscount: (
+    id: string,
+    payload: Partial<PackageDiscountConfig> & { clear?: boolean }
+  ) => Promise<{ success: boolean; pricingPreview?: EffectivePackagePricing; error?: string }>;
   examDateConfig: ExamDateConfig;
   updateExamDateConfig: (config: Partial<ExamDateConfig>) => Promise<{ success: boolean; error?: string }>;
   subscriptions: UserSubscription[];
@@ -240,6 +263,8 @@ interface AppContextType {
   // Practice & Progress Tracking
   selectedSubjectForPractice: Subject | null;
   startSubjectPractice: (subjectId: string) => { success: boolean; reason?: string };
+  selectedPyqPracticeSubjectId: string | null;
+  startPreviousYearPractice: (subjectId?: string) => void;
   answeredQuestions: Record<string, AnsweredQuestionRecord>;
   recordQuestionAnswer: (questionId: string, subjectId: string, selectedOption: number, isCorrect: boolean) => void;
   checkPracticeAnswer: (questionId: string, selectedOption: number) => Promise<{
@@ -252,6 +277,12 @@ interface AppContextType {
     error?: string;
   }>;
   getSubjectProgress: (subjectId: string) => SubjectPracticeProgress;
+
+  // Notices & Announcements
+  notices: AdminNotice[];
+  unreadNoticeCount: number;
+  refreshNotices: () => Promise<void>;
+  markNoticeRead: (noticeId: string) => Promise<void>;
   
   // Questions & Exams CRUD
   addQuestion: (q: Omit<Question, 'id' | 'createdAt' | 'updatedAt'>) => Promise<{ success: boolean; error?: string }>;
@@ -273,7 +304,8 @@ interface AppContextType {
     transactionId: string; 
     amount?: number; 
     packageId: string;
-    packageTitle?: string; 
+    packageTitle?: string;
+    couponCode?: string;
   }) => Promise<{ success: boolean; error?: string }>;
   approvePaymentRequest: (id: string) => Promise<{ success: boolean; recovered?: boolean; error?: string }>;
   rejectPaymentRequest: (id: string, reason: string) => Promise<{ success: boolean; recovered?: boolean; error?: string }>;
@@ -440,15 +472,21 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         if (
           Array.isArray(parsed) &&
           parsed.some(p => p && p.id === 'pkg_monthly') &&
-          parsed.length >= 4 &&
+          parsed.length >= 3 &&
           parsed.every(p => p && typeof p.id === 'string' && Array.isArray(p.featuresBn) && Array.isArray(p.featuresEn))
         ) {
-          return parsed;
+          return sortAndFilterPublicPackages(parsed);
         }
       }
     } catch (e) {}
-    return INITIAL_PACKAGES;
+    return sortAndFilterPublicPackages(INITIAL_PACKAGES);
   });
+
+  const [adminPackages, setAdminPackages] = useState<SubscriptionPackage[]>(() =>
+    sortPackagesByDisplayOrder(INITIAL_PACKAGES)
+  );
+  const [notices, setNotices] = useState<AdminNotice[]>([]);
+  const [unreadNoticeCount, setUnreadNoticeCount] = useState<number>(0);
 
   // Exam Date Config (Target Bar Council exam date & policy)
   const [examDateConfig, setExamDateConfig] = useState<ExamDateConfig>(() => {
@@ -577,6 +615,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const [activeResult, setActiveResult] = useState<ExamResult | null>(null);
   const [selectedSubjectForPractice, setSelectedSubjectForPractice] = useState<Subject | null>(null);
+  const [selectedPyqPracticeSubjectId, setSelectedPyqPracticeSubjectId] = useState<string | null>(null);
   const [examLaunchError, setExamLaunchError] = useState<string | null>(null);
   
   const [showPaymentModal, setShowPaymentModal] = useState<boolean>(false);
@@ -1209,15 +1248,35 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             apiResultsRes,
             apiExamsRes,
             apiAdminStatsRes,
-            apiAdminAuditRes
+            apiAdminAuditRes,
+            apiNoticesRes,
+            apiAdminPkgsRes
           ] = await Promise.all([
             apiFetchPaymentRequests(),
             isOwnerAdminSession ? apiAdminFetchSubscriptions() : Promise.resolve(null),
             apiFetchExamResults(uid),
             apiFetchExams(),
             isOwnerAdminSession ? apiAdminFetchDashboardStats() : Promise.resolve(null),
-            isOwnerAdminSession ? apiAdminFetchAuditLogs() : Promise.resolve(null)
+            isOwnerAdminSession ? apiAdminFetchAuditLogs() : Promise.resolve(null),
+            apiGetStudentNotices(),
+            isOwnerAdminSession ? apiAdminFetchPackages() : Promise.resolve(null)
           ]);
+
+          if (apiNoticesRes.ok && apiNoticesRes.data) {
+            setNotices(apiNoticesRes.data.notices || []);
+            setUnreadNoticeCount(Number(apiNoticesRes.data.unreadCount || 0));
+          }
+
+          if (isOwnerAdminSession && apiAdminPkgsRes?.ok && apiAdminPkgsRes.data?.packages) {
+            const sortedAdmin = sortPackagesByDisplayOrder(apiAdminPkgsRes.data.packages);
+            setAdminPackages(sortedAdmin);
+            setPackages(
+              sortAndFilterPublicPackages(
+                sortedAdmin,
+                apiAdminPkgsRes.data.examDateConfig?.examPassPrice
+              )
+            );
+          }
 
           const mergedPayments = apiPaymentsRes.ok
             ? apiPaymentsRes.data?.paymentRequests || []
@@ -1663,6 +1722,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setPaymentRequests([]);
     setExamResults([]);
     setAnsweredQuestions({});
+    setNotices([]);
+    setUnreadNoticeCount(0);
+    setAdminPackages(sortPackagesByDisplayOrder(INITIAL_PACKAGES));
+    setSelectedPyqPracticeSubjectId(null);
     setCurrentSession(null);
     setActiveAttempt(null);
     setActiveScreen('landing');
@@ -1830,6 +1893,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setPaymentRequests([]);
         setExamResults([]);
         setAnsweredQuestions({});
+        setNotices([]);
+        setUnreadNoticeCount(0);
+        setAdminPackages(sortPackagesByDisplayOrder(INITIAL_PACKAGES));
+        setSelectedPyqPracticeSubjectId(null);
         setActiveAttempt(null);
         setCurrentSession(null);
         setActiveScreen(prev => (prev === 'question_bank' ? 'landing' : prev));
@@ -1905,7 +1972,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         }
 
         if (isMounted && packagesRes.ok && packagesRes.data?.packages?.length) {
-          setPackages(packagesRes.data.packages);
+          setPackages(
+            sortAndFilterPublicPackages(
+              packagesRes.data.packages,
+              configRes.ok ? configRes.data?.examDateConfig?.examPassPrice : undefined
+            )
+          );
         }
         if (isMounted && configRes.ok && configRes.data?.examDateConfig) {
           setExamDateConfig(configRes.data.examDateConfig);
@@ -2113,6 +2185,49 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   }, []);
   handleSessionRevokedRef.current = handleAdminSessionRevoked;
 
+  const refreshNotices = useCallback(async () => {
+    if (!auth?.currentUser || !auth.currentUser.emailVerified) return;
+    const res = await apiGetStudentNotices();
+    if (res.ok && res.data) {
+      setNotices(res.data.notices || []);
+      setUnreadNoticeCount(Number(res.data.unreadCount || 0));
+    }
+  }, []);
+
+  const markNoticeRead = useCallback(async (noticeId: string) => {
+    if (!auth?.currentUser || !noticeId) return;
+    setNotices(prev => {
+      let decremented = false;
+      const updated = prev.map(n => {
+        if (n.id === noticeId && !n.isRead) {
+          decremented = true;
+          return { ...n, isRead: true, readAt: new Date().toISOString() };
+        }
+        return n;
+      });
+      if (decremented) {
+        setUnreadNoticeCount(c => Math.max(0, c - 1));
+      }
+      return updated;
+    });
+    await apiMarkNoticeRead(noticeId).catch(() => undefined);
+  }, []);
+
+  const refreshAdminPackages = useCallback(async () => {
+    if (!isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser))) return;
+    const res = await apiAdminFetchPackages();
+    if (res.ok && res.data?.packages) {
+      const sorted = sortPackagesByDisplayOrder(res.data.packages);
+      setAdminPackages(sorted);
+      setPackages(
+        sortAndFilterPublicPackages(
+          sorted,
+          res.data.examDateConfig?.examPassPrice ?? examDateConfig.examPassPrice
+        )
+      );
+    }
+  }, [examDateConfig.examPassPrice, getVerifiedOwnerSnapshot]);
+
   // Update Package (Verified Owner Admin only — Authoritative Backend API)
   const updatePackage = async (
     updated: Partial<SubscriptionPackage> & { id: string }
@@ -2129,7 +2244,17 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
 
     const savedPkg = res.data.package;
-    setPackages(prev => prev.map(p => (p.id === savedPkg.id ? savedPkg : p)));
+    const nextExamPassPrice =
+      savedPkg.id === 'pkg_exam_pass' ? Number(savedPkg.price) : examDateConfig.examPassPrice;
+
+    setAdminPackages(prev => {
+      const mapped = prev.some(p => p.id === savedPkg.id)
+        ? prev.map(p => (p.id === savedPkg.id ? savedPkg : p))
+        : [...prev, savedPkg];
+      const sorted = sortPackagesByDisplayOrder(mapped);
+      setPackages(sortAndFilterPublicPackages(sorted, nextExamPassPrice));
+      return sorted;
+    });
 
     if (savedPkg.id === 'pkg_exam_pass') {
       setExamDateConfig(prev => ({ ...prev, examPassPrice: Number(savedPkg.price) }));
@@ -2148,6 +2273,97 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     ]);
 
     return { success: true };
+  };
+
+  // Update Package Name & Details (Verified Owner Admin only — Feature 4)
+  const updatePackageDetails = async (
+    id: string,
+    pkg: Partial<SubscriptionPackage>
+  ): Promise<{ success: boolean; error?: string }> => {
+    const res = await executeAuthoritativeAdminApi({
+      isVerifiedOwner: isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser)),
+      operation: () => apiAdminUpdatePackageDetails(id, pkg),
+      onUnauthorized: handleAdminUnauthorized,
+      onSessionRevoked: handleAdminSessionRevoked
+    });
+
+    if (!res.success || !res.data?.package) {
+      return { success: false, error: res.error || 'প্যাকেজের তথ্য আপডেট করা যায়নি।' };
+    }
+
+    const savedPkg = res.data.package;
+    const nextExamPassPrice =
+      savedPkg.id === 'pkg_exam_pass' ? Number(savedPkg.price) : examDateConfig.examPassPrice;
+
+    setAdminPackages(prev => {
+      const mapped = prev.some(p => p.id === savedPkg.id)
+        ? prev.map(p => (p.id === savedPkg.id ? savedPkg : p))
+        : [...prev, savedPkg];
+      const sorted = sortPackagesByDisplayOrder(mapped);
+      setPackages(sortAndFilterPublicPackages(sorted, nextExamPassPrice));
+      return sorted;
+    });
+
+    if (savedPkg.id === 'pkg_exam_pass') {
+      setExamDateConfig(prev => ({ ...prev, examPassPrice: Number(savedPkg.price) }));
+    }
+
+    setAuditLogs(prev => [
+      {
+        id: `log_pkg_details_${Date.now()}`,
+        userId: currentUser.uid,
+        userName: currentUser.name,
+        action: 'UPDATE_PACKAGE_DETAILS',
+        details: `Updated package details for ${savedPkg.id} ("${savedPkg.nameEn}", order=${savedPkg.displayOrder ?? 0}, active=${savedPkg.isActive})`,
+        timestamp: new Date().toISOString()
+      },
+      ...prev
+    ]);
+
+    return { success: true };
+  };
+
+  // Update Package Discount (Verified Owner Admin only — Feature 3)
+  const updatePackageDiscount = async (
+    id: string,
+    payload: Partial<PackageDiscountConfig> & { clear?: boolean }
+  ): Promise<{ success: boolean; pricingPreview?: EffectivePackagePricing; error?: string }> => {
+    const res = await executeAuthoritativeAdminApi({
+      isVerifiedOwner: isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser)),
+      operation: () => apiAdminSavePackageDiscount(id, payload),
+      onUnauthorized: handleAdminUnauthorized,
+      onSessionRevoked: handleAdminSessionRevoked
+    });
+
+    if (!res.success || !res.data?.package) {
+      return { success: false, error: res.error || 'প্যাকেজ ডিসকাউন্ট সংরক্ষণ করা যায়নি।' };
+    }
+
+    const savedPkg = res.data.package;
+    setAdminPackages(prev => {
+      const mapped = prev.some(p => p.id === savedPkg.id)
+        ? prev.map(p => (p.id === savedPkg.id ? savedPkg : p))
+        : [...prev, savedPkg];
+      const sorted = sortPackagesByDisplayOrder(mapped);
+      setPackages(sortAndFilterPublicPackages(sorted, examDateConfig.examPassPrice));
+      return sorted;
+    });
+
+    setAuditLogs(prev => [
+      {
+        id: `log_pkg_disc_${Date.now()}`,
+        userId: currentUser.uid,
+        userName: currentUser.name,
+        action: payload.clear ? 'CLEAR_PACKAGE_DISCOUNT' : 'UPDATE_PACKAGE_DISCOUNT',
+        details: payload.clear
+          ? `Cleared discount for package ${savedPkg.id}`
+          : `Updated discount for ${savedPkg.id}: enabled=${Boolean(savedPkg.discount?.enabled)}, finalPrice=৳${res.data?.pricingPreview?.finalPrice ?? savedPkg.price}`,
+        timestamp: new Date().toISOString()
+      },
+      ...prev
+    ]);
+
+    return { success: true, pricingPreview: res.data.pricingPreview };
   };
 
   // Update Exam Date Configuration & Apply Policy (Verified Owner Admin only — Authoritative Backend API)
@@ -2724,6 +2940,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return { success: false, reason: 'Subject not found' };
   };
 
+  const startPreviousYearPractice = (subjectId?: string) => {
+    if (!isLoggedIn || !auth?.currentUser) {
+      setShowLoginModal(true);
+      return;
+    }
+    setSelectedPyqPracticeSubjectId(subjectId || 'all');
+    setActiveScreen('previous_year_practice');
+  };
+
   const recordQuestionAnswer = (questionId: string, subjectId: string, selectedOption: number, isCorrect: boolean) => {
     setAnsweredQuestions(prev => ({
       ...prev,
@@ -3061,6 +3286,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     amount?: number;
     packageId: string;
     packageTitle?: string;
+    couponCode?: string;
   }): Promise<{ success: boolean; error?: string }> => {
     if (paymentSubmitLockRef.current) {
       return {
@@ -3081,6 +3307,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         transactionId: req.transactionId,
         packageId: req.packageId,
         studentName: currentUser.name,
+        couponCode: req.couponCode,
         existingRequests: paymentRequests,
         apiBaseUrl: typeof import.meta !== 'undefined' ? import.meta.env?.VITE_API_BASE_URL : '',
         isProduction: typeof import.meta !== 'undefined' ? Boolean(import.meta.env?.PROD) : false,
@@ -3385,7 +3612,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         firebaseProjectDetails: getFirebaseProjectDetails(),
         auditLogs,
         packages,
+        adminPackages,
+        refreshAdminPackages,
         updatePackage,
+        updatePackageDetails,
+        updatePackageDiscount,
         examDateConfig,
         updateExamDateConfig,
         subscriptions,
@@ -3418,10 +3649,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         isProSubscribed,
         selectedSubjectForPractice,
         startSubjectPractice,
+        selectedPyqPracticeSubjectId,
+        startPreviousYearPractice,
         answeredQuestions,
         recordQuestionAnswer,
         checkPracticeAnswer,
         getSubjectProgress,
+        notices,
+        unreadNoticeCount,
+        refreshNotices,
+        markNoticeRead,
         addQuestion,
         updateQuestion,
         deleteQuestion,

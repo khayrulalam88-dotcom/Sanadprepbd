@@ -1,14 +1,23 @@
 import { auth } from './firebase';
 import { formatBackendApiError } from './securityHelpers';
 import type {
+  AdminNotice,
   AuditLog,
+  EffectivePackagePricing,
   Exam,
   ExamAttempt,
   ExamDateConfig,
   ExamResult,
   LeaderboardEntry,
+  NoticeAudienceType,
+  NoticeCategory,
+  NoticeStatus,
+  PackageDiscountConfig,
   PaymentRequest,
   PaymentSettings,
+  PreviousYearPracticeAttempt,
+  PreviousYearPracticeCheckResult,
+  PreviousYearPracticeMeta,
   PreviousYearQuestion,
   PublicLeaderboardEntry,
   Question,
@@ -344,6 +353,17 @@ export async function apiFetchExamResults(userId?: string) {
 }
 
 // Payments & Subscriptions (Server Pricing + Duplicate TrxID Protection)
+export async function apiValidatePackageCoupon(packageId: string, couponCode?: string) {
+  return apiRequest<{
+    success: boolean;
+    packageId: string;
+    pricing: EffectivePackagePricing;
+  }>('/api/packages/validate-coupon', {
+    method: 'POST',
+    body: { packageId, couponCode }
+  });
+}
+
 export async function apiCreatePaymentRequest(params: {
   method: 'bKash' | 'Nagad' | 'Rocket';
   studentPhone?: string;
@@ -351,6 +371,7 @@ export async function apiCreatePaymentRequest(params: {
   transactionId: string;
   packageId: string;
   studentName?: string;
+  couponCode?: string;
 }) {
   return apiRequest<{
     success: boolean;
@@ -489,10 +510,46 @@ export async function apiAdminUpdateUser(params: {
   });
 }
 
+export async function apiAdminFetchPackages() {
+  return apiRequest<{
+    packages: SubscriptionPackage[];
+    examDateConfig?: ExamDateConfig;
+  }>('/api/admin/packages', { requireAuth: true });
+}
+
 export async function apiAdminUpdatePackage(pkg: Partial<SubscriptionPackage> & { id: string }) {
   return apiRequest<{ success: boolean; package: SubscriptionPackage }>('/api/admin/packages/update', {
     method: 'POST',
     body: pkg,
+    requireAuth: true
+  });
+}
+
+export async function apiAdminUpdatePackageDetails(
+  id: string,
+  pkg: Partial<SubscriptionPackage>
+) {
+  return apiRequest<{ success: boolean; package: SubscriptionPackage }>(
+    `/api/admin/packages/${encodeURIComponent(id)}/details`,
+    {
+      method: 'POST',
+      body: pkg,
+      requireAuth: true
+    }
+  );
+}
+
+export async function apiAdminSavePackageDiscount(
+  id: string,
+  payload: Partial<PackageDiscountConfig> & { clear?: boolean }
+) {
+  return apiRequest<{
+    success: boolean;
+    package: SubscriptionPackage;
+    pricingPreview: EffectivePackagePricing;
+  }>(`/api/admin/packages/${encodeURIComponent(id)}/discount`, {
+    method: 'POST',
+    body: payload,
     requireAuth: true
   });
 }
@@ -719,6 +776,184 @@ export async function apiAdminSyncPreviousYearBank() {
     totalAll: number;
   }>('/api/admin/previous-year-bank/sync-cache', {
     method: 'POST',
+    requireAuth: true
+  });
+}
+
+// =========================================================================
+// FEATURE 1: STUDENT PREVIOUS YEAR QUESTION PRACTICE
+// =========================================================================
+export async function apiGetPyqPracticeMeta() {
+  return apiRequest<PreviousYearPracticeMeta>('/api/previous-year-practice/meta', {
+    requireAuth: true
+  });
+}
+
+export async function apiGetPyqPracticeQuestions(params?: {
+  subjectId?: string;
+  years?: number[] | 'all';
+  difficulty?: QuestionDifficulty | 'all';
+  limit?: number;
+  offset?: number;
+}) {
+  const sp = new URLSearchParams();
+  if (params?.subjectId && params.subjectId !== 'all') sp.set('subjectId', params.subjectId);
+  if (params?.years && params.years !== 'all' && params.years.length > 0) {
+    sp.set('years', params.years.join(','));
+  } else if (params?.years === 'all') {
+    sp.set('years', 'all');
+  }
+  if (params?.difficulty && params.difficulty !== 'all') sp.set('difficulty', params.difficulty);
+  if (params?.limit !== undefined) sp.set('limit', String(params.limit));
+  if (params?.offset !== undefined) sp.set('offset', String(params.offset));
+  const qs = sp.toString() ? `?${sp.toString()}` : '';
+  return apiRequest<{
+    questions: PreviousYearQuestion[];
+    total: number;
+    limit: number;
+    offset: number;
+    hasMore: boolean;
+  }>(`/api/previous-year-practice/questions${qs}`, {
+    requireAuth: true
+  });
+}
+
+export async function apiCheckPyqPracticeAnswer(questionId: string, selectedOption: number) {
+  return apiRequest<PreviousYearPracticeCheckResult>('/api/previous-year-practice/check', {
+    method: 'POST',
+    body: { questionId, selectedOption },
+    requireAuth: true
+  });
+}
+
+export async function apiSubmitPyqPracticeAttempt(payload: {
+  subjectId: string;
+  years?: number[];
+  answers: Record<string, number>;
+  totalQuestionsPool?: number;
+  startedAt?: string;
+}) {
+  return apiRequest<{ success: boolean; attempt: PreviousYearPracticeAttempt }>(
+    '/api/previous-year-practice/attempts',
+    {
+      method: 'POST',
+      body: payload,
+      requireAuth: true
+    }
+  );
+}
+
+export async function apiGetPyqPracticeHistory(subjectId?: string) {
+  const qs = subjectId && subjectId !== 'all' ? `?subjectId=${encodeURIComponent(subjectId)}` : '';
+  return apiRequest<{ attempts: PreviousYearPracticeAttempt[] }>(
+    `/api/previous-year-practice/history${qs}`,
+    { requireAuth: true }
+  );
+}
+
+export async function apiGetPyqPracticeAttemptDetail(attemptId: string) {
+  return apiRequest<{ attempt: PreviousYearPracticeAttempt }>(
+    `/api/previous-year-practice/history/${encodeURIComponent(attemptId)}`,
+    { requireAuth: true }
+  );
+}
+
+// =========================================================================
+// FEATURE 2: ADMIN NOTICE & ANNOUNCEMENT MANAGEMENT + STUDENT FEED
+// =========================================================================
+export interface AdminNoticeInput {
+  id?: string;
+  titleBn: string;
+  titleEn: string;
+  messageBn: string;
+  messageEn: string;
+  category: NoticeCategory;
+  audienceType: NoticeAudienceType;
+  audiencePackageId?: string;
+  status: NoticeStatus;
+  scheduledAt?: string;
+  isPinned?: boolean;
+  sendPush?: boolean;
+}
+
+export interface AdminNoticesStats {
+  total: number;
+  published: number;
+  scheduled: number;
+  draft: number;
+  unpublished: number;
+  totalReads: number;
+}
+
+export async function apiAdminGetNotices() {
+  return apiRequest<{ notices: AdminNotice[]; stats: AdminNoticesStats }>('/api/admin/notices', {
+    requireAuth: true
+  });
+}
+
+export async function apiAdminSaveNotice(payload: AdminNoticeInput) {
+  return apiRequest<{
+    success: boolean;
+    notice: AdminNotice;
+    pushSummary?: { attempted: number; sent: number; skippedReason?: string };
+  }>('/api/admin/notices', {
+    method: 'POST',
+    body: payload,
+    requireAuth: true
+  });
+}
+
+export async function apiAdminPublishNotice(id: string) {
+  return apiRequest<{
+    success: boolean;
+    notice: AdminNotice;
+    pushSummary?: { attempted: number; sent: number; skippedReason?: string };
+  }>(`/api/admin/notices/${encodeURIComponent(id)}/publish`, {
+    method: 'POST',
+    requireAuth: true
+  });
+}
+
+export async function apiAdminUnpublishNotice(id: string) {
+  return apiRequest<{ success: boolean; notice: AdminNotice }>(
+    `/api/admin/notices/${encodeURIComponent(id)}/unpublish`,
+    {
+      method: 'POST',
+      requireAuth: true
+    }
+  );
+}
+
+export async function apiAdminDeleteNotice(id: string) {
+  return apiRequest<{ success: boolean; deletedId: string }>(
+    `/api/admin/notices/${encodeURIComponent(id)}`,
+    {
+      method: 'DELETE',
+      requireAuth: true
+    }
+  );
+}
+
+export async function apiGetStudentNotices() {
+  return apiRequest<{ notices: AdminNotice[]; unreadCount: number }>('/api/notices', {
+    requireAuth: true
+  });
+}
+
+export async function apiMarkNoticeRead(noticeId: string) {
+  return apiRequest<{ success: boolean; noticeId: string; alreadyRead?: boolean; readAt: string }>(
+    `/api/notices/${encodeURIComponent(noticeId)}/read`,
+    {
+      method: 'POST',
+      requireAuth: true
+    }
+  );
+}
+
+export async function apiRegisterNotificationToken(token: string, platform = 'web') {
+  return apiRequest<{ success: boolean }>('/api/notifications/token', {
+    method: 'POST',
+    body: { token, platform },
     requireAuth: true
   });
 }
