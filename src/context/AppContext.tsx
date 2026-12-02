@@ -30,6 +30,7 @@ import {
 } from '../utils/packagePricing';
 import { INITIAL_SUBJECTS } from '../data/mockData';
 import { mergeSubjectQuestionPage } from '../lib/practiceQuestionHelpers';
+import { clearPersistedPracticePages } from '../lib/questionPagination';
 import { INITIAL_EXAMS } from '../data/initialExams';
 import { INITIAL_PACKAGES, INITIAL_EXAM_DATE_CONFIG } from '../data/initialPackages';
 import { generate30ModelTests } from '../utils/modelTestGenerator';
@@ -250,6 +251,7 @@ interface AppContextType {
   saveActiveAnswer: (questionId: string, optionIndex: number) => void;
   clearActiveAnswer: (questionId: string) => void;
   toggleFlagQuestion: (questionId: string) => void;
+  updateActiveAttemptQuestionIndex: (questionIndex: number) => void;
   submitExamAttempt: (isAutoTimeout?: boolean) => Promise<ExamResult | null>;
   examLaunchError: string | null;
   setExamLaunchError: (err: string | null) => void;
@@ -267,8 +269,23 @@ interface AppContextType {
   selectedPyqPracticeSubjectId: string | null;
   startPreviousYearPractice: (subjectId?: string) => void;
   answeredQuestions: Record<string, AnsweredQuestionRecord>;
-  recordQuestionAnswer: (questionId: string, subjectId: string, selectedOption: number, isCorrect: boolean) => void;
-  checkPracticeAnswer: (questionId: string, selectedOption: number) => Promise<{
+  recordQuestionAnswer: (
+    questionId: string,
+    subjectId: string,
+    selectedOption: number,
+    isCorrect: boolean,
+    feedback?: {
+      correctOptionIndex?: number;
+      explanationBn?: string;
+      explanationEn?: string;
+      legalReference?: string;
+    }
+  ) => void;
+  checkPracticeAnswer: (
+    questionId: string,
+    selectedOption: number,
+    options?: { silent?: boolean }
+  ) => Promise<{
     success: boolean;
     isCorrect?: boolean;
     correctOptionIndex?: number;
@@ -1734,6 +1751,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setActiveAttempt(null);
     setActiveScreen('landing');
     try {
+      clearPersistedPracticePages();
       localStorage.removeItem('sanadprep_is_logged_in');
       localStorage.removeItem(LOCAL_STORAGE_KEY_RESULTS);
       localStorage.removeItem(LOCAL_STORAGE_KEY_ATTEMPT);
@@ -1905,6 +1923,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setCurrentSession(null);
         setActiveScreen(prev => (prev === 'question_bank' ? 'landing' : prev));
         try {
+          clearPersistedPracticePages();
           localStorage.removeItem('sanadprep_is_logged_in');
           localStorage.removeItem(LOCAL_STORAGE_KEY_RESULTS);
           localStorage.removeItem(LOCAL_STORAGE_KEY_ATTEMPT);
@@ -2817,6 +2836,32 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     });
   };
 
+  const updateActiveAttemptQuestionIndex = useCallback(
+    (questionIndex: number) => {
+      if (isSessionRevoked || isSubmittingExam) return;
+      const prev = activeAttemptRef.current;
+      if (!prev || prev.status !== 'in_progress') return;
+      const safeIndex = Math.max(0, Math.floor(questionIndex));
+      if (prev.currentQuestionIndex === safeIndex) return;
+
+      const nextAttempt: ExamAttempt = {
+        ...prev,
+        currentQuestionIndex: safeIndex,
+        lastSavedAt: new Date().toISOString()
+      };
+      activeAttemptRef.current = nextAttempt;
+      setActiveAttempt(nextAttempt);
+
+      examBatcherRef.current?.enqueue({
+        attemptId: nextAttempt.id,
+        answers: nextAttempt.answers,
+        flaggedQuestionIds: nextAttempt.flaggedQuestionIds,
+        currentQuestionIndex: nextAttempt.currentQuestionIndex
+      });
+    },
+    [isSessionRevoked, isSubmittingExam]
+  );
+
   // Authoritative server-side exam submission & scoring (NO client-side score calculation)
   const submitExamAttempt = async (isAutoTimeout = false): Promise<ExamResult | null> => {
     const targetAttempt = activeAttemptRef.current || activeAttempt;
@@ -2953,44 +2998,95 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setActiveScreen('previous_year_practice');
   };
 
-  const recordQuestionAnswer = (questionId: string, subjectId: string, selectedOption: number, isCorrect: boolean) => {
-    setAnsweredQuestions(prev => ({
-      ...prev,
-      [questionId]: {
-        questionId,
-        subjectId,
-        selectedOption,
-        isCorrect,
-        timestamp: new Date().toISOString()
+  const recordQuestionAnswer = useCallback(
+    (
+      questionId: string,
+      subjectId: string,
+      selectedOption: number,
+      isCorrect: boolean,
+      feedback?: {
+        correctOptionIndex?: number;
+        explanationBn?: string;
+        explanationEn?: string;
+        legalReference?: string;
       }
-    }));
-  };
+    ) => {
+      const resolvedUid = auth?.currentUser?.uid || currentUser.uid || undefined;
+      setAnsweredQuestions(prev => {
+        const existing = prev[questionId];
+        return {
+          ...prev,
+          [questionId]: {
+            questionId,
+            subjectId: subjectId || existing?.subjectId || '',
+            selectedOption,
+            isCorrect,
+            ...(feedback?.correctOptionIndex !== undefined
+              ? { correctOptionIndex: feedback.correctOptionIndex }
+              : existing?.correctOptionIndex !== undefined
+                ? { correctOptionIndex: existing.correctOptionIndex }
+                : {}),
+            ...(feedback?.explanationBn !== undefined
+              ? { explanationBn: feedback.explanationBn }
+              : existing?.explanationBn !== undefined
+                ? { explanationBn: existing.explanationBn }
+                : {}),
+            ...(feedback?.explanationEn !== undefined
+              ? { explanationEn: feedback.explanationEn }
+              : existing?.explanationEn !== undefined
+                ? { explanationEn: existing.explanationEn }
+                : {}),
+            ...(feedback?.legalReference !== undefined
+              ? { legalReference: feedback.legalReference }
+              : existing?.legalReference !== undefined
+                ? { legalReference: existing.legalReference }
+                : {}),
+            ...(resolvedUid ? { userId: resolvedUid } : existing?.userId ? { userId: existing.userId } : {}),
+            timestamp: new Date().toISOString()
+          }
+        };
+      });
+    },
+    [currentUser.uid]
+  );
 
-  const checkPracticeAnswer = async (questionId: string, selectedOption: number) => {
-    if (!isLoggedIn || !auth?.currentUser) {
-      setShowLoginModal(true);
-      return { success: false, error: 'অনুগ্রহ করে প্রথমে লগইন করুন।' };
-    }
-    const res = await apiCheckPracticeAnswer(questionId, selectedOption);
-    if (!res.ok || !res.data?.success) {
-      if (res.code === 'SUBSCRIPTION_REQUIRED') {
-        openSubscriptionModal(packages[0]?.id);
-      } else if (res.code === 'SESSION_REVOKED') {
-        handleAdminSessionRevoked(res.message || 'সেশনটি অন্য ডিভাইস থেকে ব্যবহারের কারণে বন্ধ করা হয়েছে।');
+  const checkPracticeAnswer = useCallback(
+    async (questionId: string, selectedOption: number, options?: { silent?: boolean }) => {
+      if (!isLoggedIn || !auth?.currentUser) {
+        if (!options?.silent) {
+          setShowLoginModal(true);
+        }
+        return { success: false, error: 'অনুগ্রহ করে প্রথমে লগইন করুন।' };
       }
-      return { success: false, error: res.message || 'উত্তর যাচাই করা যায়নি।' };
-    }
-    const targetQ = questions.find(q => q.id === questionId);
-    recordQuestionAnswer(questionId, targetQ?.subjectId || '', selectedOption, res.data.isCorrect);
-    return {
-      success: true,
-      isCorrect: res.data.isCorrect,
-      correctOptionIndex: res.data.correctOptionIndex,
-      explanationBn: res.data.explanationBn,
-      explanationEn: res.data.explanationEn,
-      legalReference: res.data.legalReference
-    };
-  };
+      const res = await apiCheckPracticeAnswer(questionId, selectedOption);
+      if (!res.ok || !res.data?.success) {
+        if (!options?.silent) {
+          if (res.code === 'SUBSCRIPTION_REQUIRED') {
+            openSubscriptionModal(packages[0]?.id);
+          } else if (res.code === 'SESSION_REVOKED') {
+            handleAdminSessionRevoked(res.message || 'সেশনটি অন্য ডিভাইস থেকে ব্যবহারের কারণে বন্ধ করা হয়েছে।');
+          }
+        }
+        return { success: false, error: res.message || 'উত্তর যাচাই করা যায়নি।' };
+      }
+      const targetQ = questions.find(q => q.id === questionId);
+      recordQuestionAnswer(questionId, targetQ?.subjectId || '', selectedOption, res.data.isCorrect, {
+        correctOptionIndex: res.data.correctOptionIndex,
+        explanationBn: res.data.explanationBn,
+        explanationEn: res.data.explanationEn,
+        legalReference: res.data.legalReference
+      });
+      return {
+        success: true,
+        isCorrect: res.data.isCorrect,
+        correctOptionIndex: res.data.correctOptionIndex,
+        explanationBn: res.data.explanationBn,
+        explanationEn: res.data.explanationEn,
+        legalReference: res.data.legalReference
+      };
+    },
+    [isLoggedIn, packages, questions, recordQuestionAnswer]
+  );
 
   const getSubjectProgress = useCallback((subjectId: string): SubjectPracticeProgress => {
     const subQuestions = questions.filter(q => q.subjectId === subjectId);
@@ -3643,6 +3739,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         saveActiveAnswer,
         clearActiveAnswer,
         toggleFlagQuestion,
+        updateActiveAttemptQuestionIndex,
         submitExamAttempt,
         examLaunchError,
         setExamLaunchError,

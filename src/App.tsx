@@ -13,6 +13,9 @@ import { AlertTriangle, X } from 'lucide-react';
 const Dashboard = lazy(() =>
   import('./components/Dashboard').then(m => ({ default: m.Dashboard }))
 );
+const FullMockExamsView = lazy(() =>
+  import('./components/FullMockExamsView').then(m => ({ default: m.FullMockExamsView }))
+);
 const ExamScreen = lazy(() =>
   import('./components/ExamScreen').then(m => ({ default: m.ExamScreen }))
 );
@@ -107,6 +110,7 @@ const MainContent: React.FC = () => {
         ) : (
           <Suspense fallback={<ScreenLoaderFallback />}>
             {activeScreen === 'dashboard' && <Dashboard />}
+            {activeScreen === 'tests' && <FullMockExamsView />}
             {activeScreen === 'exam' && <ExamScreen />}
             {activeScreen === 'practice' && <PracticeScreen />}
             {activeScreen === 'previous_year_practice' && <PreviousYearPracticeScreen />}
@@ -295,6 +299,7 @@ class AppErrorBoundary extends Component<{ children: React.ReactNode }, ErrorBou
         'barprep_bd_exam_date_config',
         'sanadprep_bd_exams',
         'sanadprep_answered_questions',
+        'sanadprep_practice_page_by_subject',
         'sanadprep_bd_leaderboard'
       ].forEach(key => localStorage.removeItem(key));
     } catch {

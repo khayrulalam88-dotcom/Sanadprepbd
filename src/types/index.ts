@@ -83,6 +83,11 @@ export interface AnsweredQuestionRecord {
   subjectId: string;
   selectedOption: number;
   isCorrect: boolean;
+  correctOptionIndex?: number;
+  explanationBn?: string;
+  explanationEn?: string;
+  legalReference?: string;
+  userId?: string;
   timestamp: string;
 }
 

@@ -216,11 +216,8 @@ export const Dashboard: React.FC = () => {
 
           <div className="flex flex-wrap gap-3">
             <button
-              onClick={() => {
-                if (visibleMockExams.length > 0) {
-                  startExam(visibleMockExams[0].id);
-                }
-              }}
+              type="button"
+              onClick={() => setActiveScreen('tests')}
               className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#D4AF37] hover:bg-[#b89528] text-[#102A43] font-black transition shadow-md shadow-[#D4AF37]/20 text-xs sm:text-sm cursor-pointer"
             >
               <Play className="w-4 h-4 fill-current" />
