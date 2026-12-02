@@ -43,6 +43,11 @@ import {
   validatePackageDiscountInput
 } from './src/utils/packagePricing.ts';
 import { MAX_PREVIOUS_EXAM_YEAR, MIN_PREVIOUS_EXAM_YEAR } from './src/utils/previousYearCsvParser.ts';
+import {
+  assertNoDuplicateJsonKeys,
+  PyqAttemptValidationError,
+  validatePyqAttemptPayload
+} from './src/utils/pyqAttemptValidation.ts';
 import { calculateExamScore } from './src/utils/scoring.ts';
 import { getQuestionsForExam } from './src/utils/modelTestGenerator.ts';
 import { toPublicLeaderboardEntry } from './src/utils/leaderboardProjection.ts';
@@ -539,7 +544,14 @@ export function createSanadPrepApp(options?: {
     }
     return next(err);
   });
-  app.use(express.json({ limit: '5mb' }));
+  app.use(
+    express.json({
+      limit: '5mb',
+      verify: (req, _res, buf) => {
+        (req as Request & { rawBodyText?: string }).rawBodyText = buf.toString('utf8');
+      }
+    })
+  );
   app.use(['/api/previous-questions', '/api/admin/previous-questions'], (_req, res) => {
     return res.status(404).json({
       error: 'NOT_FOUND',
@@ -861,6 +873,9 @@ export function createSanadPrepApp(options?: {
         { ttlMs: options?.questionBankCacheTtlMs }
       );
 
+      if (!examId) {
+        list = [...list].sort((a, b) => a.id.localeCompare(b.id));
+      }
       if (subjectId) {
         list = list.filter(q => q.subjectId === subjectId);
       }
@@ -4103,36 +4118,71 @@ export function createSanadPrepApp(options?: {
 
   app.post('/api/previous-year-practice/attempts', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {
     try {
-      const { subjectId = 'all', answers, years: reqYears, totalQuestionsPool, startedAt } = req.body || {};
-      if (!answers || typeof answers !== 'object' || Array.isArray(answers)) {
-        return res.status(400).json({ error: 'INVALID_ANSWERS', message: 'answers object is required.' });
+      const rawBodyText = (req as Request & { rawBodyText?: string }).rawBodyText;
+      if (typeof rawBodyText === 'string' && rawBodyText.trim()) {
+        try {
+          assertNoDuplicateJsonKeys(rawBodyText);
+        } catch (err) {
+          if (err instanceof PyqAttemptValidationError) {
+            return res.status(err.status).json({ error: err.code, message: err.message });
+          }
+          throw err;
+        }
       }
+
+      let validatedPayload: ReturnType<typeof validatePyqAttemptPayload>;
+      try {
+        validatedPayload = validatePyqAttemptPayload((req.body || {}) as Record<string, unknown>, {
+          canonicalSubjectIds: new Set(INITIAL_SUBJECTS.map(s => s.id)),
+          minExamYear: MIN_PREVIOUS_EXAM_YEAR,
+          maxExamYear: MAX_PREVIOUS_EXAM_YEAR
+        });
+      } catch (err) {
+        if (err instanceof PyqAttemptValidationError) {
+          return res.status(err.status).json({ error: err.code, message: err.message });
+        }
+        throw err;
+      }
+
+      const { subjectId, selectedYears, answers: cleanAnswers } = validatedPayload;
+      const selectedYearSet = new Set(selectedYears);
+      const { startedAt } = req.body || {};
+
       const pool = await loadAuthoritativePyqPool();
       const poolMap = new Map(pool.map(q => [q.id, q]));
-      const entries = Object.entries(answers as Record<string, unknown>);
-      if (entries.length === 0 || entries.length > 200) {
-        return res.status(400).json({ error: 'INVALID_ANSWERS', message: 'Submit between 1 and 200 answers.' });
-      }
 
       let correctCount = 0;
       let incorrectCount = 0;
       const yearSet = new Set<number>();
       const items: PreviousYearPracticeAttemptItem[] = [];
-      for (const [qId, opt] of entries) {
-        const option = Number(opt);
-        if (!Number.isInteger(option) || option < 0 || option > 3) {
-          return res.status(400).json({ error: 'INVALID_ANSWERS', message: 'Invalid option index.' });
+      for (const [qId, option] of cleanAnswers.entries()) {
+        const row = poolMap.get(qId);
+        if (!row) {
+          return res.status(400).json({
+            error: 'INVALID_QUESTION_ID',
+            message: `Question "${qId}" is not an available published ${MIN_PREVIOUS_EXAM_YEAR}+ question.`
+          });
         }
-        const row = poolMap.get(String(qId));
-        if (!row) continue;
-        if (subjectId !== 'all' && row.subjectId !== subjectId) continue;
+        if (subjectId !== 'all' && row.subjectId !== subjectId) {
+          return res.status(400).json({
+            error: 'QUESTION_FILTER_MISMATCH',
+            message: `Question "${qId}" does not belong to the selected subject.`
+          });
+        }
+        const examYear = Number(row.examYear);
+        if (selectedYearSet.size > 0 && !selectedYearSet.has(examYear)) {
+          return res.status(400).json({
+            error: 'QUESTION_FILTER_MISMATCH',
+            message: `Question "${qId}" does not match the selected exam year filter.`
+          });
+        }
         const isCorrect = option === row.correctOptionIndex;
         if (isCorrect) correctCount++;
         else incorrectCount++;
-        yearSet.add(Number(row.examYear));
+        yearSet.add(examYear);
         items.push({
           questionId: row.id,
-          examYear: Number(row.examYear),
+          examYear,
           subjectId: row.subjectId,
           selectedOption: option,
           correctOptionIndex: row.correctOptionIndex,
@@ -4147,30 +4197,30 @@ export function createSanadPrepApp(options?: {
         });
       }
 
-      if (items.length === 0) {
-        return res.status(400).json({ error: 'NO_VALID_QUESTIONS', message: 'No matching published previous year questions.' });
-      }
+      const matchingPool = pool.filter(q => {
+        if (subjectId !== 'all' && q.subjectId !== subjectId) return false;
+        if (selectedYearSet.size > 0 && !selectedYearSet.has(Number(q.examYear))) return false;
+        return true;
+      });
+      const totalQuestions = Math.max(items.length, matchingPool.length);
+      const unansweredCount = Math.max(0, totalQuestions - items.length);
 
       const nowIso = new Date().toISOString();
-      const totalQuestions =
-        typeof totalQuestionsPool === 'number' && totalQuestionsPool >= items.length
-          ? Math.min(500, Math.round(totalQuestionsPool))
-          : items.length;
       const subjectInfo = INITIAL_SUBJECTS.find(s => s.id === subjectId);
       const attempt: PreviousYearPracticeAttempt = {
         id: `pyq_att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         userId: req.authUser!.uid,
-        subjectId: String(subjectId),
-        subjectNameBn: subjectId === 'all' ? 'সকল বিষয়' : subjectInfo?.nameBn || String(subjectId),
-        subjectNameEn: subjectId === 'all' ? 'All Subjects' : subjectInfo?.nameEn || String(subjectId),
+        subjectId,
+        subjectNameBn: subjectId === 'all' ? 'সকল বিষয়' : subjectInfo?.nameBn || subjectId,
+        subjectNameEn: subjectId === 'all' ? 'All Subjects' : subjectInfo?.nameEn || subjectId,
         years:
-          Array.isArray(reqYears) && reqYears.length > 0
-            ? reqYears.map(Number).filter(Number.isInteger)
+          selectedYears.length > 0
+            ? selectedYears
             : Array.from(yearSet).sort((a, b) => b - a),
         totalQuestions,
         correctCount,
         incorrectCount,
-        unansweredCount: Math.max(0, totalQuestions - items.length),
+        unansweredCount,
         netScore: Number((correctCount - incorrectCount * 0.25).toFixed(2)),
         accuracyPercentage: Math.round((correctCount / items.length) * 100),
         startedAt: typeof startedAt === 'string' && !isNaN(Date.parse(startedAt)) ? startedAt : nowIso,

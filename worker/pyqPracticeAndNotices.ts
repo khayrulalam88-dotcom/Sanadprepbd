@@ -11,6 +11,11 @@ import type {
 import { isCanonicalPackageId } from '../src/utils/packagePricing.ts';
 import { MAX_PREVIOUS_EXAM_YEAR, MIN_PREVIOUS_EXAM_YEAR } from '../src/utils/previousYearCsvParser.ts';
 import {
+  assertNoDuplicateJsonKeys,
+  PyqAttemptValidationError,
+  validatePyqAttemptPayload
+} from '../src/utils/pyqAttemptValidation.ts';
+import {
   checkUserHasActiveSubscriptionKeyless,
   consumeRateLimitD1,
   validateAndTouchSessionD1,
@@ -70,7 +75,11 @@ function makeId(prefix: string, nowMs: number): string {
   return `${prefix}_${nowMs}_${rand}`;
 }
 
-async function parseJsonBody(request: Request, maxBytes = 262_144): Promise<Record<string, unknown>> {
+async function parseJsonBody(
+  request: Request,
+  maxBytes = 262_144,
+  options?: { rejectDuplicateKeys?: boolean }
+): Promise<Record<string, unknown>> {
   const contentLength = Number(request.headers.get('content-length') || '0');
   if (Number.isFinite(contentLength) && contentLength > maxBytes) {
     throw new WorkerHttpError(413, 'PAYLOAD_TOO_LARGE', 'Request payload too large.');
@@ -81,6 +90,9 @@ async function parseJsonBody(request: Request, maxBytes = 262_144): Promise<Reco
     throw new WorkerHttpError(413, 'PAYLOAD_TOO_LARGE', 'Request payload too large.');
   }
   try {
+    if (options?.rejectDuplicateKeys) {
+      assertNoDuplicateJsonKeys(raw);
+    }
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       throw new WorkerHttpError(400, 'INVALID_REQUEST', 'Request body must be a JSON object.');
@@ -88,6 +100,9 @@ async function parseJsonBody(request: Request, maxBytes = 262_144): Promise<Reco
     return parsed as Record<string, unknown>;
   } catch (err) {
     if (err instanceof WorkerHttpError) throw err;
+    if (err instanceof PyqAttemptValidationError) {
+      throw new WorkerHttpError(err.status, err.code, err.message);
+    }
     throw new WorkerHttpError(400, 'INVALID_JSON', 'Invalid JSON request body.');
   }
 }
@@ -580,31 +595,23 @@ export async function handlePyqPracticeAndNoticeRoutes(
       nowIso
     });
 
-    const body = await parseJsonBody(ctx.request);
-    const subjectId = typeof body.subjectId === 'string' && body.subjectId.trim() ? body.subjectId.trim() : 'all';
-    if (subjectId !== 'all' && !CANONICAL_SUBJECT_IDS.has(subjectId)) {
-      throw new WorkerHttpError(400, 'INVALID_SUBJECT_ID', 'Invalid subjectId.');
-    }
-
-    const rawAnswers = body.answers;
-    if (!rawAnswers || typeof rawAnswers !== 'object' || Array.isArray(rawAnswers)) {
-      throw new WorkerHttpError(400, 'INVALID_ANSWERS', 'answers object is required.');
-    }
-    const entries = Object.entries(rawAnswers as Record<string, unknown>);
-    if (entries.length === 0 || entries.length > 200) {
-      throw new WorkerHttpError(400, 'INVALID_ANSWERS', 'Submit between 1 and 200 question answers.');
-    }
-
-    const cleanAnswers = new Map<string, number>();
-    for (const [qId, opt] of entries) {
-      const id = String(qId).trim();
-      const option = Number(opt);
-      if (!id || id.length > 128 || !Number.isInteger(option) || option < 0 || option > 3) {
-        throw new WorkerHttpError(400, 'INVALID_ANSWERS', `Invalid answer value for question "${id}".`);
+    const body = await parseJsonBody(ctx.request, 262_144, { rejectDuplicateKeys: true });
+    let validatedPayload: ReturnType<typeof validatePyqAttemptPayload>;
+    try {
+      validatedPayload = validatePyqAttemptPayload(body, {
+        canonicalSubjectIds: CANONICAL_SUBJECT_IDS,
+        minExamYear: MIN_PREVIOUS_EXAM_YEAR,
+        maxExamYear: MAX_PREVIOUS_EXAM_YEAR
+      });
+    } catch (err) {
+      if (err instanceof PyqAttemptValidationError) {
+        throw new WorkerHttpError(err.status, err.code, err.message);
       }
-      cleanAnswers.set(id, option);
+      throw err;
     }
 
+    const { subjectId, selectedYears, answers: cleanAnswers } = validatedPayload;
+    const selectedYearSet = new Set(selectedYears);
     const qIds = Array.from(cleanAnswers.keys());
     const fetchedRows: Array<{
       id: string;
@@ -638,10 +645,6 @@ export async function handlePyqPracticeAndNoticeRoutes(
       fetchedRows.push(...res.results);
     }
 
-    if (fetchedRows.length === 0) {
-      throw new WorkerHttpError(400, 'NO_VALID_QUESTIONS', 'No published previous year questions matched.');
-    }
-
     const rowMap = new Map(fetchedRows.map(r => [r.id, r]));
     let correctCount = 0;
     let incorrectCount = 0;
@@ -650,8 +653,28 @@ export async function handlePyqPracticeAndNoticeRoutes(
 
     for (const qId of qIds) {
       const row = rowMap.get(qId);
-      if (!row) continue;
-      if (subjectId !== 'all' && row.subject_id !== subjectId) continue;
+      if (!row) {
+        throw new WorkerHttpError(
+          400,
+          'INVALID_QUESTION_ID',
+          `Question "${qId}" is not an available published ${MIN_PREVIOUS_EXAM_YEAR}+ question.`
+        );
+      }
+      if (subjectId !== 'all' && row.subject_id !== subjectId) {
+        throw new WorkerHttpError(
+          400,
+          'QUESTION_FILTER_MISMATCH',
+          `Question "${qId}" does not belong to the selected subject.`
+        );
+      }
+      const examYear = Number(row.exam_year);
+      if (selectedYearSet.size > 0 && !selectedYearSet.has(examYear)) {
+        throw new WorkerHttpError(
+          400,
+          'QUESTION_FILTER_MISMATCH',
+          `Question "${qId}" does not match the selected exam year filter.`
+        );
+      }
 
       const selectedOption = cleanAnswers.get(qId)!;
       const correctOptionIndex = Number(row.correct_option_index);
@@ -659,12 +682,12 @@ export async function handlePyqPracticeAndNoticeRoutes(
       if (isCorrect) correctCount++;
       else incorrectCount++;
 
-      yearSet.add(Number(row.exam_year));
+      yearSet.add(examYear);
       const optionsBn = safeJsonParseArray(row.options_bn_json);
       const optionsEnRaw = safeJsonParseArray(row.options_en_json);
       items.push({
         questionId: row.id,
-        examYear: Number(row.exam_year),
+        examYear,
         subjectId: row.subject_id,
         selectedOption,
         correctOptionIndex,
@@ -679,27 +702,38 @@ export async function handlePyqPracticeAndNoticeRoutes(
       });
     }
 
-    if (items.length === 0) {
-      throw new WorkerHttpError(400, 'NO_VALID_QUESTIONS', 'No valid subject-matched questions found.');
+    const poolConds = ["q.status = 'published'", 'q.exam_year >= ?1'];
+    const poolBindings: unknown[] = [MIN_PREVIOUS_EXAM_YEAR];
+    if (subjectId !== 'all') {
+      poolBindings.push(subjectId);
+      poolConds.push(`q.subject_id = ?${poolBindings.length}`);
+    }
+    if (selectedYears.length > 0) {
+      const yearPlaceholders = selectedYears.map(yr => {
+        poolBindings.push(yr);
+        return `?${poolBindings.length}`;
+      });
+      poolConds.push(`q.exam_year IN (${yearPlaceholders.join(', ')})`);
     }
 
-    const rawTotalPool = Number(body.totalQuestionsPool);
-    const totalQuestions =
-      Number.isFinite(rawTotalPool) && rawTotalPool >= items.length
-        ? Math.min(500, Math.round(rawTotalPool))
-        : items.length;
+    const poolCountRow = await db
+      .prepare(
+        `SELECT COUNT(*) AS total
+         FROM previous_year_questions_cache q
+         INNER JOIN previous_year_question_keys_cache k ON k.question_id = q.id
+         WHERE ${poolConds.join(' AND ')}`
+      )
+      .bind(...poolBindings)
+      .first<{ total: number }>();
+
+    const totalQuestions = Math.max(items.length, Number(poolCountRow?.total ?? items.length));
     const unansweredCount = Math.max(0, totalQuestions - items.length);
     const netScore = Number((correctCount - incorrectCount * 0.25).toFixed(2));
     const accuracyPercentage = items.length > 0 ? Math.round((correctCount / items.length) * 100) : 0;
 
-    const requestedYears = Array.isArray(body.years)
-      ? body.years
-          .map(y => Number(y))
-          .filter(y => Number.isInteger(y) && y >= MIN_PREVIOUS_EXAM_YEAR && y <= MAX_PREVIOUS_EXAM_YEAR)
-      : [];
     const years =
-      requestedYears.length > 0
-        ? Array.from(new Set(requestedYears)).sort((a, b) => b - a)
+      selectedYears.length > 0
+        ? selectedYears
         : Array.from(yearSet).sort((a, b) => b - a);
 
     const subjectInfo = INITIAL_SUBJECTS.find(s => s.id === subjectId);

@@ -23,6 +23,7 @@ import {
 import { decodeDocumentFields, encodeDocumentFields } from '../worker/firestoreRest.ts';
 import { createWorkerHandler } from '../worker/index.ts';
 import { createSanadPrepApp, type DecodedAuthUser } from '../server.ts';
+import type { PreviousYearPracticeAttempt } from '../src/types/index.ts';
 import { clearRateLimitBucketsForTests } from '../server/services/firestoreBackend.ts';
 
 class SqliteD1Adapter implements D1Database {
@@ -907,4 +908,434 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
       await new Promise<void>(resolve => srv.close(() => resolve()));
     }
   });
+
+  test('3. Security hardening (Worker): ignores manipulated totalQuestionsPool, derives server totals from matching filter, and rejects filter mismatches or duplicate/inconsistent answers', async () => {
+    const db = await createMigratedD1();
+    const authKeys = await generateRs256Keypair('kid_pyq_sec_w');
+    const stub = createFakeFirestoreRest();
+    const fixedNowMs = Date.UTC(2026, 10, 30, 12, 0, 0);
+
+    const env: WorkerEnv = {
+      DB: db,
+      FIREBASE_PROJECT_ID: EXPECTED_FIREBASE_PROJECT_ID,
+      FIREBASE_DATABASE_ID: EXPECTED_FIREBASE_DATABASE_ID,
+      ENVIRONMENT: 'production'
+    };
+
+    const handler = createWorkerHandler({
+      fetchImpl: stub.stubFetch,
+      jwksFetcher: async () => ({ keys: [authKeys.jwk], maxAgeSeconds: 300 }),
+      nowMsFn: () => fixedNowMs
+    });
+
+    const ownerToken = await signJwt(
+      authKeys.privateKey,
+      authKeys.kid,
+      makeJwtClaims(OWNER_ADMIN_UID, OWNER_ADMIN_EMAIL, fixedNowMs)
+    );
+    const studentToken = await signJwt(
+      authKeys.privateKey,
+      authKeys.kid,
+      makeJwtClaims('student_pyq_sec_w', 'secw@example.com', fixedNowMs)
+    );
+
+    const seed = [
+      {
+        id: 'pyq_sec_cpc_2022_a',
+        examYear: 2022,
+        subjectId: 'sub_cpc',
+        questionBn: 'সিপিসি ২০২২ প্রশ্ন ক',
+        optionsBn: ['ক', 'খ', 'গ', 'ঘ'],
+        correctOptionIndex: 1,
+        explanationBn: 'ব্যাখ্যা ক',
+        difficulty: 'easy',
+        status: 'published'
+      },
+      {
+        id: 'pyq_sec_cpc_2022_b',
+        examYear: 2022,
+        subjectId: 'sub_cpc',
+        questionBn: 'সিপিসি ২০২২ প্রশ্ন খ',
+        optionsBn: ['ক', 'খ', 'গ', 'ঘ'],
+        correctOptionIndex: 0,
+        explanationBn: 'ব্যাখ্যা খ',
+        difficulty: 'medium',
+        status: 'published'
+      },
+      {
+        id: 'pyq_sec_cpc_2020_a',
+        examYear: 2020,
+        subjectId: 'sub_cpc',
+        questionBn: 'সিপিসি ২০২০ প্রশ্ন',
+        optionsBn: ['ক', 'খ', 'গ', 'ঘ'],
+        correctOptionIndex: 2,
+        explanationBn: 'ব্যাখ্যা গ',
+        difficulty: 'hard',
+        status: 'published'
+      },
+      {
+        id: 'pyq_sec_penal_2022_a',
+        examYear: 2022,
+        subjectId: 'sub_penal',
+        questionBn: 'দণ্ডবিধি ২০২২ প্রশ্ন',
+        optionsBn: ['ক', 'খ', 'গ', 'ঘ'],
+        correctOptionIndex: 3,
+        explanationBn: 'ব্যাখ্যা ঘ',
+        difficulty: 'medium',
+        status: 'published'
+      },
+      {
+        id: 'pyq_sec_cpc_2022_draft',
+        examYear: 2022,
+        subjectId: 'sub_cpc',
+        questionBn: 'খসড়া প্রশ্ন',
+        optionsBn: ['ক', 'খ', 'গ', 'ঘ'],
+        correctOptionIndex: 0,
+        explanationBn: 'ব্যাখ্যা',
+        difficulty: 'easy',
+        status: 'draft'
+      }
+    ];
+
+    for (const q of seed) {
+      const r = await handler(
+        new Request('https://api.example.com/api/admin/previous-year-bank', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${ownerToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(q)
+        }),
+        env
+      );
+      assert.equal(r.status, 200);
+    }
+
+    const sessRes = await handler(
+      new Request('https://api.example.com/api/auth/session', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${studentToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceInfo: 'SecTest' })
+      }),
+      env
+    );
+    const { sessionId } = (await sessRes.json()) as { sessionId: string };
+
+    // A. Manipulated totalQuestionsPool (too small OR inflated) is completely ignored;
+    // server computes totalQuestions = 3 (matching sub_cpc across [2022, 2020], excluding draft & penal)
+    for (const fakePool of [1, 999, -5]) {
+      const attRes = await handler(
+        new Request('https://api.example.com/api/previous-year-practice/attempts', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${studentToken}`,
+            'x-session-id': sessionId,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            subjectId: 'sub_cpc',
+            years: [2022, 2020],
+            totalQuestionsPool: fakePool,
+            answers: { pyq_sec_cpc_2022_a: 1 }
+          })
+        }),
+        env
+      );
+      assert.equal(attRes.status, 200);
+      const attJson = (await attRes.json()) as { attempt: PreviousYearPracticeAttempt };
+      assert.equal(attJson.attempt.totalQuestions, 3);
+      assert.equal(attJson.attempt.unansweredCount, 2);
+      assert.equal(attJson.attempt.correctCount, 1);
+      assert.equal(attJson.attempt.incorrectCount, 0);
+      assert.equal(attJson.attempt.netScore, 1);
+      assert.equal(attJson.attempt.accuracyPercentage, 100);
+    }
+
+    // Single-year filter computes totalQuestions = 2 for sub_cpc + [2022]
+    const singleYrRes = await handler(
+      new Request('https://api.example.com/api/previous-year-practice/attempts', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${studentToken}`,
+          'x-session-id': sessionId,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          subjectId: 'sub_cpc',
+          years: [2022],
+          totalQuestionsPool: 100,
+          answers: { pyq_sec_cpc_2022_a: 1 }
+        })
+      }),
+      env
+    );
+    assert.equal(singleYrRes.status, 200);
+    const singleYrJson = (await singleYrRes.json()) as { attempt: PreviousYearPracticeAttempt };
+    assert.equal(singleYrJson.attempt.totalQuestions, 2);
+    assert.equal(singleYrJson.attempt.unansweredCount, 1);
+
+    // B. Reject question from wrong subject, wrong year, or draft/non-existent ID
+    const wrongSubjectRes = await handler(
+      new Request('https://api.example.com/api/previous-year-practice/attempts', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${studentToken}`,
+          'x-session-id': sessionId,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          subjectId: 'sub_cpc',
+          years: [2022],
+          answers: { pyq_sec_penal_2022_a: 3 }
+        })
+      }),
+      env
+    );
+    assert.equal(wrongSubjectRes.status, 400);
+
+    const wrongYearRes = await handler(
+      new Request('https://api.example.com/api/previous-year-practice/attempts', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${studentToken}`,
+          'x-session-id': sessionId,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          subjectId: 'sub_cpc',
+          years: [2022],
+          answers: { pyq_sec_cpc_2020_a: 2 }
+        })
+      }),
+      env
+    );
+    assert.equal(wrongYearRes.status, 400);
+
+    const draftQuestionRes = await handler(
+      new Request('https://api.example.com/api/previous-year-practice/attempts', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${studentToken}`,
+          'x-session-id': sessionId,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          subjectId: 'sub_cpc',
+          years: [2022],
+          answers: { pyq_sec_cpc_2022_draft: 0 }
+        })
+      }),
+      env
+    );
+    assert.equal(draftQuestionRes.status, 400);
+
+    // C. Reject duplicate raw JSON keys, untrimmed keys, and coerced/non-integer answer values
+    const duplicateKeyRes = await handler(
+      new Request('https://api.example.com/api/previous-year-practice/attempts', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${studentToken}`,
+          'x-session-id': sessionId,
+          'Content-Type': 'application/json'
+        },
+        body: '{"subjectId":"sub_cpc","years":[2022],"answers":{"pyq_sec_cpc_2022_a":1,"pyq_sec_cpc_2022_a":2}}'
+      }),
+      env
+    );
+    assert.equal(duplicateKeyRes.status, 400);
+
+    const untrimmedKeyRes = await handler(
+      new Request('https://api.example.com/api/previous-year-practice/attempts', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${studentToken}`,
+          'x-session-id': sessionId,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          subjectId: 'sub_cpc',
+          years: [2022],
+          answers: { ' pyq_sec_cpc_2022_a ': 1 }
+        })
+      }),
+      env
+    );
+    assert.equal(untrimmedKeyRes.status, 400);
+
+    for (const badOpt of [null, false, '1', 4, -1]) {
+      const badOptRes = await handler(
+        new Request('https://api.example.com/api/previous-year-practice/attempts', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${studentToken}`,
+            'x-session-id': sessionId,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            subjectId: 'sub_cpc',
+            years: [2022],
+            answers: { pyq_sec_cpc_2022_a: badOpt }
+          })
+        }),
+        env
+      );
+      assert.equal(badOptRes.status, 400);
+    }
+  });
+
+  test('4. Security hardening (Express): ignores manipulated totalQuestionsPool, derives server totals from matching filter, and rejects mismatched or duplicate/inconsistent answers', async () => {
+    const fakeDb = new FakeAdminFirestore();
+    const STUDENT_ID = 'pyq_sec_exp_student';
+
+    fakeDb.rawSet('previousYearQuestions/exp_sec_sra_2021', {
+      id: 'exp_sec_sra_2021',
+      examYear: 2021,
+      subjectId: 'sub_sra',
+      questionBn: 'এসআরএ ২০২১ প্রশ্ন ১',
+      optionsBn: ['ক', 'খ', 'গ', 'ঘ'],
+      difficulty: 'medium',
+      status: 'published',
+      createdAt: '2026-11-01T00:00:00.000Z',
+      updatedAt: '2026-11-01T00:00:00.000Z'
+    });
+    fakeDb.rawSet('previousYearQuestionKeys/exp_sec_sra_2021', {
+      correctOptionIndex: 2,
+      explanationBn: 'ব্যাখ্যা ১',
+      legalReference: 'SRA Sec 12'
+    });
+    fakeDb.rawSet('previousYearQuestions/exp_sec_sra_2022', {
+      id: 'exp_sec_sra_2022',
+      examYear: 2022,
+      subjectId: 'sub_sra',
+      questionBn: 'এসআরএ ২০২২ প্রশ্ন ২',
+      optionsBn: ['ক', 'খ', 'গ', 'ঘ'],
+      difficulty: 'easy',
+      status: 'published',
+      createdAt: '2026-11-01T00:00:00.000Z',
+      updatedAt: '2026-11-01T00:00:00.000Z'
+    });
+    fakeDb.rawSet('previousYearQuestionKeys/exp_sec_sra_2022', {
+      correctOptionIndex: 0,
+      explanationBn: 'ব্যাখ্যা ২',
+      legalReference: 'SRA Sec 9'
+    });
+    fakeDb.rawSet('previousYearQuestions/exp_sec_cpc_2021', {
+      id: 'exp_sec_cpc_2021',
+      examYear: 2021,
+      subjectId: 'sub_cpc',
+      questionBn: 'সিপিসি ২০২১',
+      optionsBn: ['ক', 'খ', 'গ', 'ঘ'],
+      difficulty: 'easy',
+      status: 'published',
+      createdAt: '2026-11-01T00:00:00.000Z',
+      updatedAt: '2026-11-01T00:00:00.000Z'
+    });
+    fakeDb.rawSet('previousYearQuestionKeys/exp_sec_cpc_2021', {
+      correctOptionIndex: 1,
+      explanationBn: 'ব্যাখ্যা সিপিসি',
+      legalReference: 'CPC Sec 9'
+    });
+
+    const { app } = createSanadPrepApp({
+      firestoreDb: fakeDb as unknown as Firestore,
+      isProduction: true,
+      rateLimitOverrides: { globalMax: 1000 },
+      tokenVerifier: async t => {
+        if (t !== 'tok_sec_exp') throw new Error('Invalid');
+        return { uid: STUDENT_ID, email: 'secexp@test.com', emailVerified: true, name: 'Sec Exp' };
+      }
+    });
+
+    const srv = app.listen(0, '127.0.0.1');
+    await new Promise<void>(resolve => srv.once('listening', resolve));
+    const baseUrl = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+
+    try {
+      const sRes = await fetch(`${baseUrl}/api/auth/session`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer tok_sec_exp', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceInfo: 'Test' })
+      });
+      const { sessionId } = (await sRes.json()) as { sessionId: string };
+
+      const tamperedRes = await fetch(`${baseUrl}/api/previous-year-practice/attempts`, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer tok_sec_exp',
+          'x-session-id': sessionId,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          subjectId: 'sub_sra',
+          years: [2021, 2022],
+          totalQuestionsPool: 999,
+          answers: { exp_sec_sra_2021: 2 }
+        })
+      });
+      assert.equal(tamperedRes.status, 200);
+      const tamperedJson = (await tamperedRes.json()) as { attempt: PreviousYearPracticeAttempt };
+      assert.equal(tamperedJson.attempt.totalQuestions, 2);
+      assert.equal(tamperedJson.attempt.unansweredCount, 1);
+      assert.equal(tamperedJson.attempt.correctCount, 1);
+      assert.equal(tamperedJson.attempt.netScore, 1);
+      assert.equal(tamperedJson.attempt.accuracyPercentage, 100);
+
+      const mismatchYearRes = await fetch(`${baseUrl}/api/previous-year-practice/attempts`, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer tok_sec_exp',
+          'x-session-id': sessionId,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          subjectId: 'sub_sra',
+          years: [2021],
+          answers: { exp_sec_sra_2022: 0 }
+        })
+      });
+      assert.equal(mismatchYearRes.status, 400);
+
+      const mismatchSubRes = await fetch(`${baseUrl}/api/previous-year-practice/attempts`, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer tok_sec_exp',
+          'x-session-id': sessionId,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          subjectId: 'sub_sra',
+          years: [2021],
+          answers: { exp_sec_cpc_2021: 1 }
+        })
+      });
+      assert.equal(mismatchSubRes.status, 400);
+
+      const dupKeyRes = await fetch(`${baseUrl}/api/previous-year-practice/attempts`, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer tok_sec_exp',
+          'x-session-id': sessionId,
+          'Content-Type': 'application/json'
+        },
+        body: '{"subjectId":"sub_sra","years":[2021],"answers":{"exp_sec_sra_2021":2,"exp_sec_sra_2021":1}}'
+      });
+      assert.equal(dupKeyRes.status, 400);
+
+      const badOptRes = await fetch(`${baseUrl}/api/previous-year-practice/attempts`, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer tok_sec_exp',
+          'x-session-id': sessionId,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          subjectId: 'sub_sra',
+          years: [2021],
+          answers: { exp_sec_sra_2021: false }
+        })
+      });
+      assert.equal(badOptRes.status, 400);
+    } finally {
+      await new Promise<void>(resolve => srv.close(() => resolve()));
+    }
+  });
 });
+

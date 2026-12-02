@@ -28,7 +28,8 @@ import {
   sortAndFilterPublicPackages,
   sortPackagesByDisplayOrder
 } from '../utils/packagePricing';
-import { INITIAL_SUBJECTS, INITIAL_QUESTIONS } from '../data/mockData';
+import { INITIAL_SUBJECTS } from '../data/mockData';
+import { mergeSubjectQuestionPage } from '../lib/practiceQuestionHelpers';
 import { INITIAL_EXAMS } from '../data/initialExams';
 import { INITIAL_PACKAGES, INITIAL_EXAM_DATE_CONFIG } from '../data/initialPackages';
 import { generate30ModelTests } from '../utils/modelTestGenerator';
@@ -403,8 +404,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const [subjects] = useState<Subject[]>(INITIAL_SUBJECTS);
   
-  // Sanitized questions (hydrated cleanly from backend API or Owner Admin endpoint; never leaked from localStorage)
-  const [questions, setQuestions] = useState<Question[]>(INITIAL_QUESTIONS);
+  // Sanitized questions (hydrated cleanly from backend API or Owner Admin endpoint; never seeded from unbacked static stubs)
+  const [questions, setQuestions] = useState<Question[]>([]);
 
   const [exams, setExams] = useState<Exam[]>(() => {
     try {
@@ -1051,15 +1052,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
             if (fetched.length > 0) {
               const isOwner = isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser));
-              setQuestions(prev => {
-                const map = new Map<string, Question>();
-                prev.forEach(q => map.set(q.id, q));
-                fetched.forEach(sq => {
-                  const existing = map.get(sq.id);
-                  map.set(sq.id, existing && isOwner ? { ...sq, ...existing } : sq);
-                });
-                return Array.from(map.values());
-              });
+              setQuestions(prev =>
+                mergeSubjectQuestionPage(prev, fetched, cleanSubjectId, {
+                  isOwner,
+                  isInitialPage: offset === 0
+                })
+              );
             }
 
             subjectLoadedMetaRef.current[cleanSubjectId] = {
@@ -1134,10 +1132,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       if (pag) return pag;
       const loaded = questions.filter(q => q.subjectId === subjectId).length;
       const total = Math.max(loaded, subjectQuestionCounts[subjectId] || 0);
+      const initialized = Boolean(subjectLoadedMetaRef.current[subjectId]?.initialized);
       return {
         loadedCount: loaded,
         total,
-        hasMore: total > loaded && questionsLoadedModeRef.current !== 'admin',
+        hasMore:
+          questionsLoadedModeRef.current === 'admin'
+            ? false
+            : initialized
+            ? total > loaded
+            : true,
         loading: false
       };
     },
@@ -1578,7 +1582,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setIsEmailVerified(false);
         setIsLoggedIn(false);
         setCurrentUser(createGuestUserProfile());
-        setQuestions(INITIAL_QUESTIONS);
+        setQuestions([]);
         setApiSessionId(null);
         clearStoredActiveSession();
         setCurrentSession(null);
@@ -1717,7 +1721,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setSubjectPagination({});
     setAdminDashboardStats(null);
     setAdminQuestionsState({ status: 'idle', questionCount: 0 });
-    setQuestions(INITIAL_QUESTIONS);
+    setQuestions([]);
     setSubscriptions([]);
     setPaymentRequests([]);
     setExamResults([]);
@@ -1888,7 +1892,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           search: '',
           source: 'd1'
         });
-        setQuestions(INITIAL_QUESTIONS);
+        setQuestions([]);
         setSubscriptions([]);
         setPaymentRequests([]);
         setExamResults([]);

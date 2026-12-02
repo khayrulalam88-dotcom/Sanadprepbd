@@ -102,6 +102,7 @@ export const PracticeScreen: React.FC = () => {
 
   useEffect(() => {
     setCurrentIndex(0);
+    setPracticeError(null);
   }, [selectedSubjectForPractice?.id]);
 
   useEffect(() => {
@@ -158,6 +159,7 @@ export const PracticeScreen: React.FC = () => {
   };
 
   const handleNext = () => {
+    setPracticeError(null);
     if (currentIndex < practiceQuestions.length - 1) {
       setCurrentIndex(prev => prev + 1);
     } else if (currentSubject && subjectLoadState.hasMore && !subjectLoadState.loading) {
@@ -166,6 +168,7 @@ export const PracticeScreen: React.FC = () => {
   };
 
   const handlePrev = () => {
+    setPracticeError(null);
     if (currentIndex > 0) {
       setCurrentIndex(prev => prev - 1);
     }
@@ -230,6 +233,16 @@ export const PracticeScreen: React.FC = () => {
   }
 
   if (!currentQ) {
+    if (subjectLoadState.loading || (currentSubject && subjectLoadState.hasMore)) {
+      return (
+        <div className="max-w-2xl mx-auto text-center py-20 space-y-3">
+          <div className="w-8 h-8 border-2 border-[#102A43] border-t-transparent rounded-full animate-spin mx-auto" />
+          <p className="text-slate-600 font-medium text-sm">
+            {t('বিষয়ভিত্তিক অনুশীলনের প্রশ্ন লোড হচ্ছে...', 'Loading subject practice questions...')}
+          </p>
+        </div>
+      );
+    }
     return (
       <div className="text-center py-20">
         <p className="text-slate-600 mb-4">{t('এই বিষয়ে এখনো কোনো প্রশ্ন পাওয়া যায়নি।', 'No questions available for this subject.')}</p>
