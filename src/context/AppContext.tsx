@@ -31,6 +31,7 @@ import {
 import { INITIAL_SUBJECTS } from '../data/mockData';
 import { mergeSubjectQuestionPage } from '../lib/practiceQuestionHelpers';
 import { clearPersistedPracticePages } from '../lib/questionPagination';
+import { buildOfflineActionMessage, isBrowserOffline } from '../lib/pwaHelpers';
 import { INITIAL_EXAMS } from '../data/initialExams';
 import { INITIAL_PACKAGES, INITIAL_EXAM_DATE_CONFIG } from '../data/initialPackages';
 import { generate30ModelTests } from '../utils/modelTestGenerator';
@@ -2874,6 +2875,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       return null;
     }
 
+    if (isBrowserOffline()) {
+      setExamLaunchError(buildOfflineActionMessage('exam_submit', isAutoTimeout));
+      return null;
+    }
+
     setIsSubmittingExam(true);
     try {
       await examBatcherRef.current?.flush(targetAttempt.id);
@@ -2888,7 +2894,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             res.message || 'একই অ্যাকাউন্ট অন্য ডিভাইস থেকে লগইন করা হয়েছে। উত্তর জমা নেওয়া সম্ভব নয়।'
           );
         }
-        const errMsg = res.message || 'পরীক্ষা জমা দিতে সমস্যা হয়েছে। অনুগ্রহ করে পুনরায় চেষ্টা করুন।';
+        const errMsg =
+          isBrowserOffline() || res.status === 0 || res.code === 'NETWORK_ERROR'
+            ? buildOfflineActionMessage('exam_submit', isAutoTimeout)
+            : res.message || 'পরীক্ষা জমা দিতে সমস্যা হয়েছে। অনুগ্রহ করে পুনরায় চেষ্টা করুন।';
         setExamLaunchError(errMsg);
         return null;
       }

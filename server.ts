@@ -4543,10 +4543,21 @@ async function startServer() {
     reqPath.startsWith('/src/') ||
     reqPath.startsWith('/node_modules/') ||
     reqPath.startsWith('/@') ||
-    /\.(?:js|mjs|cjs|ts|tsx|jsx|css|map|json|png|jpg|jpeg|gif|svg|ico|woff2?|ttf|eot)$/i.test(reqPath);
+    /\.(?:js|mjs|cjs|ts|tsx|jsx|css|map|json|webmanifest|png|jpg|jpeg|gif|svg|ico|woff2?|ttf|eot)$/i.test(reqPath);
 
   if (isProduction && fs.existsSync(distIndex)) {
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        setHeaders(res, filePath) {
+          const base = path.basename(filePath);
+          if (base === 'sw.js' || base === 'registerSW.js' || base === 'index.html') {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          } else if (base === 'manifest.webmanifest') {
+            res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+          }
+        }
+      })
+    );
     app.get('*', (req, res, next) => {
       if (req.path.startsWith('/api')) {
         return next();
@@ -4554,6 +4565,7 @@ async function startServer() {
       if (isStaticModuleOrAssetRequest(req.path)) {
         return res.status(404).type('text/plain').send('Asset not found');
       }
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
       res.sendFile(distIndex);
     });
   } else {

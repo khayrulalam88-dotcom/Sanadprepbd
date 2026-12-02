@@ -10,6 +10,7 @@ import {
   paginateQuestions,
   shouldAutoSubmitExam
 } from '../lib/questionPagination';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import {
   Clock,
   Flag,
@@ -21,7 +22,8 @@ import {
   AlertTriangle,
   Menu,
   X,
-  ShieldCheck
+  ShieldCheck,
+  WifiOff
 } from 'lucide-react';
 
 export const ExamScreen: React.FC = () => {
@@ -40,6 +42,7 @@ export const ExamScreen: React.FC = () => {
     isSubmittingExam
   } = useApp();
 
+  const isOnline = useOnlineStatus();
   const [currentPage, setCurrentPage] = useState<number>(() =>
     getPageIndexForQuestionIndex(activeAttempt?.currentQuestionIndex || 0, QUESTIONS_PER_PAGE)
   );
@@ -102,6 +105,9 @@ export const ExamScreen: React.FC = () => {
         shouldAutoSubmitExam(activeAttemptDeadline, activeAttemptStatus) &&
         autoSubmittedAttemptIdRef.current !== activeAttemptId
       ) {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          return true;
+        }
         autoSubmittedAttemptIdRef.current = activeAttemptId;
         void submitExamAttempt(true);
         return true;
@@ -197,6 +203,49 @@ export const ExamScreen: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto pb-12">
+      {/* Offline Guard Banner during Active Exam */}
+      {!isOnline && (
+        <div className="mb-4 bg-rose-50 border border-rose-300 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-2 text-rose-900 shadow-xs">
+          <div className="flex items-center gap-2.5">
+            <WifiOff className="w-5 h-5 text-rose-600 shrink-0" />
+            <span className="text-xs sm:text-sm font-semibold">
+              {t(
+                'ইন্টারনেট সংযোগ বিচ্ছিন্ন (অফলাইন): আপনার উত্তর ব্রাউজারে সংরক্ষিত আছে, তবে অনলাইন না হলে পরীক্ষা সার্ভারে জমা দেওয়া যাবে না।',
+                'You are offline: your selected answers are saved locally, but you must reconnect before submitting the exam.'
+              )}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Time Expired Pending Submission Notice (e.g., if offline when timer hit 00:00) */}
+      {remainingSeconds <= 0 && activeAttempt.status === 'in_progress' && (
+        <div className="mb-4 bg-amber-50 border border-amber-300 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-amber-950 shadow-sm">
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
+            <span className="text-xs sm:text-sm font-semibold">
+              {isOnline
+                ? t(
+                    'পরীক্ষার সময় শেষ হয়েছে। আপনার সংরক্ষিত উত্তর জমা দিতে নিচের বাটনে ক্লিক করুন।',
+                    'Exam time has expired. Click below to submit your saved answers.'
+                  )
+                : t(
+                    'পরীক্ষার সময় শেষ হয়েছে, কিন্তু অফলাইনের কারণে উত্তর জমা হয়নি। সংযোগ ফিরে এলে পুনরায় জমা দিন।',
+                    'Exam time expired while offline. Reconnect and click Submit to finalize.'
+                  )}
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={!isOnline || isSubmittingExam}
+            onClick={() => void submitExamAttempt(true)}
+            className="px-3.5 py-1.5 rounded-lg bg-[#102A43] text-[#D4AF37] border border-[#D4AF37] text-xs font-bold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {t('পুনরায় জমা দিন', 'Retry Submit')}
+          </button>
+        </div>
+      )}
+
       {/* 5-minute Warning Banner */}
       {is5MinWarning && (
         <div className="mb-4 bg-amber-50 border border-amber-300 rounded-xl p-3.5 flex items-center justify-between text-amber-900 shadow-sm animate-bounce">
@@ -765,6 +814,18 @@ export const ExamScreen: React.FC = () => {
               </div>
             </div>
 
+            {!isOnline && (
+              <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-start gap-2">
+                <WifiOff className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>
+                  {t(
+                    'অফলাইন অবস্থায় পরীক্ষা জমা দেওয়া সম্ভব নয়। ইন্টারনেট সংযোগ ফিরে এলে জমা দিন।',
+                    'Cannot submit exam while offline. Please reconnect to the internet.'
+                  )}
+                </span>
+              </div>
+            )}
+
             <div className="flex items-center gap-3">
               <button
                 type="button"
@@ -776,8 +837,8 @@ export const ExamScreen: React.FC = () => {
               <button
                 type="button"
                 onClick={confirmSubmit}
-                disabled={isSubmittingExam}
-                className="w-1/2 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm transition shadow-sm cursor-pointer disabled:opacity-50"
+                disabled={isSubmittingExam || !isOnline}
+                className="w-1/2 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm transition shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {t('হ্যাঁ, জমা দিন', 'Yes, Finalize')}
               </button>

@@ -1,5 +1,6 @@
 import { auth } from './firebase';
 import { formatBackendApiError } from './securityHelpers';
+import { buildOfflineActionMessage, isBrowserOffline } from './pwaHelpers';
 import type {
   AdminNotice,
   AuditLog,
@@ -110,6 +111,24 @@ async function apiRequest<T>(
 
   if (activeSessionIdForHeader) {
     headers['X-Session-Id'] = activeSessionIdForHeader;
+  }
+
+  if (isBrowserOffline()) {
+    const offlineAction = path.startsWith('/api/exams/submit')
+      ? 'exam_submit'
+      : path.startsWith('/api/practice') || path.startsWith('/api/previous-year-practice')
+      ? 'practice_check'
+      : path.startsWith('/api/payments')
+      ? 'payment'
+      : path.startsWith('/api/auth')
+      ? 'auth'
+      : 'general';
+    return {
+      ok: false,
+      status: 0,
+      code: 'NETWORK_ERROR',
+      message: buildOfflineActionMessage(offlineAction)
+    };
   }
 
   try {

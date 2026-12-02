@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { auth, isVerifiedOwnerAccount } from '../lib/firebase';
 import { Logo } from './Logo';
+import { PWAInstallButton } from './PWAInstallButton';
 import { 
   Home, 
   Languages, 
@@ -142,9 +143,10 @@ export const Navbar: React.FC = () => {
             )}
           </div>
 
-          {/* 2. Right: বাংলা & লগ ইন (In place of "Student") */}
+          {/* 2. Right: Install App, বাংলা & লগ ইন */}
           <div className="flex items-center space-x-2 sm:space-x-3">
-            
+            <PWAInstallButton />
+
             {/* বাংলা (Language Switcher) */}
             <button
               onClick={toggleLanguage}

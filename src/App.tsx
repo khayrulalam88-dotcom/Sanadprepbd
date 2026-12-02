@@ -8,6 +8,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import { Navbar } from './components/Navbar';
 import { LandingPage } from './components/LandingPage';
 import { Logo } from './components/Logo';
+import { PWAStatusAndUpdateBanner } from './components/PWAStatusAndUpdateBanner';
 import { AlertTriangle, X } from 'lucide-react';
 
 const Dashboard = lazy(() =>
@@ -84,6 +85,7 @@ const MainContent: React.FC = () => {
   return (
     <div className="min-h-screen flex flex-col bg-[#F5F7FA] text-[#243447]">
       <Navbar />
+      <PWAStatusAndUpdateBanner />
 
       {examLaunchError && (
         <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4">
