@@ -23,6 +23,7 @@ import { EffectivePackagePricing, SubscriptionPackage } from '../types';
 import { WhatsAppSupportButton } from './WhatsAppSupportButton';
 import { sortAndFilterPublicPackages } from '../utils/packagePricing';
 import { apiValidatePackageCoupon } from '../lib/api';
+import { formatBarCouncilExamDateDhaka } from '../lib/dateTimeDhaka';
 
 export const SubscriptionModal: React.FC = () => {
   const { 
@@ -190,9 +191,10 @@ export const SubscriptionModal: React.FC = () => {
     setShowPaymentModal(false);
   };
 
-  const formattedExamDate = new Date(examDateConfig.targetExamDate).toLocaleDateString(
-    language === 'bn' ? 'bn-BD' : 'en-US',
-    { day: 'numeric', month: 'long', year: 'numeric' }
+  const formattedExamDate = formatBarCouncilExamDateDhaka(
+    examDateConfig.targetExamDate,
+    language,
+    false
   );
 
   return (
@@ -384,7 +386,9 @@ export const SubscriptionModal: React.FC = () => {
                         ? t(`মেয়াদ: ৩০ দিন (মাসিক সাবস্ক্রিপশন)`, `Validity: 30 Days (Monthly Subscription)`)
                         : activePkg.validityType === 'days' 
                           ? t(`মেয়াদ: ${activePkg.durationDays} দিন (এককালীন প্যাকেজ)`, `Validity: ${activePkg.durationDays} Days (One-Time Package)`)
-                          : t(`মেয়াদ: ${formattedExamDate} পর্যন্ত (এককালীন)`, `Validity: Until ${formattedExamDate} (One-Time)`)}
+                          : formattedExamDate
+                            ? t(`মেয়াদ: ${formattedExamDate} পর্যন্ত (এককালীন)`, `Validity: Until ${formattedExamDate} (One-Time)`)
+                            : t(`মেয়াদ: বার কাউন্সিল পরীক্ষার তারিখ ঘোষিত হলে সেই দিন পর্যন্ত (এককালীন)`, `Validity: Until announced Bar Council exam date (One-Time)`)}
                     </span>
                   </div>
                 </div>

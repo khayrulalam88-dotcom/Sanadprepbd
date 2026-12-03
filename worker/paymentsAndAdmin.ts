@@ -800,9 +800,9 @@ export async function handlePaymentsAndAdminRoutes(
         const baselinePkg = INITIAL_PACKAGES.find(p => p.id === effectivePackageId);
         const pkgData = (pkgDoc || baselinePkg || undefined) as Partial<SubscriptionPackage> | undefined;
         const targetExamDate =
-          typeof configDoc?.targetExamDate === 'string' && configDoc.targetExamDate
-            ? configDoc.targetExamDate
-            : INITIAL_EXAM_DATE_CONFIG.targetExamDate;
+          typeof configDoc?.targetExamDate === 'string' && configDoc.targetExamDate.trim()
+            ? configDoc.targetExamDate.trim()
+            : INITIAL_EXAM_DATE_CONFIG.targetExamDate?.trim() || undefined;
         const validityType: 'days' | 'exam_date' =
           (pkgData?.validityType || reqItem.validityType || 'days') === 'exam_date'
             ? 'exam_date'
@@ -839,7 +839,7 @@ export async function handlePaymentsAndAdminRoutes(
           expiresAt,
           validityType,
           status: 'active',
-          ...(validityType === 'exam_date' ? { targetExamDateSnapshot: targetExamDate } : {}),
+          ...(validityType === 'exam_date' && targetExamDate ? { targetExamDateSnapshot: targetExamDate } : {}),
           createdAt: verifiedAtIso
         };
       }
@@ -929,9 +929,9 @@ export async function handlePaymentsAndAdminRoutes(
     const baselinePkg = INITIAL_PACKAGES.find(p => p.id === reqItem.packageId);
     const pkgData = (pkgDoc || baselinePkg || undefined) as Partial<SubscriptionPackage> | undefined;
     const targetExamDate =
-      typeof configDoc?.targetExamDate === 'string' && configDoc.targetExamDate
-        ? configDoc.targetExamDate
-        : INITIAL_EXAM_DATE_CONFIG.targetExamDate;
+      typeof configDoc?.targetExamDate === 'string' && configDoc.targetExamDate.trim()
+        ? configDoc.targetExamDate.trim()
+        : INITIAL_EXAM_DATE_CONFIG.targetExamDate?.trim() || undefined;
 
     const validityType: 'days' | 'exam_date' =
       (pkgData?.validityType || reqItem.validityType || 'days') === 'exam_date'
@@ -967,7 +967,7 @@ export async function handlePaymentsAndAdminRoutes(
       expiresAt,
       validityType,
       status: 'active',
-      ...(validityType === 'exam_date' ? { targetExamDateSnapshot: targetExamDate } : {}),
+      ...(validityType === 'exam_date' && targetExamDate ? { targetExamDateSnapshot: targetExamDate } : {}),
       ...(reqItem.originalPrice !== undefined ? { originalPrice: Number(reqItem.originalPrice) } : {}),
       ...(reqItem.discountAmount !== undefined ? { discountAmount: Number(reqItem.discountAmount) } : {}),
       ...(reqItem.finalPayableAmount !== undefined
@@ -1868,7 +1868,29 @@ export async function handlePaymentsAndAdminRoutes(
     assertOwnerAdmin(authUser, env);
 
     const body = await parsePhase3JsonBody(ctx.request);
-    const targetExamDate = typeof body.targetExamDate === 'string' ? body.targetExamDate.trim() : undefined;
+    const hasTargetExamDateField = Object.prototype.hasOwnProperty.call(body, 'targetExamDate');
+    let nextTargetExamDatePatch: { targetExamDate: string } | undefined;
+    let announcedTargetExamDate = '';
+    if (hasTargetExamDateField) {
+      if (body.targetExamDate === null || body.targetExamDate === '') {
+        nextTargetExamDatePatch = { targetExamDate: '' };
+      } else if (typeof body.targetExamDate === 'string') {
+        const trimmed = body.targetExamDate.trim();
+        if (!trimmed) {
+          nextTargetExamDatePatch = { targetExamDate: '' };
+        } else {
+          const parsedDate = new Date(trimmed);
+          if (isNaN(parsedDate.getTime())) {
+            throw new WorkerHttpError(400, 'INVALID_EXAM_DATE', 'Invalid targetExamDate format.');
+          }
+          nextTargetExamDatePatch = { targetExamDate: trimmed };
+          announcedTargetExamDate = trimmed;
+        }
+      } else {
+        throw new WorkerHttpError(400, 'INVALID_EXAM_DATE', 'Invalid targetExamDate format.');
+      }
+    }
+
     const examDatePolicy =
       body.examDatePolicy === 'extend_all' || body.examDatePolicy === 'new_only'
         ? body.examDatePolicy
@@ -1877,12 +1899,6 @@ export async function handlePaymentsAndAdminRoutes(
     const examTitleBn = typeof body.examTitleBn === 'string' ? body.examTitleBn.trim() : undefined;
     const examTitleEn = typeof body.examTitleEn === 'string' ? body.examTitleEn.trim() : undefined;
 
-    if (targetExamDate) {
-      const parsedDate = new Date(targetExamDate);
-      if (isNaN(parsedDate.getTime())) {
-        throw new WorkerHttpError(400, 'INVALID_EXAM_DATE', 'Invalid targetExamDate format.');
-      }
-    }
     if (examPassPrice !== undefined) {
       const parsedPrice = Number(examPassPrice);
       if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
@@ -1899,7 +1915,7 @@ export async function handlePaymentsAndAdminRoutes(
 
     const nextConfig: ExamDateConfig = {
       ...currentConfig,
-      ...(targetExamDate ? { targetExamDate } : {}),
+      ...(nextTargetExamDatePatch ? nextTargetExamDatePatch : {}),
       ...(examDatePolicy ? { examDatePolicy } : {}),
       ...(examPassPrice !== undefined ? { examPassPrice: Number(examPassPrice) } : {}),
       ...(examTitleBn ? { examTitleBn } : {}),
@@ -1907,6 +1923,7 @@ export async function handlePaymentsAndAdminRoutes(
       lastUpdated: nowIso
     };
 
+    const targetExamDate = announcedTargetExamDate;
     const pendingUpdates: Array<{ subId: string; userId: string; raw?: UserSubscription }> = [];
     if (nextConfig.examDatePolicy === 'extend_all' && targetExamDate) {
       const examPassSubs = await ownerClient.runQuery<Record<string, unknown>>({

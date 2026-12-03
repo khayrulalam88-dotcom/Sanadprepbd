@@ -458,7 +458,7 @@ export interface AdminNotice {
 }
 
 export interface ExamDateConfig {
-  targetExamDate: string; // ISO string e.g. "2026-11-28T09:00:00+06:00"
+  targetExamDate?: string | null; // Optional ISO string e.g. "2026-11-28T09:00:00+06:00", empty/null when unannounced
   timezone: string; // "Asia/Dhaka" (BST UTC+6)
   examDatePolicy: 'extend_all' | 'new_only'; // whether exam-date changes affect existing subscribers or only new purchases
   examPassPrice: number; // configurable price for Package C (default 650)

@@ -139,7 +139,7 @@ export const INITIAL_PACKAGES: SubscriptionPackage[] = [
 ];
 
 export const INITIAL_EXAM_DATE_CONFIG: ExamDateConfig = {
-  targetExamDate: '2026-11-28T09:00:00+06:00', // 28 November 2026 09:00 AM BST
+  targetExamDate: '', // Empty until Admin officially announces Bar Council exam date
   timezone: 'Asia/Dhaka', // Bangladesh Standard Time (UTC+6)
   examDatePolicy: 'extend_all', // 'extend_all' or 'new_only'
   examPassPrice: 650,

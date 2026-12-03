@@ -309,7 +309,7 @@ export const LandingPage: React.FC = () => {
               <div className="flex items-center justify-between gap-2 mb-3">
                 <span className="px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1.5 bg-[#D4AF37] text-[#102A43]">
                   <Lock className="w-3.5 h-3.5" />
-                  <span>{t('প্রো মডেল টেস্ট (২৯টি টেস্ট)', 'PRO MOCK TEST SUITE')}</span>
+                  <span>{t('প্রো স্পেশাল মডেল টেস্ট', 'PRO MOCK TEST SUITE')}</span>
                 </span>
 
                 <span className="text-xs font-semibold text-[#D4AF37] bg-white/10 px-2.5 py-1 rounded-md">
@@ -318,19 +318,19 @@ export const LandingPage: React.FC = () => {
               </div>
 
               <h3 className="text-lg font-bold text-white mb-2">
-                {t('বার কাউন্সিল স্পেশাল মডেল টেস্ট ০২ থেকে ৩০', 'Bar Council Special Model Tests 02 to 30')}
+                {t('বার কাউন্সিল স্পেশাল পূর্ণাঙ্গ মডেল টেস্ট সিরিজ', 'Bar Council Special Full Mock Test Suite')}
               </h3>
               <p className="text-xs sm:text-sm text-slate-300 mb-5 leading-relaxed">
                 {t(
-                  'অ্যাডমিন প্যানেল থেকে নির্ধারিত তারিখে প্রতিদিনের লাইভ মডেল টেস্ট চালু করা হবে। শুধুমাত্র প্রো পরীক্ষার্থীরা নির্দিষ্ট দিনে লাইভ পরীক্ষায় অংশ নিতে পারবেন।',
-                  'Full mock tests 02 to 30 are launched live by the Admin on scheduled dates. Pro members can access and take each test as it goes live.'
+                  'অ্যাডমিন প্যানেল থেকে নির্ধারিত তারিখে প্রতিটি লাইভ মডেল টেস্ট চালু করা হবে। শুধুমাত্র প্রো পরীক্ষার্থীরা সক্রিয় লাইভ পরীক্ষায় অংশ নিতে পারবেন।',
+                  'Full mock tests are launched live by the Admin on scheduled dates. Pro members can access and take each test as it goes live.'
                 )}
               </p>
 
               <div className="p-3.5 rounded-xl bg-white/10 border border-white/10 text-xs space-y-1.5 mb-6 text-slate-200">
                 <div className="flex justify-between">
-                  <span>{t('মোট প্রশ্ন সম্ভার:', 'Question Bank:')}</span>
-                  <strong className="text-[#D4AF37]">{t('১০০ নম্বরের ৩০টি পূর্ণাঙ্গ মডেল টেস্ট', '30 Full Mock Tests')}</strong>
+                  <span>{t('মডেল টেস্ট ফরম্যাট:', 'Test Format:')}</span>
+                  <strong className="text-[#D4AF37]">{t('১০০ নম্বরের পূর্ণাঙ্গ লাইভ মডেল টেস্ট', '100-Mark Full Live Model Tests')}</strong>
                 </div>
                 <div className="flex justify-between">
                   <span>{t('পরীক্ষা চালু নীতি:', 'Activation Policy:')}</span>

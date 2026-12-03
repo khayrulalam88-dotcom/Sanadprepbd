@@ -1,10 +1,16 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { useApp, useBackDismissibleModal } from '../context/AppContext';
 import { Logo } from './Logo';
 import { SubscriptionPlansSection } from './SubscriptionPlansSection';
 import { TopPerformersLeaderboard } from './TopPerformersLeaderboard';
 import { WhatsAppSupportButton } from './WhatsAppSupportButton';
 import { StudentNoticesSection } from './StudentNoticesSection';
+import {
+  formatBarCouncilExamDateDhaka,
+  formatModelTestScheduledDateDhaka,
+  getBarCouncilExamCountdown,
+  getModelTestLiveStatusDisplay
+} from '../lib/dateTimeDhaka';
 import { 
   Play, 
   Clock, 
@@ -162,6 +168,24 @@ export const Dashboard: React.FC = () => {
     });
   }, [exams, isSubscriptionActive, userTakenExamMap]);
 
+  const [countdownNowMs, setCountdownNowMs] = useState<number>(() => Date.now());
+  const examCountdown = useMemo(
+    () => getBarCouncilExamCountdown(examDateConfig.targetExamDate, countdownNowMs),
+    [examDateConfig.targetExamDate, countdownNowMs]
+  );
+  const formattedBarCouncilExamDate = useMemo(
+    () => formatBarCouncilExamDateDhaka(examDateConfig.targetExamDate, language, true),
+    [examDateConfig.targetExamDate, language]
+  );
+
+  useEffect(() => {
+    if (!examCountdown.isUpcoming) return;
+    const timer = window.setInterval(() => {
+      setCountdownNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [examCountdown.isUpcoming]);
+
   return (
     <div className="space-y-8 pb-16">
       
@@ -296,14 +320,25 @@ export const Dashboard: React.FC = () => {
 
             {isSubscriptionActive && activeSubscription ? (
               <div className="flex flex-wrap gap-4 text-xs text-slate-600 pt-1">
-                <span>{t('ক্রয়ের তারিখ:', 'Purchased:')} <strong>{new Date(activeSubscription.activatedAt).toLocaleDateString()}</strong></span>
-                <span>{t('মেয়াদোত্তীর্ণ তারিখ:', 'Expires:')} <strong className="text-emerald-800">{new Date(activeSubscription.expiresAt).toLocaleDateString()}</strong> ({examDateConfig.timezone})</span>
-                <span>{t('পেমেন্ট TrxID:', 'TrxID:')} <strong className="font-mono text-[#102A43]">{activeSubscription.transactionId}</strong></span>
+                <span>
+                  {t('ক্রয়ের তারিখ:', 'Purchased:')}{' '}
+                  <strong>{formatModelTestScheduledDateDhaka(activeSubscription.activatedAt, language) || '-'}</strong>
+                </span>
+                <span>
+                  {t('মেয়াদোত্তীর্ণ তারিখ:', 'Expires:')}{' '}
+                  <strong className="text-emerald-800">
+                    {formatModelTestScheduledDateDhaka(activeSubscription.expiresAt, language) || '-'}
+                  </strong>{' '}
+                  ({examDateConfig.timezone})
+                </span>
+                <span>
+                  {t('পেমেন্ট TrxID:', 'TrxID:')} <strong className="font-mono text-[#102A43]">{activeSubscription.transactionId}</strong>
+                </span>
               </div>
             ) : isSubscriptionActive ? (
               <p className="text-xs text-emerald-700 font-semibold pt-1">
                 {currentUser.subscriptionExpiresAt
-                  ? `${t('মেয়াদোত্তীর্ণ তারিখ:', 'Expires:')} ${new Date(currentUser.subscriptionExpiresAt).toLocaleDateString()}`
+                  ? `${t('মেয়াদোত্তীর্ণ তারিখ:', 'Expires:')} ${formatModelTestScheduledDateDhaka(currentUser.subscriptionExpiresAt, language) || '-'}`
                   : t('যাচাইকৃত প্রো ও অ্যাডমিন অ্যাক্সেস সক্রিয় রয়েছে।', 'Verified Pro access is active.')}
               </p>
             ) : currentUser.subscriptionStatus === 'expired' ? (
@@ -347,6 +382,100 @@ export const Dashboard: React.FC = () => {
             </span>
           </button>
         </div>
+      </div>
+
+      {/* Bar Council Official Exam Date & Countdown (Announcement-Based) */}
+      <div
+        data-testid="bar-council-exam-date-banner"
+        className={`rounded-3xl border p-5 sm:p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4 ${
+          examCountdown.isAnnounced
+            ? 'bg-gradient-to-r from-amber-50 via-white to-amber-50/70 border-[#D4AF37]/60'
+            : 'bg-slate-50 border-slate-200'
+        }`}
+      >
+        <div className="flex items-start gap-3.5">
+          <div
+            className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
+              examCountdown.isAnnounced
+                ? 'bg-[#102A43] text-[#D4AF37]'
+                : 'bg-slate-200 text-slate-600'
+            }`}
+          >
+            <Calendar className="w-5 h-5" />
+          </div>
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#102A43] bg-white px-2.5 py-0.5 rounded-full border border-slate-200">
+                {t('বার কাউন্সিল মূল পরীক্ষা', 'Bar Council Official Exam')}
+              </span>
+              <span className="text-[11px] text-slate-500 font-medium">
+                {examDateConfig.timezone || 'Asia/Dhaka'}
+              </span>
+            </div>
+
+            {examCountdown.isAnnounced && formattedBarCouncilExamDate ? (
+              <>
+                <h3 className="text-base sm:text-lg font-black text-[#102A43]">
+                  {language === 'bn' ? examDateConfig.examTitleBn : examDateConfig.examTitleEn}
+                </h3>
+                <p className="text-xs sm:text-sm font-semibold text-slate-700">
+                  {t('ঘোষিত পরীক্ষার তারিখ:', 'Announced Exam Date:')}{' '}
+                  <strong className="text-[#102A43]">{formattedBarCouncilExamDate}</strong>
+                </p>
+              </>
+            ) : (
+              <>
+                <h3 className="text-base sm:text-lg font-bold text-[#102A43]">
+                  {t('বার কাউন্সিল পরীক্ষার তারিখ এখনো ঘোষণা হয়নি', 'Bar Council exam date has not been announced yet')}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {t(
+                    'বাংলাদেশ বার কাউন্সিল কর্তৃক পরীক্ষার অফিসিয়াল তারিখ প্রকাশিত হলে এখানে প্রদর্শিত হবে।',
+                    'The official Bar Council examination schedule will appear here once announced.'
+                  )}
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+
+        {examCountdown.isAnnounced && (
+          <div className="shrink-0">
+            {examCountdown.isUpcoming ? (
+              <div className="grid grid-cols-4 gap-2 text-center">
+                <div className="px-3 py-2 rounded-2xl bg-[#102A43] text-white min-w-[58px]">
+                  <span className="text-lg sm:text-xl font-black font-mono text-[#D4AF37] block leading-none">
+                    {examCountdown.days}
+                  </span>
+                  <span className="text-[10px] text-slate-300 mt-1 block">{t('দিন', 'Days')}</span>
+                </div>
+                <div className="px-3 py-2 rounded-2xl bg-[#102A43] text-white min-w-[58px]">
+                  <span className="text-lg sm:text-xl font-black font-mono text-[#D4AF37] block leading-none">
+                    {String(examCountdown.hours).padStart(2, '0')}
+                  </span>
+                  <span className="text-[10px] text-slate-300 mt-1 block">{t('ঘণ্টা', 'Hrs')}</span>
+                </div>
+                <div className="px-3 py-2 rounded-2xl bg-[#102A43] text-white min-w-[58px]">
+                  <span className="text-lg sm:text-xl font-black font-mono text-[#D4AF37] block leading-none">
+                    {String(examCountdown.minutes).padStart(2, '0')}
+                  </span>
+                  <span className="text-[10px] text-slate-300 mt-1 block">{t('মিনিট', 'Min')}</span>
+                </div>
+                <div className="px-3 py-2 rounded-2xl bg-[#102A43] text-white min-w-[58px]">
+                  <span className="text-lg sm:text-xl font-black font-mono text-[#D4AF37] block leading-none">
+                    {String(examCountdown.seconds).padStart(2, '0')}
+                  </span>
+                  <span className="text-[10px] text-slate-300 mt-1 block">{t('সেকেন্ড', 'Sec')}</span>
+                </div>
+              </div>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold border border-slate-200">
+                <Clock className="w-3.5 h-3.5 text-slate-500" />
+                <span>{t('নির্ধারিত সময় অতিক্রান্ত হয়েছে', 'Scheduled Date Passed')}</span>
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Official Notices & Announcements Feed */}
@@ -407,9 +536,6 @@ export const Dashboard: React.FC = () => {
           <div>
             <h2 className="text-xl font-bold text-[#102A43] tracking-tight flex items-center gap-2">
               <span>{t('উপলব্ধ ৬০ মিনিটের মডেল টেস্টসমূহ', 'Available 60-Minute Mock Tests')}</span>
-              <span className="px-2 py-0.5 rounded-full bg-slate-100 text-[#102A43] text-xs font-mono font-bold">
-                {visibleMockExams.length}
-              </span>
             </h2>
             <p className="text-xs sm:text-sm text-slate-500">
               {t('বার কাউন্সিলের অফিসিয়াল পরীক্ষার অনুরূপ সময় ও নেগেটিভ মার্কিং', 'Official 60-minute duration with server-timed countdown')}
@@ -436,7 +562,8 @@ export const Dashboard: React.FC = () => {
           {visibleMockExams.map((exam) => {
             const takenResult = userTakenExamMap.get(exam.id);
             const isCompleted = !!takenResult;
-            const isLive = exam.isActive === true;
+            const liveDisplay = getModelTestLiveStatusDisplay(exam, language);
+            const isLive = liveDisplay.isLive;
 
             return (
               <div 
@@ -453,7 +580,7 @@ export const Dashboard: React.FC = () => {
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-[#102A43]">
-                        FULL MOCK
+                        BAR SPECIAL MOCK
                       </span>
 
                       {/* State Badges */}
@@ -470,7 +597,7 @@ export const Dashboard: React.FC = () => {
                       ) : isLive ? (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse"></span>
-                          <span>{t('আজকের লাইভ পরীক্ষা', 'Live Exam Today')}</span>
+                          <span>{liveDisplay.statusText}</span>
                         </span>
                       ) : null}
                     </div>
@@ -489,6 +616,13 @@ export const Dashboard: React.FC = () => {
                     {language === 'bn' ? exam.descriptionBn : exam.descriptionEn}
                   </p>
 
+                  {liveDisplay.dateLineText && (
+                    <div className="mb-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-50 border border-slate-200 text-[11px] font-semibold text-slate-700">
+                      <Calendar className="w-3.5 h-3.5 text-[#102A43] shrink-0" />
+                      <span>{liveDisplay.dateLineText}</span>
+                    </div>
+                  )}
+
                   {/* Previous Result Summary if completed */}
                   {isCompleted && (
                     <div className="p-3 rounded-2xl bg-white border border-emerald-200 mb-3 text-xs flex items-center justify-between">
@@ -500,7 +634,7 @@ export const Dashboard: React.FC = () => {
                       </div>
                       <div className="text-right">
                         <span className="text-slate-400 block text-[10px]">
-                          {new Date(takenResult.submittedAt).toLocaleDateString()}
+                          {formatModelTestScheduledDateDhaka(takenResult.submittedAt, language) || ''}
                         </span>
                         <span className={`font-bold text-[11px] ${takenResult.passed ? 'text-emerald-600' : 'text-amber-700'}`}>
                           {takenResult.passed ? t('উত্তীর্ণ (PASSED)', 'PASSED') : t('পুনর্বিবেচনা (REVIEW)', 'REVIEW')}
@@ -512,7 +646,6 @@ export const Dashboard: React.FC = () => {
 
                 <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
                   <div className="text-xs text-slate-500 flex items-center gap-3">
-                    <span>{exam.questionIds.length} {t('প্রশ্ন', 'MCQs')}</span>
                     <span>-{exam.negativeMarkRatio} {t('নেগেটিভ', 'Negative')}</span>
                   </div>
 
@@ -559,7 +692,7 @@ export const Dashboard: React.FC = () => {
                   PRO PASS
                 </span>
                 <span className="text-xs text-[#D4AF37] font-semibold">
-                  {t('বাকি ২৯টি পূর্ণাঙ্গ মডেল টেস্ট', 'Remaining 29 Full Mock Tests')}
+                  {t('স্পেশাল পূর্ণাঙ্গ মডেল টেস্ট সিরিজ', 'Special Full Mock Test Suite')}
                 </span>
               </div>
               <h4 className="font-bold text-sm sm:text-base text-white">

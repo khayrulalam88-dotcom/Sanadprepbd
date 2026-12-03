@@ -1223,12 +1223,19 @@ function validateExamDateConfigShape(
     return { valid: false, reason: 'examDate configuration object is missing.' };
   }
   const c = cfg as Record<string, unknown>;
-  if (typeof c.targetExamDate !== 'string' || !c.targetExamDate.trim()) {
-    return { valid: false, reason: 'targetExamDate is missing or empty.' };
-  }
-  const parsedDate = new Date(c.targetExamDate);
-  if (isNaN(parsedDate.getTime())) {
-    return { valid: false, reason: `targetExamDate is not a valid date: "${c.targetExamDate}".` };
+  let normalizedTargetExamDate = '';
+  if (c.targetExamDate !== undefined && c.targetExamDate !== null) {
+    if (typeof c.targetExamDate !== 'string') {
+      return { valid: false, reason: 'targetExamDate must be a string or empty when unannounced.' };
+    }
+    const trimmedDate = c.targetExamDate.trim();
+    if (trimmedDate.length > 0) {
+      const parsedDate = new Date(trimmedDate);
+      if (isNaN(parsedDate.getTime())) {
+        return { valid: false, reason: `targetExamDate is not a valid date: "${c.targetExamDate}".` };
+      }
+      normalizedTargetExamDate = trimmedDate;
+    }
   }
   if (typeof c.timezone !== 'string' || !c.timezone.trim()) {
     return { valid: false, reason: 'timezone is missing or empty.' };
@@ -1248,7 +1255,7 @@ function validateExamDateConfigShape(
   return {
     valid: true,
     normalized: {
-      targetExamDate: c.targetExamDate,
+      targetExamDate: normalizedTargetExamDate,
       timezone: c.timezone,
       examDatePolicy: c.examDatePolicy,
       examPassPrice: c.examPassPrice,

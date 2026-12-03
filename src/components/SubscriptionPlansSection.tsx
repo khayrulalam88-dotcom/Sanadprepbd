@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { WhatsAppSupportButton } from './WhatsAppSupportButton';
 import { sortAndFilterPublicPackages } from '../utils/packagePricing';
+import { formatBarCouncilExamDateDhaka } from '../lib/dateTimeDhaka';
 
 interface Props {
   className?: string;
@@ -45,9 +46,10 @@ export const SubscriptionPlansSection: React.FC<Props> = ({
       ? `Support: ${paymentSettings.bkashNumber} (bKash/Nagad)`
       : `Support: bKash ${paymentSettings.bkashNumber} / Nagad ${paymentSettings.nagadNumber}`;
 
-  const formattedExamDate = new Date(examDateConfig.targetExamDate).toLocaleDateString(
-    language === 'bn' ? 'bn-BD' : 'en-US',
-    { day: 'numeric', month: 'long', year: 'numeric' }
+  const formattedExamDate = formatBarCouncilExamDateDhaka(
+    examDateConfig.targetExamDate,
+    language,
+    false
   );
 
   const visiblePackages = React.useMemo(
@@ -76,13 +78,21 @@ export const SubscriptionPlansSection: React.FC<Props> = ({
       <div className="max-w-2xl mx-auto p-3.5 rounded-2xl bg-amber-50/80 border border-[#D4AF37]/50 text-xs text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-xs">
         <div className="flex items-center gap-2">
           <Calendar className="w-4 h-4 text-[#102A43] shrink-0" />
-          <span>
-            <strong className="text-[#102A43]">{t('লক্ষ্য বার কাউন্সিল পরীক্ষা:', 'Target Bar Council Exam:')}</strong>{' '}
-            {formattedExamDate} ({examDateConfig.timezone})
-          </span>
+          {formattedExamDate ? (
+            <span>
+              <strong className="text-[#102A43]">{t('লক্ষ্য বার কাউন্সিল পরীক্ষা:', 'Target Bar Council Exam:')}</strong>{' '}
+              {formattedExamDate} ({examDateConfig.timezone})
+            </span>
+          ) : (
+            <span>
+              <strong className="text-[#102A43]">
+                {t('বার কাউন্সিল পরীক্ষার তারিখ এখনো ঘোষণা হয়নি', 'Bar Council exam date has not been announced yet')}
+              </strong>
+            </span>
+          )}
         </div>
         <span className="text-[11px] font-bold text-amber-800 bg-amber-100/90 px-2 py-0.5 rounded border border-amber-300 shrink-0">
-          {t('অফিসিয়াল শিডিউল সিঙ্কড', 'Schedule Synced')}
+          {formattedExamDate ? t('অফিসিয়াল শিডিউল সিঙ্কড', 'Schedule Synced') : t('ঘোষণার অপেক্ষায়', 'Awaiting Announcement')}
         </span>
       </div>
 

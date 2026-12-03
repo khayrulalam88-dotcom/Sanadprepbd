@@ -54,6 +54,13 @@ import { auth, OWNER_ADMIN_EMAIL, isVerifiedOwnerAccount, resolveFrontendOwnerAd
 import { buildManualQuestionInput } from '../lib/adminQuestionHelpers';
 import { buildExamResultsCsv } from '../utils/csvExport';
 import { sortPackagesByDisplayOrder } from '../utils/packagePricing';
+import {
+  formatBarCouncilExamDateDhaka,
+  formatDhakaDateTimeInputValue,
+  formatModelTestScheduledDateDhaka,
+  getTodayDateInputDhaka,
+  parseDhakaDateTimeInputToIso
+} from '../lib/dateTimeDhaka';
 
 export const AdminPanel: React.FC = () => {
   const { 
@@ -196,13 +203,19 @@ export const AdminPanel: React.FC = () => {
   const [adminLoginError, setAdminLoginError] = useState<string>('');
   const [adminLoginLoading, setAdminLoginLoading] = useState<boolean>(false);
   
-  // Package & Exam Date editing state
-  const [targetExamDateInput, setTargetExamDateInput] = useState<string>(
-    examDateConfig.targetExamDate.slice(0, 16) // format for datetime-local
+  // Package & Exam Date editing state (Asia/Dhaka)
+  const [targetExamDateInput, setTargetExamDateInput] = useState<string>(() =>
+    formatDhakaDateTimeInputValue(examDateConfig.targetExamDate)
   );
   const [examPolicyInput, setExamPolicyInput] = useState<'extend_all' | 'new_only'>(examDateConfig.examDatePolicy);
   const [examPassPriceInput, setExamPassPriceInput] = useState<number>(examDateConfig.examPassPrice);
   const [examConfigSaved, setExamConfigSaved] = useState<boolean>(false);
+
+  useEffect(() => {
+    setTargetExamDateInput(formatDhakaDateTimeInputValue(examDateConfig.targetExamDate));
+    setExamPolicyInput(examDateConfig.examDatePolicy);
+    setExamPassPriceInput(examDateConfig.examPassPrice);
+  }, [examDateConfig.targetExamDate, examDateConfig.examDatePolicy, examDateConfig.examPassPrice]);
 
   // New Question Form State
   const [showAddQuestionModal, setShowAddQuestionModal] = useState<boolean>(false);
@@ -317,18 +330,19 @@ export const AdminPanel: React.FC = () => {
   const isAdmin = currentUser.role === 'admin';
   const isQuestionManager = currentUser.role === 'question_manager' || isAdmin;
 
-  // Save Exam Date Config
+  // Save Exam Date Config (optional / announcement-based, Asia/Dhaka)
   const handleSaveExamDateConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     setAdminActionError('');
     setAdminActionSuccess('');
     setExamConfigSaved(false);
-    const parsedDate = new Date(targetExamDateInput);
-    if (Number.isNaN(parsedDate.getTime())) {
+    let formattedIso = '';
+    try {
+      formattedIso = parseDhakaDateTimeInputToIso(targetExamDateInput);
+    } catch {
       setAdminActionError(t('সঠিক পরীক্ষার তারিখ নির্বাচন করুন।', 'Please provide a valid target exam date.'));
       return;
     }
-    const formattedIso = parsedDate.toISOString();
     const res = await updateExamDateConfig({
       targetExamDate: formattedIso,
       examDatePolicy: examPolicyInput,
@@ -339,7 +353,32 @@ export const AdminPanel: React.FC = () => {
       return;
     }
     setExamConfigSaved(true);
-    setAdminActionSuccess(t('পরীক্ষার তারিখ ও নীতি সফলভাবে সংরক্ষিত হয়েছে।', 'Exam date configuration saved.'));
+    setAdminActionSuccess(
+      formattedIso
+        ? t('পরীক্ষার তারিখ ও নীতি সফলভাবে সংরক্ষিত হয়েছে।', 'Exam date configuration saved.')
+        : t('পরীক্ষার তারিখ অঘোষিত হিসেবে সংরক্ষিত হয়েছে।', 'Bar Council exam date cleared (unannounced).')
+    );
+    setTimeout(() => setExamConfigSaved(false), 3000);
+  };
+
+  const handleClearExamDateConfig = async () => {
+    setAdminActionError('');
+    setAdminActionSuccess('');
+    setExamConfigSaved(false);
+    const res = await updateExamDateConfig({
+      targetExamDate: '',
+      examDatePolicy: examPolicyInput,
+      examPassPrice: Number(examPassPriceInput)
+    });
+    if (!res.success) {
+      setAdminActionError(res.error || t('পরীক্ষার তারিখ মুছে ফেলা যায়নি।', 'Failed to clear exam date.'));
+      return;
+    }
+    setTargetExamDateInput('');
+    setExamConfigSaved(true);
+    setAdminActionSuccess(
+      t('বার কাউন্সিল পরীক্ষার তারিখ মুছে ফেলা হয়েছে (অঘোষিত)।', 'Bar Council exam date cleared (unannounced).')
+    );
     setTimeout(() => setExamConfigSaved(false), 3000);
   };
 
@@ -1242,11 +1281,8 @@ export const AdminPanel: React.FC = () => {
                 </span>
               </div>
               <h3 className="font-bold text-slate-900 text-lg">
-                {new Date(examDateConfig.targetExamDate).toLocaleDateString(language === 'bn' ? 'bn-BD' : 'en-US', {
-                  day: 'numeric',
-                  month: 'long',
-                  year: 'numeric'
-                })}
+                {formatBarCouncilExamDateDhaka(examDateConfig.targetExamDate, language, true) ||
+                  t('বার কাউন্সিল পরীক্ষার তারিখ এখনো ঘোষণা হয়নি', 'Bar Council exam date has not been announced yet')}
               </h3>
               <p className="text-xs text-slate-600 mt-0.5">
                 {t('পলিসি:', 'Policy:')} {examDateConfig.examDatePolicy === 'extend_all' 
@@ -1324,20 +1360,32 @@ export const AdminPanel: React.FC = () => {
             </div>
 
             <form onSubmit={handleSaveExamDateConfig} className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs sm:text-sm">
-              {/* Target Date */}
+              {/* Target Date (Optional / Announcement-based) */}
               <div>
-                <label className="font-bold text-slate-700 block mb-1">
-                  {t('টার্গেট পরীক্ষার তারিখ ও সময়', 'Target Exam Date & Time')}
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-bold text-slate-700 block">
+                    {t('টার্গেট পরীক্ষার তারিখ ও সময় (ঐচ্ছিক)', 'Target Exam Date & Time (Optional)')}
+                  </label>
+                  {targetExamDateInput && (
+                    <button
+                      type="button"
+                      onClick={handleClearExamDateConfig}
+                      className="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer"
+                    >
+                      {t('অঘোষিত রাখুন / মুছুন', 'Clear / Mark Unannounced')}
+                    </button>
+                  )}
+                </div>
                 <input
                   type="datetime-local"
-                  required
                   value={targetExamDateInput}
                   onChange={(e) => setTargetExamDateInput(e.target.value)}
                   className="w-full p-2.5 rounded-xl border border-slate-300 font-mono text-xs focus:ring-2 focus:ring-[#102A43]"
                 />
-                <span className="text-[10px] text-slate-400 block mt-0.5">
-                  {t('বর্তমান সেভকৃত: ', 'Current: ')} {new Date(examDateConfig.targetExamDate).toLocaleString()}
+                <span className="text-[10px] text-slate-500 block mt-0.5">
+                  {t('বর্তমান সেভকৃত: ', 'Current: ')}{' '}
+                  {formatBarCouncilExamDateDhaka(examDateConfig.targetExamDate, language, true) ||
+                    t('বার কাউন্সিল পরীক্ষার তারিখ এখনো ঘোষণা হয়নি', 'Not announced yet')}
                 </span>
               </div>
 
@@ -1458,7 +1506,9 @@ export const AdminPanel: React.FC = () => {
                       <div className="flex justify-between">
                         <span className="text-slate-500">{t('মেয়াদ:', 'Validity:')}</span>
                         <strong>
-                          {pkg.validityType === 'days' ? `${pkg.durationDays} Days` : `Exam Date (${new Date(examDateConfig.targetExamDate).toLocaleDateString()})`}
+                          {pkg.validityType === 'days'
+                            ? `${pkg.durationDays} Days`
+                            : `Exam Date (${formatBarCouncilExamDateDhaka(examDateConfig.targetExamDate, language, false) || t('অঘোষিত', 'Unannounced')})`}
                         </strong>
                       </div>
 
@@ -2533,10 +2583,10 @@ export const AdminPanel: React.FC = () => {
                 Sanad Prep BD • {t('মডেল টেস্ট প্রশাসন', 'Model Test Administration')}
               </span>
               <h3 className="font-black text-slate-900 text-lg sm:text-xl mt-2">
-                {t('৩০টি পূর্ণাঙ্গ মডেল টেস্ট ও লাইভ পরীক্ষা নিয়ন্ত্রণ', '30 Full Mock Tests & Live Exam Launcher')}
+                {t('বার কাউন্সিল স্পেশাল মডেল টেস্ট ও লাইভ পরীক্ষা নিয়ন্ত্রণ', 'Special Model Tests & Live Exam Launcher')}
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                {t('অ্যাডমিন প্যানেল থেকে যেদিন ইচ্ছা ওই দিন পরীক্ষা চালু ও বন্ধ করুন।', 'Activate or schedule any model test on any date on demand.')}
+                {t('অ্যাডমিন প্যানেল থেকে যেকোনো সংখ্যক মডেল টেস্ট তৈরি, শিডিউল ও লাইভ চালু বা বন্ধ করুন।', 'Create, schedule, and activate or deactivate any number of model tests on demand.')}
               </p>
             </div>
 
@@ -2568,7 +2618,7 @@ export const AdminPanel: React.FC = () => {
                 className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#102A43] border border-slate-300 text-xs font-bold transition flex items-center gap-1.5 shrink-0 cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                <span>{t('৩০টি টেস্ট রি-সিঙ্ক', 'Re-Sync 30 Tests')}</span>
+                <span>{t('ডিফল্ট টেস্ট সিঙ্ক', 'Sync Baseline Tests')}</span>
               </button>
             </div>
           </div>
@@ -2737,20 +2787,19 @@ export const AdminPanel: React.FC = () => {
 
                       {/* Scheduled Date Section */}
                       <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 mb-4 text-xs space-y-2">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2">
                           <span className="text-slate-500 flex items-center gap-1.5">
                             <Calendar className="w-3.5 h-3.5 text-[#102A43]" />
-                            <span>{t('নির্ধারিত পরীক্ষার তারিখ:', 'Scheduled Date:')}</span>
+                            <span>{t('লাইভ / প্রকাশের তারিখ (এশিয়া/ঢাকা):', 'Live / Publication Date (Asia/Dhaka):')}</span>
                           </span>
-                          <strong className="font-mono text-slate-800">
-                            {ex.scheduledDate 
-                              ? new Date(ex.scheduledDate).toLocaleDateString(language === 'bn' ? 'bn-BD' : 'en-US', { day: 'numeric', month: 'short', year: 'numeric' })
-                              : t('যেকোনো দিন চালুযোগ্য', 'Open On Demand')}
+                          <strong className="font-mono text-slate-800 text-right">
+                            {formatModelTestScheduledDateDhaka(ex.scheduledDate, language) ||
+                              (isLive ? t('লাইভ হয়েছে', 'Live Now') : t('তারিখ নির্ধারিত নয়', 'Not Scheduled'))}
                           </strong>
                         </div>
 
                         {isEditingDate && (
-                          <div className="flex items-center gap-2 pt-2 border-t border-slate-200">
+                          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200">
                             <input
                               type="date"
                               value={scheduledDateInput}
@@ -2761,7 +2810,7 @@ export const AdminPanel: React.FC = () => {
                               type="button"
                               onClick={async () => {
                                 setAdminActionError('');
-                                const res = await toggleExamStatus(ex.id, ex.isActive, scheduledDateInput || undefined);
+                                const res = await toggleExamStatus(ex.id, ex.isActive, scheduledDateInput || '');
                                 if (!res.success) {
                                   setAdminActionError(res.error || t('পরীক্ষার তারিখ আপডেট ব্যর্থ হয়েছে।', 'Failed to update exam schedule.'));
                                   return;
@@ -2772,6 +2821,24 @@ export const AdminPanel: React.FC = () => {
                             >
                               {t('সংরক্ষণ', 'Save')}
                             </button>
+                            {ex.scheduledDate && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  setAdminActionError('');
+                                  const res = await toggleExamStatus(ex.id, ex.isActive, '');
+                                  if (!res.success) {
+                                    setAdminActionError(res.error || t('তারিখ মুছে ফেলা ব্যর্থ হয়েছে।', 'Failed to clear exam date.'));
+                                    return;
+                                  }
+                                  setScheduledDateInput('');
+                                  setEditingExamDateId(null);
+                                }}
+                                className="px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 font-bold text-xs rounded-lg cursor-pointer"
+                              >
+                                {t('মুছুন', 'Clear')}
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => setEditingExamDateId(null)}
@@ -2818,7 +2885,7 @@ export const AdminPanel: React.FC = () => {
                           type="button"
                           onClick={() => {
                             setEditingExamDateId(ex.id);
-                            setScheduledDateInput(ex.scheduledDate || new Date().toISOString().split('T')[0]);
+                            setScheduledDateInput(ex.scheduledDate || getTodayDateInputDhaka());
                           }}
                           className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs border border-slate-300 cursor-pointer flex items-center gap-1"
                           title={t('তারিখ পরিবর্তন করুন', 'Edit Date')}

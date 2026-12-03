@@ -520,8 +520,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       const saved = localStorage.getItem(LOCAL_STORAGE_KEY_EXAM_CONFIG);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.targetExamDate) {
-          return { ...INITIAL_EXAM_DATE_CONFIG, ...parsed };
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && typeof parsed.examPassPrice === 'number') {
+          return {
+            ...INITIAL_EXAM_DATE_CONFIG,
+            ...parsed,
+            targetExamDate: typeof parsed.targetExamDate === 'string' ? parsed.targetExamDate : ''
+          };
         }
       }
     } catch (e) {}
@@ -2488,18 +2492,22 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
 
     if (savedConfig.examDatePolicy === 'extend_all' && savedConfig.targetExamDate) {
-      setSubscriptions(prev =>
-        prev.map(sub => {
-          if (sub.packageId === 'pkg_exam_pass' && sub.status === 'active') {
-            return {
-              ...sub,
-              expiresAt: new Date(savedConfig.targetExamDate).toISOString(),
-              targetExamDateSnapshot: savedConfig.targetExamDate
-            };
-          }
-          return sub;
-        })
-      );
+      const targetIso = savedConfig.targetExamDate;
+      const parsedTargetMs = Date.parse(targetIso);
+      if (Number.isFinite(parsedTargetMs)) {
+        setSubscriptions(prev =>
+          prev.map(sub => {
+            if (sub.packageId === 'pkg_exam_pass' && sub.status === 'active') {
+              return {
+                ...sub,
+                expiresAt: new Date(parsedTargetMs).toISOString(),
+                targetExamDateSnapshot: targetIso
+              };
+            }
+            return sub;
+          })
+        );
+      }
     }
 
     setAuditLogs(prev => [
@@ -2508,7 +2516,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         userId: currentUser.uid,
         userName: currentUser.name,
         action: 'UPDATE_EXAM_DATE_CONFIG',
-        details: `Exam Date set to ${savedConfig.targetExamDate} (${savedConfig.timezone}). Policy: ${savedConfig.examDatePolicy}. Affected active subscribers: ${affectedCount}`,
+        details: `Exam Date set to ${savedConfig.targetExamDate || 'Unannounced'} (${savedConfig.timezone}). Policy: ${savedConfig.examDatePolicy}. Affected active subscribers: ${affectedCount}`,
         timestamp: new Date().toISOString()
       },
       ...prev
@@ -3354,11 +3362,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
 
     const nextActive = isActive !== undefined ? isActive : !target.isActive;
+    const resolvedScheduledDate =
+      scheduledDate !== undefined ? scheduledDate.trim() || undefined : target.scheduledDate;
     const candidate: Exam = {
       ...target,
       isActive: nextActive,
       published: nextActive ? true : target.published,
-      scheduledDate: scheduledDate !== undefined ? scheduledDate : target.scheduledDate
+      scheduledDate: resolvedScheduledDate
     };
 
     const res = await executeAuthoritativeAdminApi({

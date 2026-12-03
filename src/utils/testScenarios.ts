@@ -181,7 +181,7 @@ export function runAllTestScenarios(): TestScenarioResult[] {
 
   // --- Test 6: Confirm Exam Pass expiry follows the configured exam date ---
   {
-    const targetDateStr = INITIAL_EXAM_DATE_CONFIG.targetExamDate; // e.g. '2026-11-28T09:00:00+06:00'
+    const targetDateStr = INITIAL_EXAM_DATE_CONFIG.targetExamDate || '2026-11-28T09:00:00+06:00';
     const targetDate = new Date(targetDateStr);
     const examPassSubscription: UserSubscription = {
       id: 'sub_test_6',

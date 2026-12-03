@@ -1558,9 +1558,13 @@ export function createSanadPrepApp(options?: {
           }
 
           const pkgData = pkgSnap.exists ? (pkgSnap.data() as Partial<SubscriptionPackage>) : undefined;
-          const targetExamDate = configSnap.exists
-            ? (configSnap.data()?.targetExamDate as string | undefined)
+          const rawTargetExamDate = configSnap.exists
+            ? (configSnap.data()?.targetExamDate as string | null | undefined)
             : mirror.examDateConfig.targetExamDate;
+          const targetExamDate =
+            typeof rawTargetExamDate === 'string' && rawTargetExamDate.trim()
+              ? rawTargetExamDate.trim()
+              : undefined;
           const validityType = pkgData?.validityType || reqItem.validityType || 'days';
           const durationDays = pkgData?.durationDays || reqItem.durationDays || 90;
           const packageNameBn = pkgData?.nameBn || reqItem.packageNameBn;
@@ -1714,10 +1718,11 @@ export function createSanadPrepApp(options?: {
         durationDays: reqItem.durationDays || 90
       };
       const activatedAt = new Date().toISOString();
+      const targetExamDate = mirror.examDateConfig.targetExamDate || undefined;
       const expiresAt = calculateSubscriptionExpiry(
         pkg.validityType,
         pkg.durationDays,
-        mirror.examDateConfig.targetExamDate
+        targetExamDate
       );
       const newSubscription: UserSubscription = {
         id: `sub_${reqItem.userId}_${reqItem.transactionId}`,
@@ -1741,7 +1746,7 @@ export function createSanadPrepApp(options?: {
         expiresAt,
         validityType: pkg.validityType,
         status: 'active',
-        targetExamDateSnapshot: pkg.validityType === 'exam_date' ? mirror.examDateConfig.targetExamDate : undefined,
+        targetExamDateSnapshot: pkg.validityType === 'exam_date' ? targetExamDate : undefined,
         createdAt: activatedAt
       };
       reqItem.status = 'approved';
@@ -2224,7 +2229,38 @@ export function createSanadPrepApp(options?: {
 
   app.post('/api/admin/exam-config', requireFirebaseAuth, requireOwnerAdmin, async (req: AuthenticatedRequest, res) => {
     try {
-      const { targetExamDate, examDatePolicy, examPassPrice, examTitleBn, examTitleEn } = req.body || {};
+      const body = req.body || {};
+      const hasTargetExamDateField = Object.prototype.hasOwnProperty.call(body, 'targetExamDate');
+      let nextTargetExamDatePatch: { targetExamDate: string } | undefined;
+      let announcedTargetExamDate = '';
+      if (hasTargetExamDateField) {
+        if (body.targetExamDate === null || body.targetExamDate === '') {
+          nextTargetExamDatePatch = { targetExamDate: '' };
+        } else if (typeof body.targetExamDate === 'string') {
+          const trimmed = body.targetExamDate.trim();
+          if (!trimmed) {
+            nextTargetExamDatePatch = { targetExamDate: '' };
+          } else {
+            const parsedDate = new Date(trimmed);
+            if (isNaN(parsedDate.getTime())) {
+              return res.status(400).json({ error: 'INVALID_EXAM_DATE', message: 'Invalid targetExamDate format.' });
+            }
+            nextTargetExamDatePatch = { targetExamDate: trimmed };
+            announcedTargetExamDate = trimmed;
+          }
+        } else {
+          return res.status(400).json({ error: 'INVALID_EXAM_DATE', message: 'Invalid targetExamDate format.' });
+        }
+      }
+
+      const { examDatePolicy, examPassPrice, examTitleBn, examTitleEn } = body;
+      if (examPassPrice !== undefined) {
+        const parsedPrice = Number(examPassPrice);
+        if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
+          return res.status(400).json({ error: 'INVALID_PACKAGE_PRICE', message: 'Valid positive examPassPrice is required.' });
+        }
+      }
+      const targetExamDate = announcedTargetExamDate;
       const nowIso = new Date().toISOString();
 
       if (useFirestore()) {
@@ -2237,7 +2273,7 @@ export function createSanadPrepApp(options?: {
 
         const nextConfig: ExamDateConfig = {
           ...currentConfig,
-          ...(targetExamDate ? { targetExamDate } : {}),
+          ...(nextTargetExamDatePatch ? nextTargetExamDatePatch : {}),
           ...(examDatePolicy ? { examDatePolicy } : {}),
           ...(examPassPrice !== undefined ? { examPassPrice: Number(examPassPrice) } : {}),
           ...(examTitleBn ? { examTitleBn } : {}),
@@ -2297,7 +2333,7 @@ export function createSanadPrepApp(options?: {
           userId: req.authUser!.uid,
           userName: req.authUser!.email || 'Owner Admin',
           action: 'UPDATE_EXAM_DATE_CONFIG',
-          details: `Updated exam date config (${nextConfig.targetExamDate}). Policy: ${nextConfig.examDatePolicy}. Affected: ${affectedSubscribers}.`,
+          details: `Updated exam date config (${nextConfig.targetExamDate || 'Unannounced'}). Policy: ${nextConfig.examDatePolicy}. Affected: ${affectedSubscribers}.`,
           timestamp: nowIso
         };
         writeOps.push(batch => batch.set(db.collection('auditLogs').doc(auditEntry.id), auditEntry));
@@ -2321,7 +2357,7 @@ export function createSanadPrepApp(options?: {
         return res.status(503).json({ error: 'FIRESTORE_UNAVAILABLE' });
       }
 
-      if (targetExamDate) mirror.examDateConfig.targetExamDate = targetExamDate;
+      if (nextTargetExamDatePatch) mirror.examDateConfig.targetExamDate = nextTargetExamDatePatch.targetExamDate;
       if (examDatePolicy) mirror.examDateConfig.examDatePolicy = examDatePolicy;
       if (examPassPrice !== undefined) {
         mirror.examDateConfig.examPassPrice = Number(examPassPrice);
