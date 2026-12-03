@@ -1,31 +1,25 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
-import { 
-  BookOpen, 
-  Scale, 
-  Clock, 
-  Play, 
-  ArrowRight, 
+import { findSubjectTimedExam } from '../lib/subjectTimedExams';
+import {
+  Clock,
+  Play,
   CheckCircle,
-  HelpCircle,
-  FileText,
   TrendingUp,
-  Award,
   Sparkles,
   Lock,
   History
 } from 'lucide-react';
 
 export const SubjectsView: React.FC = () => {
-  const { 
-    language, 
-    t, 
-    subjects, 
-    questions, 
+  const {
+    language,
+    t,
+    subjects,
+    questions,
     totalQuestionCount,
-    startSubjectPractice, 
     startPreviousYearPractice,
-    exams, 
+    exams,
     startExam,
     getSubjectProgress,
     answeredQuestions,
@@ -78,8 +72,8 @@ export const SubjectsView: React.FC = () => {
         </button>
       </div>
 
-      {/* Pro Subscription Requirement Banner */}
-      {!isProSubscribed && (
+      {/* Pro Subscription Requirement Banner (shown only if any subject timed exam is marked paid) */}
+      {!isProSubscribed && subjects.some(s => findSubjectTimedExam(exams, s.id)?.isPaid) && (
         <div className="bg-gradient-to-r from-amber-500/10 via-[#102A43]/5 to-transparent rounded-3xl p-6 border-2 border-[#D4AF37] shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5">
             <div className="w-12 h-12 rounded-2xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center shrink-0 shadow-sm mt-0.5">
@@ -95,10 +89,10 @@ export const SubjectsView: React.FC = () => {
                 </span>
               </div>
               <h3 className="text-base sm:text-lg font-black text-[#102A43]">
-                {t('সিলেবাস কাঠামো: ৭টি মূল আইনের বিষয়ভিত্তিক অনুশীলন', 'Syllabus Framework: 7 Core Statutory Subjects Practice')}
+                {t('সিলেবাস কাঠামো: ৭টি মূল আইনের বিষয়ভিত্তিক টাইমড পরীক্ষা', 'Syllabus Framework: 7 Core Statutory Subjects Timed Exams')}
               </h3>
               <p className="text-xs sm:text-sm text-slate-600">
-                {t('অফিসিয়াল নম্বর বিন্যাস অনুযায়ী প্রতিটি কোড অধ্যয়ন করুন। এটাও পেইড করার পর অনুশীলন করতে পারবে।', 'Study each statutory code according to the official marks distribution. Unlocked for practice after activating a paid subscription.')}
+                {t('অফিসিয়াল নম্বর বিন্যাস অনুযায়ী প্রতিটি আইনের সময়ভিত্তিক পরীক্ষা দিন।', 'Take timed exams for each statutory code according to the official marks distribution.')}
               </p>
             </div>
           </div>
@@ -215,7 +209,8 @@ export const SubjectsView: React.FC = () => {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {subjects.map((sub) => {
           const progress = getSubjectProgress(sub.id);
-          const relatedExam = exams.find(e => e.subjectId === sub.id);
+          const relatedExam = findSubjectTimedExam(exams, sub.id);
+          const isTimedExamLocked = Boolean(relatedExam?.isPaid && !isProSubscribed);
 
           return (
             <div 
@@ -224,12 +219,12 @@ export const SubjectsView: React.FC = () => {
             >
               <div>
                 {/* Header Row: Subject Code, Marks, Status Badge */}
-                <div className="flex items-center justify-between gap-2 mb-3">
-                  <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="px-2.5 py-1 rounded-md text-xs font-mono font-bold bg-slate-100 text-[#102A43]">
                       {sub.code}
                     </span>
-                    {!isProSubscribed && (
+                    {isTimedExamLocked && (
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1">
                         <Lock className="w-2.5 h-2.5" />
                         <span>PRO</span>
@@ -325,69 +320,31 @@ export const SubjectsView: React.FC = () => {
               </div>
 
               <div className="space-y-2.5 pt-4 border-t border-slate-100">
-                <div className="flex items-center gap-3">
-                  <button
-                    onClick={() => {
-                      if (!isProSubscribed) {
-                        openSubscriptionModal();
-                      } else {
-                        startSubjectPractice(sub.id);
-                      }
-                    }}
-                    className={`w-1/2 py-2.5 px-3 rounded-xl font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                      !isProSubscribed 
-                        ? 'bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300' 
-                        : 'bg-slate-100 hover:bg-[#102A43] hover:text-white text-[#102A43]'
-                    }`}
-                  >
-                    {!isProSubscribed ? (
-                      <>
-                        <Lock className="w-3.5 h-3.5 text-amber-700" />
-                        <span>{t('অনুশীলন (পেইড)', 'Practice (Pro)')}</span>
-                      </>
-                    ) : (
-                      <>
-                        <BookOpen className="w-3.5 h-3.5" />
-                        <span>{t('অনুশীলন (Practice)', 'Practice Mode')}</span>
-                      </>
-                    )}
-                  </button>
-
-                  {relatedExam ? (
-                    <button
-                      onClick={() => {
-                        if (!isProSubscribed && relatedExam.isPaid) {
-                          openSubscriptionModal();
-                        } else {
-                          startExam(relatedExam.id);
-                        }
-                      }}
-                      className="w-1/2 py-2.5 px-3 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      {!isProSubscribed && relatedExam.isPaid ? (
-                        <Lock className="w-3.5 h-3.5 text-[#D4AF37]" />
-                      ) : (
-                        <Play className="w-3.5 h-3.5 fill-current" />
-                      )}
-                      <span>{t('টাইমড পরীক্ষা', 'Timed Quiz')}</span>
-                    </button>
+                <button
+                  type="button"
+                  disabled={!relatedExam}
+                  onClick={() => {
+                    if (!relatedExam) return;
+                    if (isTimedExamLocked) {
+                      openSubscriptionModal();
+                    } else {
+                      void startExam(relatedExam.id);
+                    }
+                  }}
+                  className="w-full py-2.5 px-4 rounded-xl bg-[#102A43] hover:bg-[#243B53] disabled:opacity-50 text-[#D4AF37] border border-[#D4AF37] font-bold text-xs transition flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                >
+                  {isTimedExamLocked ? (
+                    <Lock className="w-3.5 h-3.5 text-[#D4AF37]" />
                   ) : (
-                    <button
-                      onClick={() => {
-                        if (!isProSubscribed) {
-                          openSubscriptionModal();
-                        } else {
-                          startSubjectPractice(sub.id);
-                        }
-                      }}
-                      className="w-1/2 py-2.5 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      {!isProSubscribed && <Lock className="w-3.5 h-3.5 text-amber-700" />}
-                      <span>{t('ব্যাখ্যাসহ দেখুন', 'View Questions')}</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
+                    <Play className="w-3.5 h-3.5 fill-current" />
                   )}
-                </div>
+                  <span>{t('টাইমড পরীক্ষা', 'Timed Exam')}</span>
+                  {relatedExam && (
+                    <span className="text-[11px] font-mono text-amber-200/90">
+                      ({relatedExam.durationMinutes} {t('মি.', 'm')} • {relatedExam.totalMarks} {t('প্রশ্ন', 'MCQs')})
+                    </span>
+                  )}
+                </button>
 
                 <button
                   type="button"

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { useApp } from '../context/AppContext';
+import { useApp, useBackDismissibleModal } from '../context/AppContext';
+import { sortNoticesForDisplay } from '../lib/noticeHelpers';
 import type { AdminNotice, NoticeCategory } from '../types';
 import {
   Bell,
@@ -56,16 +57,12 @@ export const StudentNoticesSection: React.FC = () => {
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [selectedNotice, setSelectedNotice] = useState<AdminNotice | null>(null);
+  useBackDismissibleModal('dashboard_notice_detail', Boolean(selectedNotice), () => setSelectedNotice(null));
   const [alertMessage, setAlertMessage] = useState<string>('');
 
   const filteredNotices = useMemo(() => {
     const list = filter === 'unread' ? notices.filter(n => !n.isRead) : notices;
-    return [...list].sort((a, b) => {
-      if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
-      const dateA = Date.parse(a.publishedAt || a.scheduledAt || a.createdAt || '') || 0;
-      const dateB = Date.parse(b.publishedAt || b.scheduledAt || b.createdAt || '') || 0;
-      return dateB - dateA;
-    });
+    return sortNoticesForDisplay(list);
   }, [notices, filter]);
 
   const handleRefresh = async () => {
@@ -113,7 +110,7 @@ export const StudentNoticesSection: React.FC = () => {
   };
 
   return (
-    <section className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
+    <section id="student-notices-section" className="bg-white rounded-3xl border border-slate-200 p-4 sm:p-6 shadow-xs space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-2xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center shrink-0 relative">
@@ -166,10 +163,10 @@ export const StudentNoticesSection: React.FC = () => {
           <button
             type="button"
             onClick={() => void handleEnableBrowserAlerts()}
-            className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold flex items-center gap-1 cursor-pointer"
+            className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
-            <BellRing className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{t('অ্যালার্ট চালু', 'Enable Alerts')}</span>
+            <BellRing className="w-3.5 h-3.5 shrink-0" />
+            <span>{t('অ্যালার্ট চালু', 'Enable Alerts')}</span>
           </button>
 
           <button
@@ -248,16 +245,28 @@ export const StudentNoticesSection: React.FC = () => {
                   <p className="text-xs text-slate-600 line-clamp-2">{msg}</p>
                 </div>
 
-                <div className="shrink-0 flex items-center gap-2">
+                <div className="shrink-0 flex flex-wrap items-center gap-2">
                   {notice.isRead ? (
                     <span className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1">
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>{t('পঠিত', 'Read')}</span>
                     </span>
                   ) : (
-                    <span className="px-3 py-1 rounded-xl bg-[#102A43] text-[#D4AF37] text-xs font-bold">
-                      {t('বিস্তারিত পড়ুন', 'Read Notice')}
-                    </span>
+                    <>
+                      <button
+                        type="button"
+                        onClick={e => {
+                          e.stopPropagation();
+                          void markNoticeRead(notice.id);
+                        }}
+                        className="px-2.5 py-1 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-[11px] font-bold transition cursor-pointer whitespace-nowrap"
+                      >
+                        {t('পঠিত চিহ্নিত করুন', 'Mark as Read')}
+                      </button>
+                      <span className="px-3 py-1 rounded-xl bg-[#102A43] text-[#D4AF37] text-xs font-bold whitespace-nowrap">
+                        {t('বিস্তারিত পড়ুন', 'Read Notice')}
+                      </span>
+                    </>
                   )}
                 </div>
               </div>

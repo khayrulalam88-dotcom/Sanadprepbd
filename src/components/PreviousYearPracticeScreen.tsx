@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
-import { useApp } from '../context/AppContext';
+import { useApp, useBackDismissibleModal } from '../context/AppContext';
 import {
   apiGetPyqPracticeMeta,
   apiGetPyqPracticeQuestions,
@@ -76,6 +76,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
   const [historySubjectFilter, setHistorySubjectFilter] = useState<string>('all');
   const [detailAttempt, setDetailAttempt] = useState<PreviousYearPracticeAttempt | null>(null);
   const [detailLoading, setDetailLoading] = useState<boolean>(false);
+  useBackDismissibleModal('pyq_detail_modal', Boolean(detailAttempt), () => setDetailAttempt(null));
 
   // Sync subject filter if user clicked from a specific subject card
   useEffect(() => {

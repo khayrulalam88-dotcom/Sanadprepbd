@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { useApp } from '../context/AppContext';
+import { useApp, useBackDismissibleModal } from '../context/AppContext';
 import { auth, isVerifiedOwnerAccount } from '../lib/firebase';
 import { CustomTestModal } from './CustomTestModal';
 import { 
@@ -70,6 +70,7 @@ export const QuestionBankView: React.FC = () => {
   
   // Custom Test Modal State
   const [showCustomModal, setShowCustomModal] = useState<boolean>(false);
+  useBackDismissibleModal('qb_custom_test_modal', showCustomModal, () => setShowCustomModal(false));
   const [modalPreSelectedIds, setModalPreSelectedIds] = useState<string[]>([]);
   const [selectionError, setSelectionError] = useState<string>('');
 

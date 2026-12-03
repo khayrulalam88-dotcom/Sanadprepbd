@@ -1077,12 +1077,12 @@ describe('Owner-only CAS Repair for exam_1795671882276_o1zj5', () => {
     assert.deepEqual(afterD1.questionIds, VALID_7_REPLACEMENTS);
     assert.notEqual(afterFs.updatedAt, LIVE_MODEL_TEST_2_SNAPSHOT.updatedAt);
 
-    // Check all 33 canonical exams remained untouched in Firestore and D1
+    // Check all canonical exams from initialExamsMeta.json remained untouched in Firestore and D1
     const afterCanonicalFs = h.canonical33.map(ex => h.fsStub.getDoc('exams', ex.id));
     const afterCanonicalD1 = (await listExamsFromCacheD1(h.db)).filter(
       ex => ex.id !== TARGET_MODEL_TEST_2_EXAM_ID
     );
-    assert.equal(afterCanonicalD1.length, 33);
+    assert.equal(afterCanonicalD1.length, h.canonical33.length);
     assert.deepEqual(afterCanonicalFs, beforeCanonicalFs);
     assert.deepEqual(afterCanonicalD1, beforeCanonicalD1);
   });

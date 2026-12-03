@@ -1,5 +1,19 @@
 export type Language = 'bn' | 'en';
 
+export type AppScreen =
+  | 'landing'
+  | 'dashboard'
+  | 'exam'
+  | 'practice'
+  | 'previous_year_practice'
+  | 'result'
+  | 'admin'
+  | 'admin_login'
+  | 'tests'
+  | 'subjects'
+  | 'history'
+  | 'question_bank';
+
 export type UserRole = 'student' | 'question_manager' | 'admin';
 
 export interface UserSubscription {

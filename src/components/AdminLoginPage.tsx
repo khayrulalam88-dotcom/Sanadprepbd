@@ -41,7 +41,7 @@ export const AdminLoginPage: React.FC = () => {
 
   useEffect(() => {
     if (isAuthorizedSuperAdmin) {
-      setActiveScreen('admin');
+      setActiveScreen('admin', { replaceHistory: true });
     }
   }, [isAuthorizedSuperAdmin, setActiveScreen]);
 

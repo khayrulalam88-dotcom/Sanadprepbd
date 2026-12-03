@@ -33,6 +33,8 @@ import type {
 } from './src/types/index.ts';
 import { INITIAL_PACKAGES } from './src/data/initialPackages.ts';
 import { INITIAL_SUBJECTS } from './src/data/mockData.ts';
+import { SUBJECT_PRACTICE_TESTS } from './src/data/initialExams.ts';
+import { mergeDefaultSubjectTimedExams } from './src/lib/subjectTimedExams.ts';
 import {
   computeEffectivePackagePrice,
   isCanonicalPackageId,
@@ -799,7 +801,7 @@ export function createSanadPrepApp(options?: {
     try {
       if (useFirestore()) {
         const snap = await db.collection('exams').get();
-        const examList = snap.docs.map(d => {
+        const rawList = snap.docs.map(d => {
           const data = d.data() as Omit<Exam, 'id'>;
           return {
             id: d.id,
@@ -808,12 +810,20 @@ export function createSanadPrepApp(options?: {
             scheduledDate: data.scheduledDate || undefined
           };
         });
+        const examList =
+          rawList.length === 0 || rawList.some(e => e.type === 'subject_test')
+            ? mergeDefaultSubjectTimedExams(rawList, SUBJECT_PRACTICE_TESTS)
+            : rawList;
         return res.json({ exams: examList });
       }
       if (!allowMemoryFallback) {
         return res.status(503).json({ error: 'FIRESTORE_UNAVAILABLE' });
       }
-      return res.json({ exams: mirror.exams });
+      const mirrorList =
+        mirror.exams.length === 0 || mirror.exams.some(e => e.type === 'subject_test')
+          ? mergeDefaultSubjectTimedExams(mirror.exams, SUBJECT_PRACTICE_TESTS)
+          : mirror.exams;
+      return res.json({ exams: mirrorList });
     } catch (err) {
       return sendRouteError(res, 'GET /api/exams', err);
     }
@@ -3778,14 +3788,23 @@ export function createSanadPrepApp(options?: {
 
           const examRef = db.collection('exams').doc(attempt.examId);
           const examSnap = await tx.get(examRef);
-          if (!examSnap.exists) {
+          const canonicalSubjectExam = !examSnap.exists
+            ? SUBJECT_PRACTICE_TESTS.find(e => e.id === attempt.examId && e.type === 'subject_test')
+            : undefined;
+          if (!examSnap.exists && !canonicalSubjectExam) {
             throw new HttpError(404, 'EXAM_NOT_FOUND', 'Exam not found.');
           }
-          const examData = examSnap.data() as Omit<Exam, 'id'>;
+          const examData = examSnap.exists
+            ? (examSnap.data() as Omit<Exam, 'id'>)
+            : (canonicalSubjectExam as Exam);
+          const resolvedExamId = examSnap.exists ? examSnap.id : canonicalSubjectExam!.id;
           const exam: Exam = {
-            id: examSnap.id,
             ...examData,
-            isActive: examData.isActive !== undefined ? examData.isActive : (!examData.isPaid || examSnap.id === 'exam_model_test_01')
+            id: resolvedExamId,
+            isActive:
+              examData.isActive !== undefined
+                ? examData.isActive
+                : (!examData.isPaid || resolvedExamId === 'exam_model_test_01')
           };
 
           const resolvedIds =
@@ -3916,7 +3935,9 @@ export function createSanadPrepApp(options?: {
       if (attempt.status !== 'in_progress') {
         return res.status(400).json({ error: 'ALREADY_SUBMITTED', message: 'Attempt has already been submitted.' });
       }
-      const exam = mirror.exams.find(e => e.id === attempt.examId);
+      const exam =
+        mirror.exams.find(e => e.id === attempt.examId) ||
+        SUBJECT_PRACTICE_TESTS.find(e => e.id === attempt.examId && e.type === 'subject_test');
       if (!exam) {
         return res.status(404).json({ error: 'EXAM_NOT_FOUND', message: 'Exam not found.' });
       }

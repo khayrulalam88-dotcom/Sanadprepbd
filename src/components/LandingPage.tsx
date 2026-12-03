@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { findSubjectTimedExam } from '../lib/subjectTimedExams';
 import { Logo } from './Logo';
 import { SubscriptionPlansSection } from './SubscriptionPlansSection';
 import { WhatsAppSupportButton } from './WhatsAppSupportButton';
@@ -30,7 +31,6 @@ export const LandingPage: React.FC = () => {
     subjects, 
     exams, 
     startExam, 
-    startSubjectPractice, 
     setActiveScreen,
     currentUser,
     setShowPaymentModal,
@@ -381,63 +381,75 @@ export const LandingPage: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {subjects.map((sub) => (
-            <div 
-              key={sub.id}
-              className="p-5 rounded-2xl bg-white border border-slate-200 shadow-xs hover:border-[#102A43] transition flex flex-col justify-between group"
-            >
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <span className="px-2 py-0.5 rounded text-xs font-mono font-bold bg-slate-100 text-[#102A43]">
-                    {sub.code}
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    {!isProSubscribed && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 flex items-center gap-1">
-                        <Lock className="w-2.5 h-2.5" />
-                        <span>PRO</span>
-                      </span>
-                    )}
-                    <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#102A43] text-[#D4AF37]">
-                      {sub.marksWeight} {t('নম্বর', 'Marks')}
+          {subjects.map((sub) => {
+            const timedExam = findSubjectTimedExam(exams, sub.id);
+            const isLocked = Boolean(timedExam?.isPaid && !isProSubscribed);
+            return (
+              <div
+                key={sub.id}
+                className="p-5 rounded-2xl bg-white border border-slate-200 shadow-xs hover:border-[#102A43] transition flex flex-col justify-between group"
+              >
+                <div>
+                  <div className="flex items-center justify-between mb-3">
+                    <span className="px-2 py-0.5 rounded text-xs font-mono font-bold bg-slate-100 text-[#102A43]">
+                      {sub.code}
                     </span>
+                    <div className="flex items-center gap-1.5">
+                      {isLocked && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 flex items-center gap-1">
+                          <Lock className="w-2.5 h-2.5" />
+                          <span>PRO</span>
+                        </span>
+                      )}
+                      <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#102A43] text-[#D4AF37]">
+                        {sub.marksWeight} {t('নম্বর', 'Marks')}
+                      </span>
+                    </div>
                   </div>
+
+                  <h4 className="font-bold text-sm text-[#102A43] mb-1 line-clamp-2">
+                    {language === 'bn' ? sub.nameBn : sub.nameEn}
+                  </h4>
+                  <p className="text-[11px] font-mono text-slate-500 mb-4">
+                    {sub.actTitle}
+                  </p>
                 </div>
 
-                <h4 className="font-bold text-sm text-[#102A43] mb-1 line-clamp-2">
-                  {language === 'bn' ? sub.nameBn : sub.nameEn}
-                </h4>
-                <p className="text-[11px] font-mono text-slate-500 mb-4">
-                  {sub.actTitle}
-                </p>
-              </div>
+                <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                  <span className="text-xs text-slate-500 font-semibold">
+                    {sub.marksWeight} {t('নম্বর মান', 'Marks Weight')}
+                  </span>
 
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-                <span className="text-xs text-slate-500 font-semibold">
-                  {sub.marksWeight} {t('নম্বর মান', 'Marks Weight')}
-                </span>
-
-                {isProSubscribed ? (
-                  <button
-                    onClick={() => startSubjectPractice(sub.id)}
-                    className="px-3 py-1.5 rounded-lg bg-[#102A43] hover:bg-[#1E3A5F] text-[#D4AF37] text-xs font-bold transition flex items-center gap-1 cursor-pointer"
-                  >
-                    <BookOpen className="w-3.5 h-3.5" />
-                    <span>{t('অনুশীলন', 'Practice')}</span>
-                  </button>
-                ) : (
-                  <button
-                    onClick={() => openSubscriptionModal()}
-                    className="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold transition flex items-center gap-1 cursor-pointer"
-                    title={t('এটাও পেইড করার পর অনুশীলন করতে পারবে', 'Practice unlocked after subscribing')}
-                  >
-                    <Lock className="w-3 h-3 text-amber-700" />
-                    <span>{t('পেইড আনলক', 'Unlock Pro')}</span>
-                  </button>
-                )}
+                  {isLocked ? (
+                    <button
+                      type="button"
+                      onClick={() => openSubscriptionModal()}
+                      className="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold transition flex items-center gap-1 cursor-pointer"
+                      title={t('পেইড আনলক', 'Unlock Pro')}
+                    >
+                      <Lock className="w-3 h-3 text-amber-700" />
+                      <span>{t('পেইড আনলক', 'Unlock Pro')}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (timedExam) {
+                          void startExam(timedExam.id);
+                        } else {
+                          setActiveScreen('subjects');
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-[#102A43] hover:bg-[#1E3A5F] text-[#D4AF37] text-xs font-bold transition flex items-center gap-1 cursor-pointer"
+                    >
+                      <Play className="w-3 h-3 fill-current" />
+                      <span>{t('টাইমড পরীক্ষা', 'Timed Exam')}</span>
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 

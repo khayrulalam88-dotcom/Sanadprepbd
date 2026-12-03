@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { useApp } from '../context/AppContext';
+import { useApp, useBackDismissibleModal } from '../context/AppContext';
 import { formatSecondsToTime } from '../utils/scoring';
 import { getQuestionsForExam } from '../utils/modelTestGenerator';
 import {
@@ -49,6 +49,8 @@ export const ExamScreen: React.FC = () => {
   const [focusedQuestionId, setFocusedQuestionId] = useState<string | null>(null);
   const [showSubmitModal, setShowSubmitModal] = useState<boolean>(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState<boolean>(false);
+  useBackDismissibleModal('exam_mobile_drawer', mobileDrawerOpen, () => setMobileDrawerOpen(false));
+  useBackDismissibleModal('exam_submit_modal', showSubmitModal, () => setShowSubmitModal(false));
   const [warning5MinDismissed, setWarning5MinDismissed] = useState<boolean>(false);
   const [warning1MinDismissed, setWarning1MinDismissed] = useState<boolean>(false);
 
@@ -68,10 +70,10 @@ export const ExamScreen: React.FC = () => {
     }
   }, [activeAttempt?.id, activeAttempt?.currentQuestionIndex]);
 
-  // If no active attempt, redirect to dashboard
+  // If no active attempt, redirect to dashboard replacing dead history entry
   useEffect(() => {
     if (!activeAttempt || activeAttempt.status !== 'in_progress') {
-      setActiveScreen('dashboard');
+      setActiveScreen('dashboard', { replaceHistory: true });
     }
   }, [activeAttempt, setActiveScreen]);
 

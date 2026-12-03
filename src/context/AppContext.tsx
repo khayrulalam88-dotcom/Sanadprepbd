@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, ReactNode, useCallback } from 'react';
 import { 
   Language, 
+  AppScreen,
   UserProfile, 
   UserRole, 
   Subject, 
@@ -32,7 +33,16 @@ import { INITIAL_SUBJECTS } from '../data/mockData';
 import { mergeSubjectQuestionPage } from '../lib/practiceQuestionHelpers';
 import { clearPersistedPracticePages } from '../lib/questionPagination';
 import { buildOfflineActionMessage, isBrowserOffline } from '../lib/pwaHelpers';
-import { INITIAL_EXAMS } from '../data/initialExams';
+import { INITIAL_EXAMS, SUBJECT_PRACTICE_TESTS } from '../data/initialExams';
+import { mergeDefaultSubjectTimedExams } from '../lib/subjectTimedExams';
+import {
+  NavigationHistoryController,
+  resolveScreenFromPath
+} from '../lib/navigationHistory';
+import {
+  applyMarkNoticeRead,
+  countUnreadNotices
+} from '../lib/noticeHelpers';
 import { INITIAL_PACKAGES, INITIAL_EXAM_DATE_CONFIG } from '../data/initialPackages';
 import { generate30ModelTests } from '../utils/modelTestGenerator';
 import {
@@ -119,19 +129,7 @@ import {
   type AdminQuestionBankLoadState
 } from '../lib/adminQuestionHelpers';
 
-export type AppScreen =
-  | 'landing'
-  | 'dashboard'
-  | 'exam'
-  | 'practice'
-  | 'previous_year_practice'
-  | 'result'
-  | 'admin'
-  | 'admin_login'
-  | 'tests'
-  | 'subjects'
-  | 'history'
-  | 'question_bank';
+export type { AppScreen };
 
 interface AppContextType {
   language: Language;
@@ -234,7 +232,11 @@ interface AppContextType {
 
   // Screen Navigation
   activeScreen: AppScreen;
-  setActiveScreen: React.Dispatch<React.SetStateAction<AppScreen>>;
+  setActiveScreen: (
+    screen: AppScreen | ((prev: AppScreen) => AppScreen),
+    options?: { replaceHistory?: boolean }
+  ) => void;
+  syncModalHistory: (id: string, isOpen: boolean, onClose: () => void) => void;
 
   // Exams & Custom Model Test
   activeAttempt: ExamAttempt | null;
@@ -437,10 +439,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         ) {
           const test1 = parsed.find((e: Exam) => e.id === 'exam_model_test_01');
           if (test1 && test1.questionIds.length === 100) {
-            return parsed.map((e: Exam) => ({
-              ...e,
-              isActive: e.isActive !== undefined ? e.isActive : (!e.isPaid || e.id === 'exam_model_test_01')
-            }));
+            return mergeDefaultSubjectTimedExams(
+              parsed.map((e: Exam) => ({
+                ...e,
+                isActive: e.isActive !== undefined ? e.isActive : (!e.isPaid || e.id === 'exam_model_test_01')
+              })),
+              SUBJECT_PRACTICE_TESTS
+            );
           }
         }
       }
@@ -505,6 +510,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     sortPackagesByDisplayOrder(INITIAL_PACKAGES)
   );
   const [notices, setNotices] = useState<AdminNotice[]>([]);
+  const noticesRef = useRef<AdminNotice[]>(notices);
+  noticesRef.current = notices;
   const [unreadNoticeCount, setUnreadNoticeCount] = useState<number>(0);
 
   // Exam Date Config (Target Bar Council exam date & policy)
@@ -587,37 +594,101 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const resolveInitialScreenFromPath = (): AppScreen => {
     if (typeof window === 'undefined') return 'landing';
-    const normalized = window.location.pathname.replace(/\/+$/, '') || '/';
-    if (normalized === '/admin-login') return 'admin_login';
-    if (normalized === '/admin') return 'admin';
-    return 'landing';
+    const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
+    if (pathname === '/admin-login') return 'admin_login';
+    if (pathname === '/admin') return 'admin';
+    return resolveScreenFromPath(pathname);
   };
 
-  const [activeScreen, setActiveScreen] = useState<AppScreen>(resolveInitialScreenFromPath);
+  const [activeScreen, setActiveScreenState] = useState<AppScreen>(resolveInitialScreenFromPath);
+  const activeScreenRef = useRef<AppScreen>(activeScreen);
+  activeScreenRef.current = activeScreen;
+
+  const navControllerRef = useRef<NavigationHistoryController | null>(null);
+  const pendingModalCloseTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+
+  if (typeof window !== 'undefined' && !navControllerRef.current) {
+    navControllerRef.current = new NavigationHistoryController({
+      initialScreen: activeScreen,
+      getCurrentPathname: () => window.location.pathname,
+      history: {
+        getState: () => window.history.state,
+        pushState: (data, unused, url) => window.history.pushState(data, unused, url),
+        replaceState: (data, unused, url) => window.history.replaceState(data, unused, url),
+        back: () => window.history.back()
+      },
+      onApplyScreen: (screen) => {
+        activeScreenRef.current = screen;
+        setActiveScreenState(screen);
+      }
+    });
+  }
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const normalized = window.location.pathname.replace(/\/+$/, '') || '/';
-    if (activeScreen === 'admin_login') {
-      if (normalized !== '/admin-login') {
-        window.history.pushState({ screen: 'admin_login' }, '', '/admin-login');
-      }
-    } else if (activeScreen === 'admin') {
-      if (normalized !== '/admin') {
-        window.history.pushState({ screen: 'admin' }, '', '/admin');
-      }
-    } else if (normalized === '/admin-login' || normalized === '/admin') {
-      window.history.pushState({ screen: activeScreen }, '', '/');
-    }
-  }, [activeScreen]);
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const handlePopState = () => {
-      setActiveScreen(resolveInitialScreenFromPath());
+    if (typeof window === 'undefined' || !navControllerRef.current) return;
+    navControllerRef.current.init();
+    const handlePopState = (event: PopStateEvent) => {
+      navControllerRef.current?.handlePopState(event.state, window.location.pathname);
     };
     window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      pendingModalCloseTimersRef.current.forEach(timer => clearTimeout(timer));
+      pendingModalCloseTimersRef.current.clear();
+    };
+  }, []);
+
+  const setActiveScreen = useCallback(
+    (
+      screenOrUpdater: AppScreen | ((prev: AppScreen) => AppScreen),
+      options?: { replaceHistory?: boolean }
+    ) => {
+      const nextScreen =
+        typeof screenOrUpdater === 'function'
+          ? screenOrUpdater(activeScreenRef.current)
+          : screenOrUpdater;
+
+      if (typeof window !== 'undefined' && navControllerRef.current) {
+        if (pendingModalCloseTimersRef.current.size > 0) {
+          pendingModalCloseTimersRef.current.forEach(timer => clearTimeout(timer));
+          pendingModalCloseTimersRef.current.clear();
+          navControllerRef.current.navigateToScreen(nextScreen, { replace: true });
+        } else {
+          navControllerRef.current.navigateToScreen(nextScreen, {
+            replace: Boolean(options?.replaceHistory)
+          });
+        }
+      }
+
+      if (nextScreen !== activeScreenRef.current) {
+        activeScreenRef.current = nextScreen;
+        setActiveScreenState(nextScreen);
+      }
+    },
+    []
+  );
+
+  const syncModalHistory = useCallback((id: string, isOpen: boolean, onClose: () => void) => {
+    if (typeof window === 'undefined' || !navControllerRef.current) return;
+    if (isOpen) {
+      const existingTimer = pendingModalCloseTimersRef.current.get(id);
+      if (existingTimer) {
+        clearTimeout(existingTimer);
+        pendingModalCloseTimersRef.current.delete(id);
+      }
+      navControllerRef.current.openModal(id, onClose);
+      return;
+    }
+
+    const existingTimer = pendingModalCloseTimersRef.current.get(id);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+    }
+    const timer = setTimeout(() => {
+      pendingModalCloseTimersRef.current.delete(id);
+      navControllerRef.current?.closeModalFromUI(id);
+    }, 0);
+    pendingModalCloseTimersRef.current.set(id, timer);
   }, []);
 
   const [showCustomTestModal, setShowCustomTestModal] = useState<boolean>(false);
@@ -1362,7 +1433,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
               prev.forEach(e => {
                 if (!map.has(e.id)) map.set(e.id, e);
               });
-              return Array.from(map.values());
+              return mergeDefaultSubjectTimedExams(Array.from(map.values()), SUBJECT_PRACTICE_TESTS);
             });
           }
         } catch (err) {
@@ -1987,11 +2058,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         }
 
         if (isMounted && examsRes.ok && examsRes.data?.exams?.length) {
-          setExams(examsRes.data.exams);
+          setExams(mergeDefaultSubjectTimedExams(examsRes.data.exams, SUBJECT_PRACTICE_TESTS));
         } else {
           const dbExams = await fetchExamsFromFirestore(false);
           if (isMounted && dbExams && dbExams.length > 0) {
-            setExams(dbExams);
+            setExams(mergeDefaultSubjectTimedExams(dbExams, SUBJECT_PRACTICE_TESTS));
           }
         }
 
@@ -2213,27 +2284,28 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     if (!auth?.currentUser || !auth.currentUser.emailVerified) return;
     const res = await apiGetStudentNotices();
     if (res.ok && res.data) {
-      setNotices(res.data.notices || []);
-      setUnreadNoticeCount(Number(res.data.unreadCount || 0));
+      const nextList = res.data.notices || [];
+      noticesRef.current = nextList;
+      setNotices(nextList);
+      setUnreadNoticeCount(
+        typeof res.data.unreadCount === 'number'
+          ? Math.max(0, res.data.unreadCount)
+          : countUnreadNotices(nextList)
+      );
     }
   }, []);
 
   const markNoticeRead = useCallback(async (noticeId: string) => {
     if (!auth?.currentUser || !noticeId) return;
-    setNotices(prev => {
-      let decremented = false;
-      const updated = prev.map(n => {
-        if (n.id === noticeId && !n.isRead) {
-          decremented = true;
-          return { ...n, isRead: true, readAt: new Date().toISOString() };
-        }
-        return n;
-      });
-      if (decremented) {
-        setUnreadNoticeCount(c => Math.max(0, c - 1));
-      }
-      return updated;
-    });
+    const { notices: nextNotices, unreadCount, changed } = applyMarkNoticeRead(
+      noticesRef.current,
+      noticeId
+    );
+    if (changed) {
+      noticesRef.current = nextNotices;
+      setNotices(nextNotices);
+      setUnreadNoticeCount(unreadCount);
+    }
     await apiMarkNoticeRead(noticeId).catch(() => undefined);
   }, []);
 
@@ -2951,7 +3023,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       } catch (e) {}
 
       setActiveResult(serverResult);
-      setActiveScreen('result');
+      setActiveScreen('result', { replaceHistory: true });
 
       setAuditLogs(prev => [
         {
@@ -3739,6 +3811,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         recoverSession,
         activeScreen,
         setActiveScreen,
+        syncModalHistory,
         activeAttempt,
         currentExamForAttempt,
         startExam,
@@ -3821,3 +3894,22 @@ export const useApp = () => {
   }
   return context;
 };
+
+export function useBackDismissibleModal(
+  modalId: string,
+  isOpen: boolean,
+  onClose: () => void
+): void {
+  const context = useContext(AppContext);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const syncModalHistory = context?.syncModalHistory;
+
+  useEffect(() => {
+    if (!syncModalHistory || !isOpen) return;
+    syncModalHistory(modalId, true, () => onCloseRef.current());
+    return () => {
+      syncModalHistory(modalId, false, () => onCloseRef.current());
+    };
+  }, [syncModalHistory, modalId, isOpen]);
+}

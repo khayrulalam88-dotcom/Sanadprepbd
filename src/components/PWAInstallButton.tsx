@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { Download, Smartphone, X } from 'lucide-react';
-import { useApp } from '../context/AppContext';
+import { useApp, useBackDismissibleModal } from '../context/AppContext';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
 export const PWAInstallButton: React.FC = () => {
   const { t } = useApp();
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
+  useBackDismissibleModal('pwa_ios_guide', showIOSGuide, () => setShowIOSGuide(false));
 
   // Suppress install UI if already running as installed standalone PWA
   if (isInstalled) {

@@ -23,7 +23,7 @@ import type {
   AdminNotice
 } from '../../src/types/index.ts';
 import { INITIAL_SUBJECTS } from '../../src/data/mockData.ts';
-import { INITIAL_EXAMS } from '../../src/data/initialExams.ts';
+import { INITIAL_EXAMS, SUBJECT_PRACTICE_TESTS } from '../../src/data/initialExams.ts';
 import { INITIAL_PACKAGES, INITIAL_EXAM_DATE_CONFIG } from '../../src/data/initialPackages.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -898,7 +898,10 @@ export async function getAuthoritativeExam(
         };
       }
       if (!allowMemoryFallback) {
-        return null;
+        const canonicalSubjectExam = SUBJECT_PRACTICE_TESTS.find(
+          e => e.id === examId && e.type === 'subject_test'
+        );
+        return canonicalSubjectExam ? { ...canonicalSubjectExam } : null;
       }
     } catch (err) {
       if (!allowMemoryFallback) {

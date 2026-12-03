@@ -6,6 +6,7 @@ interface LogoProps {
   variant?: 'full' | 'navbar' | 'mark-only';
   theme?: 'dark' | 'light'; // dark text for light bg, light text for navy bg
   showTagline?: boolean;
+  hideTaglineOnMobile?: boolean;
   language?: 'bn' | 'en';
 }
 
@@ -15,18 +16,19 @@ export const Logo: React.FC<LogoProps> = ({
   variant = 'navbar',
   theme = 'dark',
   showTagline = true,
+  hideTaglineOnMobile = false,
   language = 'bn'
 }) => {
   const iconSizes = {
     sm: 'w-7 h-7',
-    md: 'w-9 h-9',
+    md: hideTaglineOnMobile ? 'w-7 h-7 sm:w-9 sm:h-9' : 'w-9 h-9',
     lg: 'w-11 h-11',
     xl: 'w-14 h-14'
   };
 
   const textSizes = {
     sm: 'text-base',
-    md: 'text-xl',
+    md: hideTaglineOnMobile ? 'text-base sm:text-xl' : 'text-xl',
     lg: 'text-2xl',
     xl: 'text-3xl'
   };
@@ -34,7 +36,7 @@ export const Logo: React.FC<LogoProps> = ({
   const isLight = theme === 'light';
 
   return (
-    <div className={`flex items-center gap-2.5 select-none ${className}`}>
+    <div className={`flex items-center gap-2 sm:gap-2.5 select-none ${className}`}>
       {/* 3-Pill Iconic Brand Mark (Yellow, Blue, Orange) matching the reference */}
       <div className={`relative ${iconSizes[size]} shrink-0 flex items-center justify-center`}>
         <svg 
@@ -74,18 +76,22 @@ export const Logo: React.FC<LogoProps> = ({
       </div>
 
       {variant !== 'mark-only' && (
-        <div className="flex flex-col text-left">
-          <div className="flex items-center gap-1.5 leading-none">
+        <div className="flex flex-col text-left min-w-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 leading-none whitespace-nowrap">
             <span className={`font-black tracking-tight ${textSizes[size]} ${isLight ? 'text-white' : 'text-slate-900'}`}>
               Sanad Prep
             </span>
-            <span className="font-black tracking-tight text-[#EA580C] text-lg sm:text-xl">
+            <span className={`font-black tracking-tight text-[#EA580C] ${hideTaglineOnMobile ? 'text-base sm:text-xl' : 'text-lg sm:text-xl'}`}>
               BD
             </span>
           </div>
 
           {(showTagline || variant === 'full' || variant === 'navbar') && (
-            <p className={`text-[10px] sm:text-[11px] font-semibold tracking-tight mt-1 ${isLight ? 'text-slate-300' : 'text-slate-600'}`}>
+            <p
+              className={`text-[10px] sm:text-[11px] font-semibold tracking-tight mt-1 ${
+                hideTaglineOnMobile ? 'hidden sm:block' : ''
+              } ${isLight ? 'text-slate-300' : 'text-slate-600'}`}
+            >
               {language === 'bn' ? 'অনুশীলনে দক্ষতা, প্রস্তুতিতে আত্মবিশ্বাস' : 'Skill in Practice, Confidence in Preparation'}
             </p>
           )}

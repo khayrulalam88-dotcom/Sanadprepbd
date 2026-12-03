@@ -1,6 +1,7 @@
 import { INITIAL_SUBJECTS } from '../src/data/mockData.ts';
-import { INITIAL_EXAMS } from '../src/data/initialExams.ts';
+import { INITIAL_EXAMS, SUBJECT_PRACTICE_TESTS } from '../src/data/initialExams.ts';
 import { INITIAL_EXAM_DATE_CONFIG, INITIAL_PACKAGES } from '../src/data/initialPackages.ts';
+import { mergeDefaultSubjectTimedExams } from '../src/lib/subjectTimedExams.ts';
 import { getQuestionsForExam } from '../src/utils/modelTestGenerator.ts';
 import type { Exam, Question, SubscriptionPackage } from '../src/types/index.ts';
 import {
@@ -523,7 +524,16 @@ export async function handlePhase2Routes(
       }
     }
 
-    const examList = Array.from(mergedMap.values());
+    const baseList = Array.from(mergedMap.values());
+    const examList =
+      baseList.some(e => e.type === 'subject_test')
+        ? mergeDefaultSubjectTimedExams(
+            baseList,
+            SUBJECT_PRACTICE_TESTS.map(s =>
+              normalizeExamRecord(s as unknown as Record<string, unknown> & { id: string })
+            )
+          )
+        : baseList;
     return { status: 200, payload: { exams: examList } };
   }
 

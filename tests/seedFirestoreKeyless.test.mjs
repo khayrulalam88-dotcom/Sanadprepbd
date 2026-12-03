@@ -582,14 +582,14 @@ describe('Worker-Mediated Keyless Firestore Seeder CLI', () => {
     assert.deepEqual(report.sourceCounts, {
       questions: 3001,
       questionKeys: 3001,
-      exams: 33
+      exams: 38
     });
     assert.deepEqual(report.wouldCreate, {
       questions: 3001,
       questionKeys: 3001,
-      exams: 33,
+      exams: 38,
       versionDocument: 1,
-      total: 6036
+      total: 6041
     });
     assert.equal(report.conflicts.length, 0);
     assert.ok(requests.length >= 42);

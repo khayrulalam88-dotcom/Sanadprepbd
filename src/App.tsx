@@ -4,7 +4,7 @@
  */
 
 import React, { Component, Suspense, lazy, useState } from 'react';
-import { AppProvider, useApp } from './context/AppContext';
+import { AppProvider, useApp, useBackDismissibleModal } from './context/AppContext';
 import { Navbar } from './components/Navbar';
 import { LandingPage } from './components/LandingPage';
 import { Logo } from './components/Logo';
@@ -77,10 +77,31 @@ const MainContent: React.FC = () => {
     setActiveScreen,
     showCustomTestModal,
     setShowCustomTestModal,
+    showLoginModal,
+    setShowLoginModal,
+    showPaymentModal,
+    setShowPaymentModal,
+    showSearchModal,
+    setShowSearchModal,
+    showInfoModal,
+    setShowInfoModal,
+    showFirebaseGuide,
+    setShowFirebaseGuide,
+    showTestRunner,
+    setShowTestRunner,
     examLaunchError,
     setExamLaunchError
   } = useApp();
   const [showPolicyModal, setShowPolicyModal] = useState<'privacy' | 'terms' | null>(null);
+
+  useBackDismissibleModal('login_modal', showLoginModal, () => setShowLoginModal(false));
+  useBackDismissibleModal('payment_modal', showPaymentModal, () => setShowPaymentModal(false));
+  useBackDismissibleModal('search_modal', showSearchModal, () => setShowSearchModal(false));
+  useBackDismissibleModal('info_modal', Boolean(showInfoModal), () => setShowInfoModal(null));
+  useBackDismissibleModal('custom_test_modal', showCustomTestModal, () => setShowCustomTestModal(false));
+  useBackDismissibleModal('firebase_guide_modal', showFirebaseGuide, () => setShowFirebaseGuide(false));
+  useBackDismissibleModal('test_runner_modal', showTestRunner, () => setShowTestRunner(false));
+  useBackDismissibleModal('policy_modal', Boolean(showPolicyModal), () => setShowPolicyModal(null));
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F5F7FA] text-[#243447]">

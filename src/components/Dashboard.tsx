@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { useApp } from '../context/AppContext';
+import { useApp, useBackDismissibleModal } from '../context/AppContext';
 import { Logo } from './Logo';
 import { SubscriptionPlansSection } from './SubscriptionPlansSection';
 import { TopPerformersLeaderboard } from './TopPerformersLeaderboard';
@@ -41,7 +41,6 @@ export const Dashboard: React.FC = () => {
     exams, 
     examResults, 
     startExam, 
-    startSubjectPractice,
     setActiveScreen, 
     viewResult,
     openSubscriptionModal,
@@ -57,6 +56,9 @@ export const Dashboard: React.FC = () => {
   } = useApp();
 
   const [showPaymentHistoryModal, setShowPaymentHistoryModal] = React.useState<boolean>(false);
+  useBackDismissibleModal('dashboard_payment_history', showPaymentHistoryModal, () =>
+    setShowPaymentHistoryModal(false)
+  );
 
   // Extract student first name
   const getFirstName = () => {
@@ -351,49 +353,49 @@ export const Dashboard: React.FC = () => {
       <StudentNoticesSection />
 
       {/* Metrics Row: Tests Completed, Avg Score, Accuracy Rate, Study Progress */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         
         {/* Total Completed Tests */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center space-x-4">
-          <div className="w-12 h-12 rounded-xl bg-slate-100 text-[#102A43] flex items-center justify-center shrink-0">
-            <FileText className="w-6 h-6" />
+        <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-2.5 sm:gap-4 min-w-0">
+          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-slate-100 text-[#102A43] flex items-center justify-center shrink-0">
+            <FileText className="w-5 h-5 sm:w-6 sm:h-6" />
           </div>
-          <div>
-            <p className="text-xs text-slate-500 font-semibold uppercase tracking-wider">{t('সম্পন্ন পরীক্ষা', 'Tests Completed')}</p>
-            <p className="text-2xl font-black text-[#102A43] mt-0.5">{totalAttempts}</p>
+          <div className="min-w-0">
+            <p className="text-[11px] sm:text-xs text-slate-500 font-semibold uppercase tracking-wider truncate">{t('সম্পন্ন পরীক্ষা', 'Tests Completed')}</p>
+            <p className="text-xl sm:text-2xl font-black text-[#102A43] mt-0.5">{totalAttempts}</p>
           </div>
         </div>
 
         {/* Average Score */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center space-x-4">
-          <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
-            <TrendingUp className="w-6 h-6" />
+        <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-2.5 sm:gap-4 min-w-0">
+          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+            <TrendingUp className="w-5 h-5 sm:w-6 sm:h-6" />
           </div>
-          <div>
-            <p className="text-xs text-slate-500 font-semibold uppercase tracking-wider">{t('গড় স্কোর (মার্কস)', 'Average Score')}</p>
-            <p className="text-2xl font-black text-emerald-800 mt-0.5 font-mono">{avgScore}</p>
+          <div className="min-w-0">
+            <p className="text-[11px] sm:text-xs text-slate-500 font-semibold uppercase tracking-wider truncate">{t('গড় স্কোর (মার্কস)', 'Average Score')}</p>
+            <p className="text-xl sm:text-2xl font-black text-emerald-800 mt-0.5 font-mono">{avgScore}</p>
           </div>
         </div>
 
         {/* Accuracy Rate */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center space-x-4">
-          <div className="w-12 h-12 rounded-xl bg-amber-50 text-[#D4AF37] flex items-center justify-center shrink-0">
-            <Target className="w-6 h-6 text-amber-600" />
+        <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-2.5 sm:gap-4 min-w-0">
+          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-amber-50 text-[#D4AF37] flex items-center justify-center shrink-0">
+            <Target className="w-5 h-5 sm:w-6 sm:h-6 text-amber-600" />
           </div>
-          <div>
-            <p className="text-xs text-slate-500 font-semibold uppercase tracking-wider">{t('নির্ভুলতার হার', 'Accuracy Rate')}</p>
-            <p className="text-2xl font-black text-[#102A43] mt-0.5 font-mono">{accuracyRate}%</p>
+          <div className="min-w-0">
+            <p className="text-[11px] sm:text-xs text-slate-500 font-semibold uppercase tracking-wider truncate">{t('নির্ভুলতার হার', 'Accuracy Rate')}</p>
+            <p className="text-xl sm:text-2xl font-black text-[#102A43] mt-0.5 font-mono">{accuracyRate}%</p>
           </div>
         </div>
 
         {/* Study Progress */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center space-x-4">
-          <div className="w-12 h-12 rounded-xl bg-[#243B53]/10 text-[#102A43] flex items-center justify-center shrink-0">
-            <Compass className="w-6 h-6 text-[#102A43]" />
+        <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-2.5 sm:gap-4 min-w-0">
+          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-[#243B53]/10 text-[#102A43] flex items-center justify-center shrink-0">
+            <Compass className="w-5 h-5 sm:w-6 sm:h-6 text-[#102A43]" />
           </div>
-          <div>
-            <p className="text-xs text-slate-500 font-semibold uppercase tracking-wider">{t('সিলেবাস কভারেজ', 'Study Progress')}</p>
-            <p className="text-2xl font-black text-[#102A43] mt-0.5 font-mono">{studyProgressPct}%</p>
+          <div className="min-w-0">
+            <p className="text-[11px] sm:text-xs text-slate-500 font-semibold uppercase tracking-wider truncate">{t('সিলেবাস কভারেজ', 'Study Progress')}</p>
+            <p className="text-xl sm:text-2xl font-black text-[#102A43] mt-0.5 font-mono">{studyProgressPct}%</p>
           </div>
         </div>
 
@@ -448,8 +450,8 @@ export const Dashboard: React.FC = () => {
                 }`}
               >
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-[#102A43]">
                         FULL MOCK
                       </span>
@@ -508,14 +510,14 @@ export const Dashboard: React.FC = () => {
                   )}
                 </div>
 
-                <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
+                <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
                   <div className="text-xs text-slate-500 flex items-center gap-3">
                     <span>{exam.questionIds.length} {t('প্রশ্ন', 'MCQs')}</span>
                     <span>-{exam.negativeMarkRatio} {t('নেগেটিভ', 'Negative')}</span>
                   </div>
 
                   {isCompleted ? (
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         onClick={() => viewResult(takenResult.id)}
                         className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
