@@ -9,6 +9,8 @@ import {
   Exam, 
   ExamAttempt, 
   ExamResult, 
+  FavouriteQuestionItem,
+  OverallPracticeProgress,
   PaymentRequest, 
   AuditLog,
   PaymentSettings,
@@ -18,6 +20,7 @@ import {
   UserSubscription,
   StudentSession,
   SubjectPracticeProgress,
+  SubjectPracticeProgressSummary,
   AnsweredQuestionRecord,
   PublicLeaderboardEntry,
   AdminNotice,
@@ -29,12 +32,18 @@ import {
   sortAndFilterPublicPackages,
   sortPackagesByDisplayOrder
 } from '../utils/packagePricing';
+import {
+  evaluatePackageAccess,
+  getPackageAccessDenialMessage,
+  hasPackageCapability,
+  type PackageAccessProfile,
+  type PackageCapabilityKey
+} from '../utils/packageAccess';
 import { INITIAL_SUBJECTS } from '../data/mockData';
 import { mergeSubjectQuestionPage } from '../lib/practiceQuestionHelpers';
 import { clearPersistedPracticePages } from '../lib/questionPagination';
 import { buildOfflineActionMessage, isBrowserOffline } from '../lib/pwaHelpers';
-import { INITIAL_EXAMS, SUBJECT_PRACTICE_TESTS } from '../data/initialExams';
-import { mergeDefaultSubjectTimedExams } from '../lib/subjectTimedExams';
+import { MODEL_TESTS_30 } from '../data/initialExams';
 import {
   NavigationHistoryController,
   resolveScreenFromPath
@@ -93,6 +102,11 @@ import {
   apiFetchAdminQuestions,
   apiAdminSyncQuestionCache,
   apiCheckPracticeAnswer,
+  apiFetchPracticeProgress,
+  apiRestartPracticeCycle,
+  apiFetchFavourites,
+  apiAddFavourite,
+  apiRemoveFavourite,
   apiStartExam,
   apiSaveExamAnswer,
   apiSubmitExam,
@@ -104,6 +118,7 @@ import {
   apiAdminSaveQuestion,
   apiAdminDeleteQuestion,
   apiAdminSaveExam,
+  apiAdminSoftDeleteExam,
   apiAdminFetchSubscriptions,
   apiAdminFetchDashboardStats,
   apiAdminFetchAuditLogs,
@@ -265,6 +280,8 @@ interface AppContextType {
   leaderboardEntries: PublicLeaderboardEntry[];
   refreshLeaderboard: () => Promise<void>;
   isProSubscribed: boolean;
+  packageAccess: PackageAccessProfile;
+  hasCapability: (capability: PackageCapabilityKey) => boolean;
   
   // Practice & Progress Tracking
   selectedSubjectForPractice: Subject | null;
@@ -272,6 +289,10 @@ interface AppContextType {
   selectedPyqPracticeSubjectId: string | null;
   startPreviousYearPractice: (subjectId?: string) => void;
   answeredQuestions: Record<string, AnsweredQuestionRecord>;
+  practiceProgressSummary: Record<string, SubjectPracticeProgressSummary>;
+  overallPracticeProgress: OverallPracticeProgress;
+  refreshPracticeProgress: () => Promise<void>;
+  restartPracticeCycle: (subjectId: string) => Promise<{ success: boolean; error?: string }>;
   recordQuestionAnswer: (
     questionId: string,
     subjectId: string,
@@ -295,9 +316,18 @@ interface AppContextType {
     explanationBn?: string;
     explanationEn?: string;
     legalReference?: string;
+    subjectProgress?: SubjectPracticeProgressSummary;
     error?: string;
   }>;
   getSubjectProgress: (subjectId: string) => SubjectPracticeProgress;
+
+  // Private Student Favourites / Wishlist
+  favourites: FavouriteQuestionItem[];
+  favouriteQuestionIds: Set<string>;
+  favouritesLoading: boolean;
+  refreshFavourites: () => Promise<void>;
+  toggleFavourite: (questionId: string) => Promise<{ success: boolean; isFavourited?: boolean; error?: string }>;
+  removeFavourite: (questionId: string) => Promise<{ success: boolean; error?: string }>;
 
   // Notices & Announcements
   notices: AdminNotice[];
@@ -311,6 +341,7 @@ interface AppContextType {
   deleteQuestion: (id: string) => Promise<{ success: boolean; error?: string }>;
   addExam: (exam: Omit<Exam, 'id' | 'createdAt'>) => Promise<{ success: boolean; exam?: Exam; error?: string }>;
   updateExam: (exam: Exam) => Promise<{ success: boolean; error?: string }>;
+  softDeleteExam: (examId: string) => Promise<{ success: boolean; error?: string }>;
   toggleExamStatus: (examId: string, isActive?: boolean, scheduledDate?: string) => Promise<{ success: boolean; error?: string }>;
   generateAndSync30ModelTests: () => Promise<{ success: boolean; count: number; message: string }>;
   
@@ -351,6 +382,12 @@ interface AppContextType {
   logoutUser: () => void;
   showLoginModal: boolean;
   setShowLoginModal: (show: boolean) => void;
+  loginModalInitialMode: 'signin' | 'signup';
+  showAuthGate: boolean;
+  authGateMessage: string;
+  openAuthGateModal: (message?: string) => void;
+  closeAuthGateModal: () => void;
+  openAuthModal: (mode?: 'signin' | 'signup') => void;
   showSearchModal: boolean;
   setShowSearchModal: (show: boolean) => void;
   showInfoModal: 'about' | 'syllabus' | 'rules' | 'books' | null;
@@ -434,23 +471,21 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         const parsed = JSON.parse(saved);
         if (
           Array.isArray(parsed) &&
-          parsed.length >= 30 &&
+          parsed.length >= 1 &&
           parsed.every((e: unknown) => !!e && typeof e === 'object' && typeof (e as Exam).id === 'string' && Array.isArray((e as Exam).questionIds))
         ) {
-          const test1 = parsed.find((e: Exam) => e.id === 'exam_model_test_01');
+          const filtered = (parsed as Exam[]).filter(e => !e.isDeleted && e.type !== 'subject_test');
+          const test1 = filtered.find((e: Exam) => e.id === 'exam_model_test_01');
           if (test1 && test1.questionIds.length === 100) {
-            return mergeDefaultSubjectTimedExams(
-              parsed.map((e: Exam) => ({
-                ...e,
-                isActive: e.isActive !== undefined ? e.isActive : (!e.isPaid || e.id === 'exam_model_test_01')
-              })),
-              SUBJECT_PRACTICE_TESTS
-            );
+            return filtered.map((e: Exam) => ({
+              ...e,
+              isActive: e.isActive !== undefined ? e.isActive : (!e.isPaid || e.id === 'exam_model_test_01')
+            }));
           }
         }
       }
     } catch (e) {}
-    return INITIAL_EXAMS;
+    return MODEL_TESTS_30;
   });
 
   // Results
@@ -740,6 +775,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     []
   );
   const [showLoginModal, setShowLoginModal] = useState<boolean>(false);
+  const [loginModalInitialMode, setLoginModalInitialMode] = useState<'signin' | 'signup'>('signin');
+  const [showAuthGate, setShowAuthGate] = useState<boolean>(false);
+  const [authGateMessage, setAuthGateMessage] = useState<string>(
+    'পরীক্ষা শুরু করতে অনুগ্রহ করে প্রথমে লগইন করুন অথবা নতুন অ্যাকাউন্ট তৈরি করুন।'
+  );
   const [showSearchModal, setShowSearchModal] = useState<boolean>(false);
   const [showInfoModal, setShowInfoModal] = useState<'about' | 'syllabus' | 'rules' | 'books' | null>(null);
   const paymentSubmitLockRef = useRef<boolean>(false);
@@ -823,6 +863,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     } catch (e) {}
     return {};
   });
+  const [practiceProgressSummary, setPracticeProgressSummary] = useState<Record<string, SubjectPracticeProgressSummary>>({});
+  const [overallPracticeProgress, setOverallPracticeProgress] = useState<OverallPracticeProgress>({
+    totalPublished: 0,
+    uniqueAnswered: 0,
+    percentage: 0
+  });
+  const [favourites, setFavourites] = useState<FavouriteQuestionItem[]>([]);
+  const [favouritesLoading, setFavouritesLoading] = useState<boolean>(false);
 
   const getIdToken = async (): Promise<string | null> => {
     try {
@@ -856,7 +904,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           httpStatus: 401,
           errorCode: 'UNAUTHORIZED',
           errorCategory: 'auth',
-          errorMessage: 'অ্যাডমিন প্রশ্ন সম্ভার দেখতে যাচাইকৃত Firebase অ্যাকাউন্ট দিয়ে সাইন ইন করুন।'
+          errorMessage: 'অ্যাডমিন প্রশ্ন সম্ভার দেখতে যাচাইকৃত অ্যাকাউন্ট দিয়ে সাইন ইন করুন।'
         }));
       }
       return;
@@ -957,7 +1005,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           httpStatus: 401,
           errorCode: 'UNAUTHORIZED',
           errorCategory: 'auth',
-          errorMessage: 'অ্যাডমিন প্রশ্ন সম্ভার দেখতে যাচাইকৃত Firebase অ্যাকাউন্ট দিয়ে সাইন ইন করুন।'
+          errorMessage: 'অ্যাডমিন প্রশ্ন সম্ভার দেখতে যাচাইকৃত অ্যাকাউন্ট দিয়ে সাইন ইন করুন।'
         }));
         return;
       }
@@ -1431,14 +1479,53 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
               ? apiExamsRes.data.exams
               : (!isProdEnv ? await fetchExamsFromFirestore(hasActiveSub || isAdmin) : []);
           if (examSource && examSource.length > 0) {
+            const visibleFromSource = examSource.filter(e => !e.isDeleted && e.type !== 'subject_test');
+            const deletedIds = new Set(examSource.filter(e => e.isDeleted).map(e => e.id));
             setExams(prev => {
               const map = new Map<string, Exam>();
-              examSource.forEach(e => map.set(e.id, e));
+              visibleFromSource.forEach(e => map.set(e.id, e));
               prev.forEach(e => {
-                if (!map.has(e.id)) map.set(e.id, e);
+                if (!e.isDeleted && e.type !== 'subject_test' && !deletedIds.has(e.id) && !map.has(e.id)) {
+                  map.set(e.id, e);
+                }
               });
-              return mergeDefaultSubjectTimedExams(Array.from(map.values()), SUBJECT_PRACTICE_TESTS);
+              return Array.from(map.values());
             });
+          }
+
+          // Hydrate server-backed per-student Practice Progress & Private Favourites
+          const activeSubForCap =
+            activeSessData.activeSubscription ||
+            mergedSubs.find(
+              s => s.userId === uid && s.status === 'active' && new Date(s.expiresAt).getTime() > Date.now()
+            ) ||
+            null;
+          const syncCapProfile = evaluatePackageAccess({
+            isOwner: isOwnerAdminSession,
+            activeSubscription: activeSubForCap,
+            hasActiveFallback: hasActiveSub
+          });
+
+          const [practiceProgRes, favRes] = await Promise.all([
+            apiFetchPracticeProgress(),
+            syncCapProfile.favourites ? apiFetchFavourites() : Promise.resolve(null)
+          ]);
+
+          if (practiceProgRes.ok && practiceProgRes.data) {
+            const map: Record<string, SubjectPracticeProgressSummary> = {};
+            for (const item of practiceProgRes.data.subjects || []) {
+              map[item.subjectId] = item;
+            }
+            setPracticeProgressSummary(map);
+            setOverallPracticeProgress(
+              practiceProgRes.data.overall || { totalPublished: 0, uniqueAnswered: 0, percentage: 0 }
+            );
+          }
+
+          if (favRes?.ok && favRes.data) {
+            setFavourites(favRes.data.favourites || []);
+          } else if (!syncCapProfile.favourites) {
+            setFavourites([]);
           }
         } catch (err) {
           console.warn('Post-login sync notice:', err);
@@ -1465,7 +1552,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     explicitAuthInProgressRef.current = true;
     try {
       if (!auth) {
-        return { success: false, error: 'Firebase Authentication is not available.' };
+        return { success: false, error: 'Authentication service is not available.' };
       }
       const trimmedEmail = email.trim().toLowerCase();
       const userCredential = isSignUp
@@ -1632,7 +1719,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const sendPasswordReset = async (email: string): Promise<{ success: boolean; error?: string }> => {
     try {
       if (!auth) {
-        return { success: false, error: 'Firebase Authentication is not available.' };
+        return { success: false, error: 'Authentication service is not available.' };
       }
       await sendPasswordResetEmail(auth, email.trim().toLowerCase());
       return { success: true };
@@ -1692,7 +1779,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     try {
       if (!auth || !adminGoogleProvider) {
-        return { success: false, error: 'Firebase Authentication is not available.' };
+        return { success: false, error: 'Authentication service is not available.' };
       }
       const result = await signInWithPopup(auth, adminGoogleProvider);
       const fbUser = result.user;
@@ -1716,7 +1803,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           success: false,
           unauthorized: true,
           error:
-            'This admin panel and question manager are strictly restricted to the Firebase-verified Super Administrator. Access is forbidden for other accounts.'
+            'This admin panel and question manager are strictly restricted to the verified Super Administrator. Access is forbidden for other accounts.'
         };
       }
 
@@ -1729,7 +1816,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           unauthorized: isAuthReject,
           error:
             verifyRes.message ||
-            'This admin panel and question manager are strictly restricted to the Firebase-verified Super Administrator. Access is forbidden for other accounts.'
+            'This admin panel and question manager are strictly restricted to the verified Super Administrator. Access is forbidden for other accounts.'
         };
       }
 
@@ -1819,6 +1906,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setPaymentRequests([]);
     setExamResults([]);
     setAnsweredQuestions({});
+    setPracticeProgressSummary({});
+    setOverallPracticeProgress({ totalPublished: 0, uniqueAnswered: 0, percentage: 0 });
+    setFavourites([]);
     setNotices([]);
     setUnreadNoticeCount(0);
     setAdminPackages(sortPackagesByDisplayOrder(INITIAL_PACKAGES));
@@ -1991,13 +2081,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setPaymentRequests([]);
         setExamResults([]);
         setAnsweredQuestions({});
+        setPracticeProgressSummary({});
+        setOverallPracticeProgress({ totalPublished: 0, uniqueAnswered: 0, percentage: 0 });
+        setFavourites([]);
         setNotices([]);
         setUnreadNoticeCount(0);
         setAdminPackages(sortPackagesByDisplayOrder(INITIAL_PACKAGES));
         setSelectedPyqPracticeSubjectId(null);
         setActiveAttempt(null);
         setCurrentSession(null);
-        setActiveScreen(prev => (prev === 'question_bank' ? 'landing' : prev));
+        setActiveScreen(prev => (prev === 'question_bank' || prev === 'favourites' ? 'landing' : prev));
         try {
           clearPersistedPracticePages();
           localStorage.removeItem('sanadprep_is_logged_in');
@@ -2062,11 +2155,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         }
 
         if (isMounted && examsRes.ok && examsRes.data?.exams?.length) {
-          setExams(mergeDefaultSubjectTimedExams(examsRes.data.exams, SUBJECT_PRACTICE_TESTS));
+          setExams(examsRes.data.exams.filter(e => !e.isDeleted && e.type !== 'subject_test'));
         } else {
           const dbExams = await fetchExamsFromFirestore(false);
           if (isMounted && dbExams && dbExams.length > 0) {
-            setExams(mergeDefaultSubjectTimedExams(dbExams, SUBJECT_PRACTICE_TESTS));
+            setExams(dbExams.filter(e => !e.isDeleted && e.type !== 'subject_test'));
           }
         }
 
@@ -2212,12 +2305,44 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return Math.max(0, Math.ceil(diff / (1000 * 60 * 60 * 24)));
   };
 
-  // Check if current user has active Pro access (Verified Owner Admin OR Active Paid Subscription with valid future expiry)
+  // Check if current user has active Pro access & explicit package capabilities
   const isOwnerAuthenticated = isLoggedIn && isVerifiedAdmin && isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser, verifiedSignInProvider));
-  const isProSubscribed = isOwnerAuthenticated || (isLoggedIn && !!currentUser.uid && (
-    (currentUser.subscriptionStatus === 'pro' && !!currentUser.subscriptionExpiresAt && new Date(currentUser.subscriptionExpiresAt).getTime() > Date.now()) ||
-    (!!activeSubscription && !!activeSubscription.expiresAt && new Date(activeSubscription.expiresAt).getTime() > Date.now())
-  ));
+  const activePackageObj =
+    packages.find(p => p.id === (activeSubscription?.packageId || currentUser.activePackageId)) || null;
+  const packageAccess: PackageAccessProfile = evaluatePackageAccess({
+    isOwner: isOwnerAuthenticated,
+    activeSubscription,
+    activePackageId: currentUser.activePackageId,
+    packageObj: activePackageObj,
+    hasActiveFallback:
+      isLoggedIn &&
+      !!currentUser.uid &&
+      currentUser.subscriptionStatus === 'pro' &&
+      !!currentUser.subscriptionExpiresAt &&
+      new Date(currentUser.subscriptionExpiresAt).getTime() > Date.now()
+  });
+  const hasCapability = useCallback(
+    (capability: PackageCapabilityKey): boolean => hasPackageCapability(packageAccess, capability),
+    [packageAccess]
+  );
+  const isProSubscribed = packageAccess.hasActiveAccess;
+
+  const openAuthGateModal = useCallback((message?: string) => {
+    setAuthGateMessage(
+      message || 'পরীক্ষা শুরু করতে অনুগ্রহ করে প্রথমে লগইন করুন অথবা নতুন অ্যাকাউন্ট তৈরি করুন।'
+    );
+    setShowAuthGate(true);
+  }, []);
+
+  const closeAuthGateModal = useCallback(() => {
+    setShowAuthGate(false);
+  }, []);
+
+  const openAuthModal = useCallback((mode: 'signin' | 'signup' = 'signin') => {
+    setShowAuthGate(false);
+    setLoginModalInitialMode(mode);
+    setShowLoginModal(true);
+  }, []);
 
   // Refresh leaderboard strictly from sanitized Backend API /api/leaderboard
   const refreshLeaderboard = async () => {
@@ -2661,20 +2786,25 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     if (!isLoggedIn || !auth?.currentUser) {
       const msg = language === 'bn'
-        ? 'পরীক্ষা শুরু করতে অনুগ্রহ করে প্রথমে আপনার Firebase অ্যাকাউন্ট দিয়ে লগইন করুন।'
-        : 'Please sign in with your Firebase account to start an exam.';
+        ? 'পরীক্ষা শুরু করতে অনুগ্রহ করে প্রথমে লগইন করুন অথবা নতুন অ্যাকাউন্ট তৈরি করুন।'
+        : 'Please sign in or create an account to start an exam.';
       setExamLaunchError(msg);
-      setShowLoginModal(true);
+      openAuthGateModal('পরীক্ষা শুরু করতে অনুগ্রহ করে প্রথমে লগইন করুন অথবা নতুন অ্যাকাউন্ট তৈরি করুন।');
       return { success: false, reason: msg };
     }
 
     const exam = exams.find(e => e.id === examId);
     if (exam) {
-      if (exam.isPaid && !isProSubscribed) {
+      if (exam.isDeleted) {
+        const msg = 'এই মডেল টেস্টটি আর উপলব্ধ নেই।';
+        setExamLaunchError(msg);
+        return { success: false, reason: msg };
+      }
+      if (exam.isPaid && !hasCapability('fullMock')) {
         openSubscriptionModal(packages[0]?.id);
         return {
           success: false,
-          reason: 'এই স্পেশাল ৬০ মিনিটের পূর্ণাঙ্গ মডেল টেস্টটি আনলক করতে সক্রিয় প্রো সাবস্ক্রিপশন প্রয়োজন।'
+          reason: getPackageAccessDenialMessage('fullMock', language, isProSubscribed)
         };
       }
       if (exam.isActive === false && !isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth.currentUser))) {
@@ -3008,24 +3138,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         });
       }
 
-      // Sync revealed question answers into practice completion ledger
-      setAnsweredQuestions(prev => {
-        const next = { ...prev };
-        for (const q of serverResult.questions || []) {
-          const userChoice = serverResult.answers[q.id];
-          if (userChoice !== undefined && userChoice !== null && q.correctOptionIndex !== undefined) {
-            next[q.id] = {
-              questionId: q.id,
-              subjectId: q.subjectId,
-              selectedOption: userChoice,
-              isCorrect: userChoice === q.correctOptionIndex,
-              timestamp: serverResult.submittedAt
-            };
-          }
-        }
-        return next;
-      });
-
       try {
         localStorage.removeItem(LOCAL_STORAGE_KEY_ATTEMPT);
       } catch (e) {}
@@ -3060,11 +3172,20 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const startSubjectPractice = (subjectId: string): { success: boolean; reason?: string } => {
-    if (!isProSubscribed) {
-      openSubscriptionModal(packages[0]?.id);
+    if (!isLoggedIn || !auth?.currentUser) {
+      openAuthGateModal('পরীক্ষা শুরু করতে অনুগ্রহ করে প্রথমে লগইন করুন অথবা নতুন অ্যাকাউন্ট তৈরি করুন।');
       return {
         success: false,
-        reason: '৭টি মূল আইনের বিষয়ভিত্তিক অনুশীলন করতে পেইড প্রো সাবস্ক্রিপশন প্রয়োজন। পেইড করার পর অনুশীলন করতে পারবেন।'
+        reason: 'পরীক্ষা শুরু করতে অনুগ্রহ করে প্রথমে লগইন করুন অথবা নতুন অ্যাকাউন্ট তৈরি করুন।'
+      };
+    }
+
+    if (!hasCapability('subjectPractice')) {
+      const targetPkg = packages.find(p => p.id === 'pkg_monthly') || packages[0];
+      openSubscriptionModal(targetPkg?.id);
+      return {
+        success: false,
+        reason: getPackageAccessDenialMessage('subjectPractice', language, isProSubscribed)
       };
     }
 
@@ -3072,7 +3193,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     if (sub) {
       setSelectedSubjectForPractice(sub);
       setActiveScreen('practice');
-      void ensureSubjectQuestionsLoaded(sub.id);
       return { success: true };
     }
     return { success: false, reason: 'Subject not found' };
@@ -3080,7 +3200,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const startPreviousYearPractice = (subjectId?: string) => {
     if (!isLoggedIn || !auth?.currentUser) {
-      setShowLoginModal(true);
+      openAuthGateModal('পরীক্ষা শুরু করতে অনুগ্রহ করে প্রথমে লগইন করুন অথবা নতুন অ্যাকাউন্ট তৈরি করুন।');
       return;
     }
     setSelectedPyqPracticeSubjectId(subjectId || 'all');
@@ -3139,11 +3259,49 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     [currentUser.uid]
   );
 
+  const refreshPracticeProgress = useCallback(async () => {
+    if (!isLoggedIn || !auth?.currentUser || !auth.currentUser.emailVerified) return;
+    const res = await apiFetchPracticeProgress();
+    if (res.ok && res.data) {
+      const map: Record<string, SubjectPracticeProgressSummary> = {};
+      for (const item of res.data.subjects || []) {
+        map[item.subjectId] = item;
+      }
+      setPracticeProgressSummary(map);
+      setOverallPracticeProgress(
+        res.data.overall || { totalPublished: 0, uniqueAnswered: 0, percentage: 0 }
+      );
+    }
+  }, [isLoggedIn]);
+
+  const restartPracticeCycle = useCallback(
+    async (subjectId: string): Promise<{ success: boolean; error?: string }> => {
+      if (!isLoggedIn || !auth?.currentUser) {
+        openAuthGateModal();
+        return { success: false, error: 'অনুগ্রহ করে প্রথমে লগইন করুন।' };
+      }
+      if (!hasCapability('subjectPractice')) {
+        openSubscriptionModal(packages.find(p => p.id === 'pkg_monthly')?.id || packages[0]?.id);
+        return {
+          success: false,
+          error: getPackageAccessDenialMessage('subjectPractice', language, isProSubscribed)
+        };
+      }
+      const res = await apiRestartPracticeCycle(subjectId);
+      if (!res.ok || !res.data?.success) {
+        return { success: false, error: res.message || 'নতুন করে অনুশীলন শুরু করা যায়নি।' };
+      }
+      await refreshPracticeProgress();
+      return { success: true };
+    },
+    [hasCapability, isLoggedIn, isProSubscribed, language, openAuthGateModal, packages, refreshPracticeProgress]
+  );
+
   const checkPracticeAnswer = useCallback(
     async (questionId: string, selectedOption: number, options?: { silent?: boolean }) => {
       if (!isLoggedIn || !auth?.currentUser) {
         if (!options?.silent) {
-          setShowLoginModal(true);
+          openAuthGateModal();
         }
         return { success: false, error: 'অনুগ্রহ করে প্রথমে লগইন করুন।' };
       }
@@ -3151,7 +3309,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       if (!res.ok || !res.data?.success) {
         if (!options?.silent) {
           if (res.code === 'SUBSCRIPTION_REQUIRED') {
-            openSubscriptionModal(packages[0]?.id);
+            openSubscriptionModal(packages.find(p => p.id === 'pkg_monthly')?.id || packages[0]?.id);
           } else if (res.code === 'SESSION_REVOKED') {
             handleAdminSessionRevoked(res.message || 'সেশনটি অন্য ডিভাইস থেকে ব্যবহারের কারণে বন্ধ করা হয়েছে।');
           }
@@ -3159,58 +3317,197 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         return { success: false, error: res.message || 'উত্তর যাচাই করা যায়নি।' };
       }
       const targetQ = questions.find(q => q.id === questionId);
-      recordQuestionAnswer(questionId, targetQ?.subjectId || '', selectedOption, res.data.isCorrect, {
+      const resolvedSubjectId = res.data.subjectId || targetQ?.subjectId || '';
+      recordQuestionAnswer(questionId, resolvedSubjectId, selectedOption, res.data.isCorrect, {
         correctOptionIndex: res.data.correctOptionIndex,
         explanationBn: res.data.explanationBn,
         explanationEn: res.data.explanationEn,
         legalReference: res.data.legalReference
       });
+      if (res.data.subjectProgress) {
+        const sp = res.data.subjectProgress;
+        setPracticeProgressSummary(prev => {
+          const next = { ...prev, [sp.subjectId]: sp };
+          const allValues = Object.values(next);
+          const totalPublished = allValues.reduce((sum, item) => sum + Number(item.totalPublished || 0), 0);
+          const uniqueAnswered = allValues.reduce((sum, item) => sum + Number(item.uniqueAnswered || 0), 0);
+          setOverallPracticeProgress({
+            totalPublished,
+            uniqueAnswered,
+            percentage: totalPublished > 0 ? Math.min(100, Math.round((uniqueAnswered / totalPublished) * 100)) : 0
+          });
+          return next;
+        });
+      }
       return {
         success: true,
         isCorrect: res.data.isCorrect,
         correctOptionIndex: res.data.correctOptionIndex,
         explanationBn: res.data.explanationBn,
         explanationEn: res.data.explanationEn,
-        legalReference: res.data.legalReference
+        legalReference: res.data.legalReference,
+        subjectProgress: res.data.subjectProgress
       };
     },
-    [isLoggedIn, packages, questions, recordQuestionAnswer]
+    [handleAdminSessionRevoked, isLoggedIn, openAuthGateModal, packages, questions, recordQuestionAnswer]
   );
 
-  const getSubjectProgress = useCallback((subjectId: string): SubjectPracticeProgress => {
-    const subQuestions = questions.filter(q => q.subjectId === subjectId);
-    const totalCountForSubject = Math.max(subQuestions.length, subjectQuestionCounts[subjectId] || 0);
-    const denominator = totalCountForSubject > 0 ? totalCountForSubject : 1;
-    const subQuestionIdSet = new Set(subQuestions.map(q => q.id));
+  const getSubjectProgress = useCallback(
+    (subjectId: string): SubjectPracticeProgress => {
+      const serverSummary = practiceProgressSummary[subjectId];
+      if (serverSummary) {
+        const totalQuestions = Math.max(0, Number(serverSummary.totalPublished || 0));
+        const answeredCount = Math.min(totalQuestions, Math.max(0, Number(serverSummary.uniqueAnswered || 0)));
+        const correctCount = Math.min(answeredCount, Math.max(0, Number(serverSummary.correctCount || 0)));
+        const incorrectCount = Math.max(0, answeredCount - correctCount);
+        const percentage =
+          typeof serverSummary.percentage === 'number'
+            ? serverSummary.percentage
+            : totalQuestions > 0
+            ? Math.min(100, Math.round((answeredCount / totalQuestions) * 100))
+            : 0;
+        const accuracy = answeredCount > 0 ? Math.round((correctCount / answeredCount) * 100) : 0;
 
-    let answeredCount = 0;
-    let correctCount = 0;
-    let incorrectCount = 0;
+        return {
+          subjectId,
+          totalQuestions,
+          answeredCount,
+          correctCount,
+          incorrectCount,
+          percentage,
+          accuracy,
+          cycleNumber: serverSummary.cycleNumber,
+          cycleAnsweredCount: serverSummary.cycleAnsweredCount,
+          remainingInCycle: serverSummary.cycleRemainingCount
+        };
+      }
 
-    for (const [qId, record] of Object.entries(answeredQuestions) as [string, AnsweredQuestionRecord][]) {
-      if (record && (record.subjectId === subjectId || subQuestionIdSet.has(qId))) {
-        answeredCount++;
-        if (record.isCorrect) {
-          correctCount++;
-        } else {
-          incorrectCount++;
+      const subQuestions = questions.filter(
+        q => q.subjectId === subjectId && (!q.status || q.status === 'published')
+      );
+      const totalCountForSubject = Math.max(subQuestions.length, subjectQuestionCounts[subjectId] || 0);
+      const denominator = totalCountForSubject > 0 ? totalCountForSubject : 1;
+      const subQuestionIdSet = new Set(subQuestions.map(q => q.id));
+
+      let answeredCount = 0;
+      let correctCount = 0;
+      let incorrectCount = 0;
+
+      for (const [qId, record] of Object.entries(answeredQuestions) as [string, AnsweredQuestionRecord][]) {
+        if (record && (record.subjectId === subjectId || subQuestionIdSet.has(qId))) {
+          answeredCount++;
+          if (record.isCorrect) {
+            correctCount++;
+          } else {
+            incorrectCount++;
+          }
         }
       }
+
+      const clampedAnswered = totalCountForSubject > 0 ? Math.min(totalCountForSubject, answeredCount) : 0;
+      const percentage =
+        totalCountForSubject > 0 ? Math.min(100, Math.round((clampedAnswered / denominator) * 100)) : 0;
+      const accuracy = answeredCount > 0 ? Math.round((correctCount / answeredCount) * 100) : 0;
+
+      return {
+        subjectId,
+        totalQuestions: totalCountForSubject,
+        answeredCount: clampedAnswered,
+        correctCount,
+        incorrectCount,
+        percentage,
+        accuracy
+      };
+    },
+    [practiceProgressSummary, questions, answeredQuestions, subjectQuestionCounts]
+  );
+
+  // Private Per-Student Favourite / Wishlist Questions
+  const favouriteQuestionIds = React.useMemo(
+    () => new Set(favourites.map(item => item.questionId)),
+    [favourites]
+  );
+
+  const refreshFavourites = useCallback(async () => {
+    if (!isLoggedIn || !auth?.currentUser || !hasCapability('favourites')) {
+      setFavourites([]);
+      return;
     }
+    setFavouritesLoading(true);
+    try {
+      const res = await apiFetchFavourites();
+      if (res.ok && res.data) {
+        setFavourites(res.data.favourites || []);
+      }
+    } finally {
+      setFavouritesLoading(false);
+    }
+  }, [hasCapability, isLoggedIn]);
 
-    const percentage = Math.min(100, Math.round((answeredCount / denominator) * 100));
-    const accuracy = answeredCount > 0 ? Math.round((correctCount / answeredCount) * 100) : 0;
+  const removeFavourite = useCallback(
+    async (questionId: string): Promise<{ success: boolean; error?: string }> => {
+      if (!isLoggedIn || !auth?.currentUser) {
+        openAuthGateModal();
+        return { success: false, error: 'অনুগ্রহ করে প্রথমে লগইন করুন।' };
+      }
+      if (!hasCapability('favourites')) {
+        openSubscriptionModal(packages.find(p => p.id === 'pkg_monthly')?.id || packages[0]?.id);
+        return {
+          success: false,
+          error: getPackageAccessDenialMessage('favourites', language, isProSubscribed)
+        };
+      }
+      const res = await apiRemoveFavourite(questionId);
+      if (!res.ok || !res.data?.success) {
+        return { success: false, error: res.message || 'পছন্দের তালিকা থেকে সরানো যায়নি।' };
+      }
+      setFavourites(prev => prev.filter(item => item.questionId !== questionId));
+      return { success: true };
+    },
+    [hasCapability, isLoggedIn, isProSubscribed, language, openAuthGateModal, packages]
+  );
 
-    return {
-      subjectId,
-      totalQuestions: totalCountForSubject,
-      answeredCount,
-      correctCount,
-      incorrectCount,
-      percentage,
-      accuracy
-    };
-  }, [questions, answeredQuestions, subjectQuestionCounts]);
+  const toggleFavourite = useCallback(
+    async (questionId: string): Promise<{ success: boolean; isFavourited?: boolean; error?: string }> => {
+      if (!isLoggedIn || !auth?.currentUser) {
+        openAuthGateModal('পছন্দের প্রশ্ন সংরক্ষণ করতে অনুগ্রহ করে প্রথমে লগইন করুন অথবা নতুন অ্যাকাউন্ট তৈরি করুন।');
+        return { success: false, error: 'অনুগ্রহ করে প্রথমে লগইন করুন।' };
+      }
+      if (!hasCapability('favourites')) {
+        openSubscriptionModal(packages.find(p => p.id === 'pkg_monthly')?.id || packages[0]?.id);
+        return {
+          success: false,
+          error: getPackageAccessDenialMessage('favourites', language, isProSubscribed)
+        };
+      }
+
+      if (favouriteQuestionIds.has(questionId)) {
+        const removed = await removeFavourite(questionId);
+        return removed.success ? { success: true, isFavourited: false } : removed;
+      }
+
+      const res = await apiAddFavourite(questionId);
+      if (!res.ok || !res.data?.success) {
+        if (res.code === 'SUBSCRIPTION_REQUIRED') {
+          openSubscriptionModal(packages.find(p => p.id === 'pkg_monthly')?.id || packages[0]?.id);
+        }
+        return { success: false, error: res.message || 'প্রিয় প্রশ্নে সংরক্ষণ করা যায়নি।' };
+      }
+      await refreshFavourites();
+      return { success: true, isFavourited: true };
+    },
+    [
+      favouriteQuestionIds,
+      hasCapability,
+      isLoggedIn,
+      isProSubscribed,
+      language,
+      openAuthGateModal,
+      packages,
+      refreshFavourites,
+      removeFavourite
+    ]
+  );
 
   const addQuestion = async (
     newQ: Omit<Question, 'id' | 'createdAt' | 'updatedAt'>
@@ -3348,6 +3645,35 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     const saved = res.data.exam;
     setExams(prev => prev.map(e => (e.id === saved.id ? saved : e)));
+    return { success: true };
+  };
+
+  const softDeleteExam = async (examId: string): Promise<{ success: boolean; error?: string }> => {
+    const target = exams.find(e => e.id === examId);
+    const res = await executeAuthoritativeAdminApi({
+      isVerifiedOwner: isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser)),
+      operation: () => apiAdminSoftDeleteExam(examId),
+      onUnauthorized: handleAdminUnauthorized,
+      onSessionRevoked: handleAdminSessionRevoked
+    });
+
+    if (!res.success || !res.data?.success) {
+      return { success: false, error: res.error || 'মডেল টেস্ট ডিলিট করা যায়নি।' };
+    }
+
+    setExams(prev => prev.filter(e => e.id !== examId));
+    setAuditLogs(prev => [
+      {
+        id: `log_soft_del_${examId}_${Date.now()}`,
+        userId: currentUser.uid,
+        userName: currentUser.name,
+        action: 'SOFT_DELETE_EXAM',
+        details: `Soft-deleted model test ${examId} (${target?.titleEn || 'Model Test'}); preserved historical examAttempts, examResults, and leaderboard.`,
+        timestamp: new Date().toISOString()
+      },
+      ...prev
+    ]);
+
     return { success: true };
   };
 
@@ -3840,14 +4166,26 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         leaderboardEntries,
         refreshLeaderboard,
         isProSubscribed,
+        packageAccess,
+        hasCapability,
         selectedSubjectForPractice,
         startSubjectPractice,
         selectedPyqPracticeSubjectId,
         startPreviousYearPractice,
         answeredQuestions,
+        practiceProgressSummary,
+        overallPracticeProgress,
+        refreshPracticeProgress,
+        restartPracticeCycle,
         recordQuestionAnswer,
         checkPracticeAnswer,
         getSubjectProgress,
+        favourites,
+        favouriteQuestionIds,
+        favouritesLoading,
+        refreshFavourites,
+        toggleFavourite,
+        removeFavourite,
         notices,
         unreadNoticeCount,
         refreshNotices,
@@ -3857,6 +4195,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         deleteQuestion,
         addExam,
         updateExam,
+        softDeleteExam,
         toggleExamStatus,
         generateAndSync30ModelTests,
         selectedPackageForPayment,
@@ -3879,6 +4218,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         logoutUser,
         showLoginModal,
         setShowLoginModal,
+        loginModalInitialMode,
+        showAuthGate,
+        authGateMessage,
+        openAuthGateModal,
+        closeAuthGateModal,
+        openAuthModal,
         showSearchModal,
         setShowSearchModal,
         showInfoModal,

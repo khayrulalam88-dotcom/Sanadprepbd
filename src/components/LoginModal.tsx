@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { Logo } from './Logo';
 import {
@@ -18,6 +18,7 @@ export const LoginModal: React.FC = () => {
   const {
     showLoginModal,
     setShowLoginModal,
+    loginModalInitialMode,
     isLoggedIn,
     isEmailVerified,
     currentUser,
@@ -30,7 +31,7 @@ export const LoginModal: React.FC = () => {
     language
   } = useApp();
 
-  const [emailMode, setEmailMode] = useState<'signin' | 'signup' | 'forgot'>('signin');
+  const [emailMode, setEmailMode] = useState<'signin' | 'signup' | 'forgot'>(loginModalInitialMode || 'signin');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Email login state
@@ -43,9 +44,17 @@ export const LoginModal: React.FC = () => {
   const [successMessage, setSuccessMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
 
+  useEffect(() => {
+    if (showLoginModal) {
+      setEmailMode(loginModalInitialMode || 'signin');
+      setErrorMessage('');
+      setSuccessMessage('');
+    }
+  }, [showLoginModal, loginModalInitialMode]);
+
   if (!showLoginModal) return null;
 
-  // Real Email & Password Login / Registration / Password Reset via Firebase Auth
+  // Email & Password Login / Registration / Password Reset
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage('');

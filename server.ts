@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
+import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
@@ -33,8 +34,12 @@ import type {
 } from './src/types/index.ts';
 import { INITIAL_PACKAGES } from './src/data/initialPackages.ts';
 import { INITIAL_SUBJECTS } from './src/data/mockData.ts';
-import { SUBJECT_PRACTICE_TESTS } from './src/data/initialExams.ts';
+import { INITIAL_EXAMS, SUBJECT_PRACTICE_TESTS } from './src/data/initialExams.ts';
 import { mergeDefaultSubjectTimedExams } from './src/lib/subjectTimedExams.ts';
+import {
+  getPackageAccessDenialMessage,
+  hasPackageCapability
+} from './src/utils/packageAccess.ts';
 import {
   computeEffectivePackagePrice,
   isCanonicalPackageId,
@@ -65,6 +70,7 @@ import {
   consumeRateLimit,
   resolveWorkspacePath,
   checkUserHasActiveSubscription,
+  resolveExpressPackageAccess,
   getAllQuestionsAuthoritative,
   getSanitizedQuestionsAuthoritative,
   invalidateQuestionBankCache,
@@ -81,6 +87,13 @@ import {
   getSafeDiagnosticError,
   migrateAllSubscriptionTimestampsAdmin,
   importMissingDataToFirestoreAdmin,
+  getSubjectPracticeProgressSummaryExpress,
+  getSubjectPracticeQueueExpress,
+  recordSubjectPracticeAnswerExpress,
+  restartSubjectPracticeCycleExpress,
+  listFavouriteQuestionsExpress,
+  addFavouriteQuestionExpress,
+  removeFavouriteQuestionExpress,
   type MemoryMirror
 } from './server/services/firestoreBackend.ts';
 import { isGeminiConfigured } from './server/services/geminiService.ts';
@@ -341,7 +354,7 @@ export function createSanadPrepApp(options?: {
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
       return res.status(401).json({
         error: 'UNAUTHORIZED',
-        message: 'Authentication required. Please sign in with Firebase.'
+        message: 'Authentication required. Please sign in.'
       });
     }
 
@@ -801,28 +814,35 @@ export function createSanadPrepApp(options?: {
     try {
       if (useFirestore()) {
         const snap = await db.collection('exams').get();
-        const rawList = snap.docs.map(d => {
+        const rawDocs = snap.docs.map(d => {
           const data = d.data() as Omit<Exam, 'id'>;
           return {
             id: d.id,
             ...data,
             isActive: data.isActive !== undefined ? data.isActive : (!data.isPaid || d.id === 'exam_model_test_01'),
-            scheduledDate: data.scheduledDate || undefined
-          };
+            scheduledDate: data.scheduledDate || undefined,
+            liveDate: typeof data.liveDate === 'string' && data.liveDate ? data.liveDate : undefined,
+            isDeleted: Boolean(data.isDeleted)
+          } as Exam;
         });
+        const mergedDocs = rawDocs.some(e => e.type === 'subject_test')
+          ? mergeDefaultSubjectTimedExams(rawDocs, SUBJECT_PRACTICE_TESTS)
+          : rawDocs;
+        const rawList = mergedDocs.filter(e => !e.isDeleted);
         const examList =
-          rawList.length === 0 || rawList.some(e => e.type === 'subject_test')
-            ? mergeDefaultSubjectTimedExams(rawList, SUBJECT_PRACTICE_TESTS)
+          rawDocs.length === 0 && snap.empty
+            ? INITIAL_EXAMS.filter(e => !e.isDeleted)
             : rawList;
         return res.json({ exams: examList });
       }
       if (!allowMemoryFallback) {
         return res.status(503).json({ error: 'FIRESTORE_UNAVAILABLE' });
       }
-      const mirrorList =
-        mirror.exams.length === 0 || mirror.exams.some(e => e.type === 'subject_test')
-          ? mergeDefaultSubjectTimedExams(mirror.exams, SUBJECT_PRACTICE_TESTS)
-          : mirror.exams;
+      const mirrorAll = mirror.exams;
+      const mirrorMerged = mirrorAll.some(e => e.type === 'subject_test')
+        ? mergeDefaultSubjectTimedExams(mirrorAll, SUBJECT_PRACTICE_TESTS)
+        : mirrorAll;
+      const mirrorList = mirrorMerged.filter(e => !e.isDeleted);
       return res.json({ exams: mirrorList });
     } catch (err) {
       return sendRouteError(res, 'GET /api/exams', err);
@@ -874,6 +894,91 @@ export function createSanadPrepApp(options?: {
       const uid = req.authUser!.uid;
       const isOwner = isOwnerUser(req.authUser);
 
+      if (examId) {
+        const targetExam = await getAuthoritativeExam(
+          examId,
+          mirror,
+          db,
+          allowMemoryFallback,
+          useFirestore()
+        );
+        if (!targetExam || targetExam.isDeleted) {
+          return res.status(404).json({ error: 'EXAM_NOT_FOUND', message: 'Exam not found.' });
+        }
+        if (targetExam.isPaid && !isOwner) {
+          const { access, subCheck } = await resolveExpressPackageAccess(
+            uid,
+            false,
+            mirror,
+            db,
+            allowMemoryFallback,
+            useFirestore()
+          );
+          if (!hasPackageCapability(access, 'fullMock')) {
+            return res.status(403).json({
+              error: 'SUBSCRIPTION_REQUIRED',
+              message: getPackageAccessDenialMessage('fullMock', 'bn', subCheck.active)
+            });
+          }
+        }
+        if ((targetExam.isActive === false || targetExam.published === false) && !isOwner) {
+          return res.status(403).json({
+            error: 'EXAM_INACTIVE',
+            message: 'এই পরীক্ষাটি এখনো অ্যাডমিন কর্তৃক চালু করা হয়নি।'
+          });
+        }
+
+        let list: Question[] = await getSanitizedQuestionsAuthoritative(
+          mirror,
+          db,
+          allowMemoryFallback,
+          useFirestore(),
+          { ttlMs: options?.questionBankCacheTtlMs }
+        );
+        if (subjectId) list = list.filter(q => q.subjectId === subjectId);
+        if (search) {
+          list = list.filter(
+            q =>
+              q.questionBn.toLowerCase().includes(search) ||
+              (q.questionEn || '').toLowerCase().includes(search) ||
+              (q.legalReference || '').toLowerCase().includes(search)
+          );
+        }
+        list = getQuestionsForExam(targetExam, list);
+        const sanitized = list.map(sanitizeQuestionForClient);
+        const total = sanitized.length;
+        if (rawLimit !== undefined && Number.isFinite(rawLimit) && rawLimit > 0) {
+          const safeLimit = Math.min(500, Math.floor(rawLimit));
+          const safeOffset = Number.isFinite(rawOffset) && rawOffset >= 0 ? Math.floor(rawOffset) : 0;
+          const sliced = sanitized.slice(safeOffset, safeOffset + safeLimit);
+          return res.json({
+            questions: sliced,
+            total,
+            limit: safeLimit,
+            offset: safeOffset,
+            hasMore: safeOffset + sliced.length < total
+          });
+        }
+        return res.json({ questions: sanitized, total });
+      }
+
+      if (!isOwner) {
+        const { access, subCheck } = await resolveExpressPackageAccess(
+          uid,
+          false,
+          mirror,
+          db,
+          allowMemoryFallback,
+          useFirestore()
+        );
+        if (!hasPackageCapability(access, 'questionBank')) {
+          return res.status(403).json({
+            error: 'SUBSCRIPTION_REQUIRED',
+            message: getPackageAccessDenialMessage('questionBank', 'bn', subCheck.active)
+          });
+        }
+      }
+
       // Uses version-checked TTL cache and reads ONLY /questions (never /questionKeys)
       let list: Question[] = await getSanitizedQuestionsAuthoritative(
         mirror,
@@ -882,10 +987,7 @@ export function createSanadPrepApp(options?: {
         useFirestore(),
         { ttlMs: options?.questionBankCacheTtlMs }
       );
-
-      if (!examId) {
-        list = [...list].sort((a, b) => a.id.localeCompare(b.id));
-      }
+      list = [...list].sort((a, b) => a.id.localeCompare(b.id));
       if (subjectId) {
         list = list.filter(q => q.subjectId === subjectId);
       }
@@ -896,33 +998,6 @@ export function createSanadPrepApp(options?: {
             (q.questionEn || '').toLowerCase().includes(search) ||
             (q.legalReference || '').toLowerCase().includes(search)
         );
-      }
-      if (examId) {
-        const targetExam = await getAuthoritativeExam(
-          examId,
-          mirror,
-          db,
-          allowMemoryFallback,
-          useFirestore()
-        );
-        if (targetExam) {
-          if (targetExam.isPaid && !isOwner) {
-            const subCheck = await checkUserHasActiveSubscription(
-              uid,
-              mirror,
-              db,
-              allowMemoryFallback,
-              useFirestore()
-            );
-            if (!subCheck.active) {
-              return res.status(403).json({
-                error: 'SUBSCRIPTION_REQUIRED',
-                message: 'Pro subscription required to access paid exam questions.'
-              });
-            }
-          }
-          list = getQuestionsForExam(targetExam, list);
-        }
       }
 
       const sanitized = list.map(sanitizeQuestionForClient);
@@ -944,6 +1019,191 @@ export function createSanadPrepApp(options?: {
       return res.json({ questions: sanitized, total });
     } catch (err) {
       return sendRouteError(res, 'GET /api/questions', err);
+    }
+  });
+
+  app.get('/api/practice/questions', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {
+    try {
+      const uid = req.authUser!.uid;
+      const isOwner = isOwnerUser(req.authUser);
+      const { access, subCheck } = await resolveExpressPackageAccess(
+        uid,
+        isOwner,
+        mirror,
+        db,
+        allowMemoryFallback,
+        useFirestore()
+      );
+      const paidOnly = req.query.paidOnly === 'true' || req.query.paidOnly === '1';
+      const hasSubjectPractice = hasPackageCapability(access, 'subjectPractice');
+      if (!hasSubjectPractice && paidOnly) {
+        return res.status(403).json({
+          error: 'SUBSCRIPTION_REQUIRED',
+          message: getPackageAccessDenialMessage('subjectPractice', 'bn', subCheck.active)
+        });
+      }
+
+      const subjectId = typeof req.query.subjectId === 'string' ? req.query.subjectId.trim() : undefined;
+      const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
+      const rawDifficulty = typeof req.query.difficulty === 'string' ? req.query.difficulty.trim() : undefined;
+      const requestedLimit =
+        typeof req.query.limit === 'string' && Number.isFinite(Number(req.query.limit))
+          ? Math.min(200, Math.max(1, Math.floor(Number(req.query.limit))))
+          : 25;
+      const safeOffset =
+        typeof req.query.offset === 'string' && Number.isFinite(Number(req.query.offset))
+          ? Math.max(0, Math.floor(Number(req.query.offset)))
+          : 0;
+
+      let list = (
+        await getSanitizedQuestionsAuthoritative(
+          mirror,
+          db,
+          allowMemoryFallback,
+          useFirestore(),
+          { ttlMs: options?.questionBankCacheTtlMs }
+        )
+      ).sort((a, b) => a.id.localeCompare(b.id));
+
+      const demoOnlyApplied = !hasSubjectPractice;
+      if (demoOnlyApplied) {
+        list = list.filter(q => Boolean(q.isDemoSample));
+      }
+      if (subjectId) list = list.filter(q => q.subjectId === subjectId);
+      if (rawDifficulty && (rawDifficulty === 'easy' || rawDifficulty === 'medium' || rawDifficulty === 'hard')) {
+        list = list.filter(q => q.difficulty === rawDifficulty);
+      }
+      if (search) {
+        list = list.filter(
+          q =>
+            q.questionBn.toLowerCase().includes(search) ||
+            (q.questionEn || '').toLowerCase().includes(search) ||
+            (q.legalReference || '').toLowerCase().includes(search)
+        );
+      }
+
+      const sanitized = list.map(sanitizeQuestionForClient);
+      const sliced = sanitized.slice(safeOffset, safeOffset + requestedLimit);
+      return res.json({
+        questions: sliced,
+        total: sanitized.length,
+        limit: requestedLimit,
+        offset: safeOffset,
+        hasMore: safeOffset + sliced.length < sanitized.length,
+        subscriptionActive: hasSubjectPractice,
+        demoOnlyApplied
+      });
+    } catch (err) {
+      return sendRouteError(res, 'GET /api/practice/questions', err);
+    }
+  });
+
+  app.get('/api/practice/progress', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {
+    try {
+      const summary = await getSubjectPracticeProgressSummaryExpress({
+        uid: req.authUser!.uid,
+        mirror,
+        db,
+        allowMemoryFallback,
+        useFirestoreDb: useFirestore(),
+        ttlMs: options?.questionBankCacheTtlMs
+      });
+      return res.json(summary);
+    } catch (err) {
+      return sendRouteError(res, 'GET /api/practice/progress', err);
+    }
+  });
+
+  app.get('/api/practice/queue', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {
+    try {
+      const uid = req.authUser!.uid;
+      const isOwner = isOwnerUser(req.authUser);
+      const subjectId = typeof req.query.subjectId === 'string' ? req.query.subjectId.trim() : '';
+      const validSubjectIds = new Set(INITIAL_SUBJECTS.map(s => s.id));
+      if (!subjectId || !validSubjectIds.has(subjectId)) {
+        return res.status(400).json({ error: 'INVALID_SUBJECT_ID', message: 'Valid subjectId is required.' });
+      }
+      const { access, subCheck } = await resolveExpressPackageAccess(
+        uid,
+        isOwner,
+        mirror,
+        db,
+        allowMemoryFallback,
+        useFirestore()
+      );
+      if (!hasPackageCapability(access, 'subjectPractice')) {
+        return res.status(403).json({
+          error: 'SUBSCRIPTION_REQUIRED',
+          message: getPackageAccessDenialMessage('subjectPractice', 'bn', subCheck.active)
+        });
+      }
+      const requestedLimit =
+        typeof req.query.limit === 'string' && Number.isFinite(Number(req.query.limit))
+          ? Math.min(500, Math.max(1, Math.floor(Number(req.query.limit))))
+          : undefined;
+      const queue = await getSubjectPracticeQueueExpress({
+        uid,
+        subjectId,
+        limit: requestedLimit,
+        mirror,
+        db,
+        allowMemoryFallback,
+        useFirestoreDb: useFirestore(),
+        ttlMs: options?.questionBankCacheTtlMs
+      });
+      return res.json(queue);
+    } catch (err) {
+      return sendRouteError(res, 'GET /api/practice/queue', err);
+    }
+  });
+
+  app.post('/api/practice/restart', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {
+    try {
+      const uid = req.authUser!.uid;
+      const isOwner = isOwnerUser(req.authUser);
+      const subjectId = typeof req.body?.subjectId === 'string' ? req.body.subjectId.trim() : '';
+      const validSubjectIds = new Set(INITIAL_SUBJECTS.map(s => s.id));
+      if (!subjectId || !validSubjectIds.has(subjectId)) {
+        return res.status(400).json({ error: 'INVALID_SUBJECT_ID', message: 'Valid subjectId is required.' });
+      }
+      const { access, subCheck } = await resolveExpressPackageAccess(
+        uid,
+        isOwner,
+        mirror,
+        db,
+        allowMemoryFallback,
+        useFirestore()
+      );
+      if (!hasPackageCapability(access, 'subjectPractice')) {
+        return res.status(403).json({
+          error: 'SUBSCRIPTION_REQUIRED',
+          message: getPackageAccessDenialMessage('subjectPractice', 'bn', subCheck.active)
+        });
+      }
+      const restarted = await restartSubjectPracticeCycleExpress({
+        uid,
+        subjectId,
+        nowIso: new Date().toISOString(),
+        mirror,
+        db,
+        useFirestoreDb: useFirestore()
+      });
+      const queue = await getSubjectPracticeQueueExpress({
+        uid,
+        subjectId,
+        mirror,
+        db,
+        allowMemoryFallback,
+        useFirestoreDb: useFirestore(),
+        ttlMs: options?.questionBankCacheTtlMs
+      });
+      return res.json({
+        success: true,
+        cycleNumber: restarted.cycleNumber,
+        ...queue
+      });
+    } catch (err) {
+      return sendRouteError(res, 'POST /api/practice/restart', err);
     }
   });
 
@@ -976,38 +1236,176 @@ export function createSanadPrepApp(options?: {
         useFirestore()
       );
       const q = qMap.get(cleanQuestionId);
-      if (!q) {
+      if (!q || q.status === 'draft' || q.status === 'reviewed') {
         return res.status(404).json({ error: 'QUESTION_NOT_FOUND', message: 'Question not found.' });
       }
 
-      if (!q.isDemoSample && !isOwner) {
-        const subCheck = await checkUserHasActiveSubscription(
-          uid,
-          mirror,
-          db,
-          allowMemoryFallback,
-          useFirestore()
-        );
-        if (!subCheck.active) {
-          return res.status(403).json({
-            error: 'SUBSCRIPTION_REQUIRED',
-            message: 'বিষয়ভিত্তিক অনুশীলন ও উত্তর যাচাইয়ের জন্য সক্রিয় প্রো সাবস্ক্রিপশন প্রয়োজন।'
-          });
-        }
+      const { access, subCheck } = await resolveExpressPackageAccess(
+        uid,
+        isOwner,
+        mirror,
+        db,
+        allowMemoryFallback,
+        useFirestore()
+      );
+      if (!hasPackageCapability(access, 'subjectPractice') && !q.isDemoSample) {
+        return res.status(403).json({
+          error: 'SUBSCRIPTION_REQUIRED',
+          message: getPackageAccessDenialMessage('subjectPractice', 'bn', subCheck.active)
+        });
       }
 
       const isCorrect = selectedOption === q.correctOptionIndex;
+      const subjectProgress = await recordSubjectPracticeAnswerExpress({
+        uid,
+        subjectId: q.subjectId,
+        questionId: q.id,
+        selectedOption,
+        isCorrect,
+        nowIso: new Date().toISOString(),
+        mirror,
+        db,
+        allowMemoryFallback,
+        useFirestoreDb: useFirestore(),
+        ttlMs: options?.questionBankCacheTtlMs
+      });
+
       return res.json({
         success: true,
         questionId: q.id,
+        subjectId: q.subjectId,
         isCorrect,
         correctOptionIndex: q.correctOptionIndex,
         explanationBn: q.explanationBn || '',
         explanationEn: q.explanationEn || '',
-        legalReference: q.legalReference || ''
+        legalReference: q.legalReference || '',
+        ...(subjectProgress ? { subjectProgress } : {})
       });
     } catch (err) {
       return sendRouteError(res, 'POST /api/practice/check', err);
+    }
+  });
+
+  app.get('/api/favourites', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {
+    try {
+      const uid = req.authUser!.uid;
+      const isOwner = isOwnerUser(req.authUser);
+      const { access, subCheck } = await resolveExpressPackageAccess(
+        uid,
+        isOwner,
+        mirror,
+        db,
+        allowMemoryFallback,
+        useFirestore()
+      );
+      if (!hasPackageCapability(access, 'favourites')) {
+        return res.status(403).json({
+          error: 'SUBSCRIPTION_REQUIRED',
+          message: getPackageAccessDenialMessage('favourites', 'bn', subCheck.active)
+        });
+      }
+      const subjectId = typeof req.query.subjectId === 'string' ? req.query.subjectId.trim() : undefined;
+      const favourites = await listFavouriteQuestionsExpress({
+        uid,
+        subjectId,
+        mirror,
+        db,
+        allowMemoryFallback,
+        useFirestoreDb: useFirestore(),
+        ttlMs: options?.questionBankCacheTtlMs
+      });
+      return res.json({ favourites, total: favourites.length });
+    } catch (err) {
+      return sendRouteError(res, 'GET /api/favourites', err);
+    }
+  });
+
+  app.post('/api/favourites', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {
+    try {
+      const uid = req.authUser!.uid;
+      const isOwner = isOwnerUser(req.authUser);
+      const { access, subCheck } = await resolveExpressPackageAccess(
+        uid,
+        isOwner,
+        mirror,
+        db,
+        allowMemoryFallback,
+        useFirestore()
+      );
+      if (!hasPackageCapability(access, 'favourites')) {
+        return res.status(403).json({
+          error: 'SUBSCRIPTION_REQUIRED',
+          message: getPackageAccessDenialMessage('favourites', 'bn', subCheck.active)
+        });
+      }
+      const questionId = typeof req.body?.questionId === 'string' ? req.body.questionId.trim() : '';
+      if (!questionId || questionId.length > 128) {
+        return res.status(400).json({ error: 'INVALID_REQUEST', message: 'Valid questionId is required.' });
+      }
+      const qMap = await getAuthoritativeQuestionMap(
+        [questionId],
+        mirror,
+        db,
+        allowMemoryFallback,
+        useFirestore()
+      );
+      const q = qMap.get(questionId);
+      if (!q || q.status === 'draft' || q.status === 'reviewed') {
+        return res.status(404).json({ error: 'QUESTION_NOT_FOUND', message: 'Question not found.' });
+      }
+      const nowIso = new Date().toISOString();
+      await addFavouriteQuestionExpress({
+        uid,
+        questionId: q.id,
+        subjectId: q.subjectId,
+        nowIso,
+        mirror,
+        db,
+        useFirestoreDb: useFirestore()
+      });
+      return res.json({
+        success: true,
+        questionId: q.id,
+        subjectId: q.subjectId,
+        favouritedAt: nowIso
+      });
+    } catch (err) {
+      return sendRouteError(res, 'POST /api/favourites', err);
+    }
+  });
+
+  app.delete('/api/favourites/:questionId', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {
+    try {
+      const uid = req.authUser!.uid;
+      const isOwner = isOwnerUser(req.authUser);
+      const { access, subCheck } = await resolveExpressPackageAccess(
+        uid,
+        isOwner,
+        mirror,
+        db,
+        allowMemoryFallback,
+        useFirestore()
+      );
+      if (!hasPackageCapability(access, 'favourites')) {
+        return res.status(403).json({
+          error: 'SUBSCRIPTION_REQUIRED',
+          message: getPackageAccessDenialMessage('favourites', 'bn', subCheck.active)
+        });
+      }
+      const questionId = decodeURIComponent(String(req.params.questionId || '')).trim();
+      if (!questionId || questionId.length > 128) {
+        return res.status(400).json({ error: 'INVALID_REQUEST', message: 'Valid questionId is required.' });
+      }
+      const removed = await removeFavouriteQuestionExpress({
+        uid,
+        questionId,
+        mirror,
+        db,
+        useFirestoreDb: useFirestore()
+      });
+      return res.json({ success: true, questionId, removed });
+    } catch (err) {
+      return sendRouteError(res, 'DELETE /api/favourites/:questionId', err);
     }
   });
 
@@ -3208,18 +3606,43 @@ export function createSanadPrepApp(options?: {
       if (!exam || !exam.id) {
         return res.status(400).json({ error: 'INVALID_EXAM' });
       }
+      const cleanId = String(exam.id).trim();
+      const existing = await getAuthoritativeExam(
+        cleanId,
+        mirror,
+        db,
+        allowMemoryFallback,
+        useFirestore()
+      );
+      const nextIsActive = exam.isActive !== undefined ? Boolean(exam.isActive) : !exam.isPaid;
+      const willBeLive = nextIsActive && exam.published !== false;
+      const now = new Date().toISOString();
+      const existingLiveDate =
+        typeof existing?.liveDate === 'string' && existing.liveDate.trim()
+          ? existing.liveDate.trim()
+          : undefined;
+      const resolvedLiveDate = existingLiveDate || (willBeLive ? now : undefined);
+
       const normalized: Exam = {
         ...exam,
-        isActive: exam.isActive !== undefined ? exam.isActive : !exam.isPaid,
-        scheduledDate: exam.scheduledDate || undefined
+        id: cleanId,
+        isActive: nextIsActive,
+        scheduledDate: exam.scheduledDate || undefined,
+        ...(resolvedLiveDate ? { liveDate: resolvedLiveDate } : {}),
+        isDeleted: false
       };
-      const now = new Date().toISOString();
 
       if (useFirestore()) {
         const batch = db.batch();
         batch.set(
           db.collection('exams').doc(normalized.id),
-          { ...normalized, scheduledDate: normalized.scheduledDate ?? null, updatedAt: now },
+          {
+            ...normalized,
+            scheduledDate: normalized.scheduledDate ?? null,
+            liveDate: normalized.liveDate ?? null,
+            isDeleted: false,
+            updatedAt: now
+          },
           { merge: true }
         );
         const auditEntry: AuditLog = {
@@ -3227,7 +3650,7 @@ export function createSanadPrepApp(options?: {
           userId: req.authUser!.uid,
           userName: req.authUser!.email || 'Owner Admin',
           action: 'SAVE_EXAM',
-          details: `Saved exam ${normalized.id} (isActive=${normalized.isActive}, isPaid=${normalized.isPaid})`,
+          details: `Saved exam ${normalized.id} (isActive=${normalized.isActive}, isPaid=${normalized.isPaid}, liveDate=${normalized.liveDate || 'none'})`,
           timestamp: now
         };
         batch.set(db.collection('auditLogs').doc(auditEntry.id), auditEntry);
@@ -3245,6 +3668,92 @@ export function createSanadPrepApp(options?: {
       return sendRouteError(res, 'POST /api/admin/exams/save', err);
     }
   });
+
+  const handleSoftDeleteExam = async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const targetId = decodeURIComponent(String(req.params.id || '')).trim();
+      if (!targetId) {
+        return res.status(400).json({ error: 'INVALID_EXAM_ID', message: 'Valid exam id is required.' });
+      }
+      const existing = await getAuthoritativeExam(
+        targetId,
+        mirror,
+        db,
+        allowMemoryFallback,
+        useFirestore()
+      );
+      if (!existing || existing.isDeleted) {
+        return res.status(404).json({ error: 'EXAM_NOT_FOUND', message: 'Exam not found or already deleted.' });
+      }
+      const nowIso = new Date().toISOString();
+      const deletedBy = req.authUser!.email || req.authUser!.uid;
+      const softDeletedExam: Exam = {
+        ...existing,
+        id: targetId,
+        isDeleted: true,
+        deletedAt: nowIso,
+        deletedBy,
+        isActive: false,
+        published: false,
+        updatedAt: nowIso
+      };
+
+      if (useFirestore()) {
+        const batch = db.batch();
+        batch.set(
+          db.collection('exams').doc(targetId),
+          {
+            ...softDeletedExam,
+            isDeleted: true,
+            deletedAt: nowIso,
+            deletedBy,
+            isActive: false,
+            published: false,
+            updatedAt: nowIso
+          },
+          { merge: true }
+        );
+        const auditEntry: AuditLog = {
+          id: `log_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+          userId: req.authUser!.uid,
+          userName: deletedBy,
+          action: 'SOFT_DELETE_EXAM',
+          details: `Soft-deleted exam ${targetId} (history/attempts/leaderboard preserved)`,
+          timestamp: nowIso
+        };
+        batch.set(db.collection('auditLogs').doc(auditEntry.id), auditEntry);
+        await batch.commit();
+      } else {
+        if (!allowMemoryFallback) {
+          return res.status(503).json({ error: 'FIRESTORE_UNAVAILABLE' });
+        }
+        const idx = mirror.exams.findIndex(e => e.id === targetId);
+        if (idx >= 0) mirror.exams[idx] = softDeletedExam;
+        else mirror.exams.push(softDeletedExam);
+        mirror.auditLogs.unshift({
+          id: `log_${Date.now()}`,
+          userId: req.authUser!.uid,
+          userName: deletedBy,
+          action: 'SOFT_DELETE_EXAM',
+          details: `Soft-deleted exam ${targetId} (history/attempts/leaderboard preserved)`,
+          timestamp: nowIso
+        });
+      }
+
+      return res.json({
+        success: true,
+        examId: targetId,
+        isDeleted: true,
+        deletedAt: nowIso,
+        exam: softDeletedExam
+      });
+    } catch (err) {
+      return sendRouteError(res, 'SOFT_DELETE_EXAM', err);
+    }
+  };
+
+  app.post('/api/admin/exams/:id/delete', requireFirebaseAuth, requireOwnerAdmin, handleSoftDeleteExam);
+  app.delete('/api/admin/exams/:id', requireFirebaseAuth, requireOwnerAdmin, handleSoftDeleteExam);
 
   app.post('/api/admin/migrate-timestamps', requireFirebaseAuth, requireOwnerAdmin, async (_req, res) => {
     try {
@@ -3496,15 +4005,8 @@ export function createSanadPrepApp(options?: {
         allowMemoryFallback,
         useFirestore()
       );
-      if (!exam) {
+      if (!exam || exam.isDeleted) {
         return res.status(404).json({ error: 'EXAM_NOT_FOUND', message: 'Exam not found.' });
-      }
-
-      if (exam.isActive === false && !isOwner) {
-        return res.status(403).json({
-          error: 'EXAM_INACTIVE',
-          message: 'এই পরীক্ষাটি এখনো অ্যাডমিন কর্তৃক চালু করা হয়নি।'
-        });
       }
 
       if (exam.type === 'custom_test' && !isOwner) {
@@ -3515,19 +4017,27 @@ export function createSanadPrepApp(options?: {
       }
 
       if (exam.isPaid && !isOwner) {
-        const subCheck = await checkUserHasActiveSubscription(
+        const { access, subCheck } = await resolveExpressPackageAccess(
           targetUserId,
+          false,
           mirror,
           db,
           allowMemoryFallback,
           useFirestore()
         );
-        if (!subCheck.active) {
+        if (!hasPackageCapability(access, 'fullMock')) {
           return res.status(403).json({
             error: 'SUBSCRIPTION_REQUIRED',
-            message: 'এই ৬০ মিনিটের স্পেশাল মডেল টেস্টটি আনলক করতে সক্রিয় প্রো সাবস্ক্রিপশন প্রয়োজন।'
+            message: getPackageAccessDenialMessage('fullMock', 'bn', subCheck.active)
           });
         }
+      }
+
+      if ((exam.isActive === false || exam.published === false) && !isOwner) {
+        return res.status(403).json({
+          error: 'EXAM_INACTIVE',
+          message: 'এই পরীক্ষাটি এখনো অ্যাডমিন কর্তৃক চালু করা হয়নি।'
+        });
       }
 
       const allQuestions = await getSanitizedQuestionsAuthoritative(
@@ -3824,16 +4334,11 @@ export function createSanadPrepApp(options?: {
 
           const examRef = db.collection('exams').doc(attempt.examId);
           const examSnap = await tx.get(examRef);
-          const canonicalSubjectExam = !examSnap.exists
-            ? SUBJECT_PRACTICE_TESTS.find(e => e.id === attempt.examId && e.type === 'subject_test')
-            : undefined;
-          if (!examSnap.exists && !canonicalSubjectExam) {
+          if (!examSnap.exists) {
             throw new HttpError(404, 'EXAM_NOT_FOUND', 'Exam not found.');
           }
-          const examData = examSnap.exists
-            ? (examSnap.data() as Omit<Exam, 'id'>)
-            : (canonicalSubjectExam as Exam);
-          const resolvedExamId = examSnap.exists ? examSnap.id : canonicalSubjectExam!.id;
+          const examData = examSnap.data() as Omit<Exam, 'id'>;
+          const resolvedExamId = examSnap.id;
           const exam: Exam = {
             ...examData,
             id: resolvedExamId,
@@ -3971,9 +4476,7 @@ export function createSanadPrepApp(options?: {
       if (attempt.status !== 'in_progress') {
         return res.status(400).json({ error: 'ALREADY_SUBMITTED', message: 'Attempt has already been submitted.' });
       }
-      const exam =
-        mirror.exams.find(e => e.id === attempt.examId) ||
-        SUBJECT_PRACTICE_TESTS.find(e => e.id === attempt.examId && e.type === 'subject_test');
+      const exam = mirror.exams.find(e => e.id === attempt.examId);
       if (!exam) {
         return res.status(404).json({ error: 'EXAM_NOT_FOUND', message: 'Exam not found.' });
       }
@@ -4076,6 +4579,23 @@ export function createSanadPrepApp(options?: {
 
   app.get('/api/previous-year-practice/meta', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {
     try {
+      const uid = req.authUser!.uid;
+      const isOwner = isOwnerUser(req.authUser);
+      const { access, subCheck } = await resolveExpressPackageAccess(
+        uid,
+        isOwner,
+        mirror,
+        db,
+        allowMemoryFallback,
+        useFirestore()
+      );
+      if (!hasPackageCapability(access, 'pyqPractice')) {
+        return res.status(403).json({
+          error: 'SUBSCRIPTION_REQUIRED',
+          message: getPackageAccessDenialMessage('pyqPractice', 'bn', subCheck.active)
+        });
+      }
+
       const pool = await loadAuthoritativePyqPool();
       const subjectCounts: Record<string, number> = {};
       for (const s of INITIAL_SUBJECTS) subjectCounts[s.id] = 0;
@@ -4093,10 +4613,10 @@ export function createSanadPrepApp(options?: {
       }
 
       const attempts = useFirestore()
-        ? (await db.collection('pyqPracticeAttempts').where('userId', '==', req.authUser!.uid).get()).docs.map(
+        ? (await db.collection('pyqPracticeAttempts').where('userId', '==', uid).get()).docs.map(
             d => d.data() as PreviousYearPracticeAttempt
           )
-        : mirror.pyqPracticeAttempts.filter(a => a.userId === req.authUser!.uid);
+        : mirror.pyqPracticeAttempts.filter(a => a.userId === uid);
       const totalAnswered = attempts.reduce((acc, a) => acc + a.correctCount + a.incorrectCount, 0);
       const totalCorrect = attempts.reduce((acc, a) => acc + a.correctCount, 0);
 
@@ -4120,6 +4640,23 @@ export function createSanadPrepApp(options?: {
 
   app.get('/api/previous-year-practice/questions', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {
     try {
+      const uid = req.authUser!.uid;
+      const isOwner = isOwnerUser(req.authUser);
+      const { access, subCheck } = await resolveExpressPackageAccess(
+        uid,
+        isOwner,
+        mirror,
+        db,
+        allowMemoryFallback,
+        useFirestore()
+      );
+      if (!hasPackageCapability(access, 'pyqPractice')) {
+        return res.status(403).json({
+          error: 'SUBSCRIPTION_REQUIRED',
+          message: getPackageAccessDenialMessage('pyqPractice', 'bn', subCheck.active)
+        });
+      }
+
       const subjectId = typeof req.query.subjectId === 'string' ? req.query.subjectId.trim() : '';
       const validSubjects = new Set(INITIAL_SUBJECTS.map(s => s.id));
       if (subjectId && subjectId !== 'all' && !validSubjects.has(subjectId)) {
@@ -4175,6 +4712,23 @@ export function createSanadPrepApp(options?: {
 
   app.post('/api/previous-year-practice/attempts', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {
     try {
+      const uid = req.authUser!.uid;
+      const isOwner = isOwnerUser(req.authUser);
+      const { access, subCheck } = await resolveExpressPackageAccess(
+        uid,
+        isOwner,
+        mirror,
+        db,
+        allowMemoryFallback,
+        useFirestore()
+      );
+      if (!hasPackageCapability(access, 'pyqPractice')) {
+        return res.status(403).json({
+          error: 'SUBSCRIPTION_REQUIRED',
+          message: getPackageAccessDenialMessage('pyqPractice', 'bn', subCheck.active)
+        });
+      }
+
       const rawBodyText = (req as Request & { rawBodyText?: string }).rawBodyText;
       if (typeof rawBodyText === 'string' && rawBodyText.trim()) {
         try {
@@ -4299,13 +4853,30 @@ export function createSanadPrepApp(options?: {
 
   app.get('/api/previous-year-practice/history', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {
     try {
+      const uid = req.authUser!.uid;
+      const isOwner = isOwnerUser(req.authUser);
+      const { access, subCheck } = await resolveExpressPackageAccess(
+        uid,
+        isOwner,
+        mirror,
+        db,
+        allowMemoryFallback,
+        useFirestore()
+      );
+      if (!hasPackageCapability(access, 'pyqPractice')) {
+        return res.status(403).json({
+          error: 'SUBSCRIPTION_REQUIRED',
+          message: getPackageAccessDenialMessage('pyqPractice', 'bn', subCheck.active)
+        });
+      }
+
       const subjectId = typeof req.query.subjectId === 'string' ? req.query.subjectId.trim() : '';
       let attempts: PreviousYearPracticeAttempt[];
       if (useFirestore()) {
-        const snap = await db.collection('pyqPracticeAttempts').where('userId', '==', req.authUser!.uid).get();
+        const snap = await db.collection('pyqPracticeAttempts').where('userId', '==', uid).get();
         attempts = snap.docs.map(d => d.data() as PreviousYearPracticeAttempt);
       } else {
-        attempts = mirror.pyqPracticeAttempts.filter(a => a.userId === req.authUser!.uid);
+        attempts = mirror.pyqPracticeAttempts.filter(a => a.userId === uid);
       }
       if (subjectId && subjectId !== 'all') {
         attempts = attempts.filter(a => a.subjectId === subjectId);
@@ -4319,6 +4890,23 @@ export function createSanadPrepApp(options?: {
 
   app.get('/api/previous-year-practice/history/:id', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {
     try {
+      const uid = req.authUser!.uid;
+      const isOwner = isOwnerUser(req.authUser);
+      const { access, subCheck } = await resolveExpressPackageAccess(
+        uid,
+        isOwner,
+        mirror,
+        db,
+        allowMemoryFallback,
+        useFirestore()
+      );
+      if (!hasPackageCapability(access, 'pyqPractice')) {
+        return res.status(403).json({
+          error: 'SUBSCRIPTION_REQUIRED',
+          message: getPackageAccessDenialMessage('pyqPractice', 'bn', subCheck.active)
+        });
+      }
+
       const id = decodeURIComponent(String(req.params.id || '')).trim();
       const attempt = useFirestore()
         ? ((await db.collection('pyqPracticeAttempts').doc(id).get()).data() as PreviousYearPracticeAttempt | undefined)
@@ -4326,7 +4914,7 @@ export function createSanadPrepApp(options?: {
       if (!attempt) {
         return res.status(404).json({ error: 'NOT_FOUND', message: 'Practice attempt not found.' });
       }
-      if (attempt.userId !== req.authUser!.uid && !isOwnerUser(req.authUser)) {
+      if (attempt.userId !== uid && !isOwner) {
         return res.status(403).json({ error: 'FORBIDDEN', message: 'Cannot access another student attempt.' });
       }
       return res.json({ attempt });
@@ -4504,7 +5092,7 @@ export function createSanadPrepApp(options?: {
       const uid = req.authUser!.uid;
       const nowMs = Date.now();
       const subCheck = await checkUserHasActiveSubscription(uid, mirror, db, allowMemoryFallback, useFirestore());
-      const activePkgId = subCheck.activeSubscription?.packageId || null;
+      const activePkgId = subCheck.activeSubscription?.packageId || subCheck.activePackageId || null;
       let rawNotices: AdminNotice[] = [];
       const readSet = new Set<string>();
       if (useFirestore()) {
@@ -4590,6 +5178,7 @@ export function createSanadPrepApp(options?: {
 async function startServer() {
   await probeFirestoreAdminConnectivity();
   const { app, mirror } = createSanadPrepApp();
+  const httpServer = http.createServer(app);
 
   const distDir = resolveWorkspacePath('dist');
   const distIndex = path.resolve(distDir, 'index.html');
@@ -4627,11 +5216,30 @@ async function startServer() {
     });
   } else {
     const { createServer: createViteServer } = await import('vite');
+    const disableHmr = process.env.DISABLE_HMR === 'true';
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        hmr: process.env.DISABLE_HMR === 'true' ? false : undefined
+        hmr: disableHmr ? false : { server: httpServer },
+        ws: disableHmr ? false : { server: httpServer }
       },
+      ...(disableHmr
+        ? {
+            plugins: [
+              {
+                name: 'sanadprep-disable-hmr-ws-client',
+                transform(code: string, id: string) {
+                  if (id.endsWith('/vite/dist/client/client.mjs') || id.endsWith('\\vite\\dist\\client\\client.mjs')) {
+                    return code
+                      .replace('transport.connect(createHMRHandler(handleMessage));', '/* HMR WebSocket disabled */')
+                      .replace('setupForwardConsoleHandler(transport, forwardConsole);', '/* Console forwarding disabled */');
+                  }
+                  return undefined;
+                }
+              }
+            ]
+          }
+        : {}),
       appType: 'spa'
     });
     app.use(vite.middlewares);
@@ -4664,13 +5272,13 @@ async function startServer() {
     );
   }
 
-  const server = app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(
       `Sanad Prep BD Engine running on port ${PORT} [mode: ${isProduction ? 'production' : 'development'}, persistence: ${persistenceState.mode}, questions: ${mirror.questions.length}]`
     );
   });
 
-  server.on('error', (err: any) => {
+  httpServer.on('error', (err: any) => {
     if (err.code === 'EADDRINUSE') {
       console.error(`Port ${PORT} is already in use.`);
     } else {
@@ -4679,7 +5287,7 @@ async function startServer() {
   });
 
   const handleShutdown = () => {
-    server.close(() => {
+    httpServer.close(() => {
       process.exit(0);
     });
   };

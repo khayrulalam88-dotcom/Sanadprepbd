@@ -62,6 +62,12 @@ const AdminPanel = lazy(() =>
 const AdminLoginPage = lazy(() =>
   import('./components/AdminLoginPage').then(m => ({ default: m.AdminLoginPage }))
 );
+const FavouritesView = lazy(() =>
+  import('./components/FavouritesView').then(m => ({ default: m.FavouritesView }))
+);
+const AuthGateModal = lazy(() =>
+  import('./components/AuthGateModal').then(m => ({ default: m.AuthGateModal }))
+);
 
 const ScreenLoaderFallback: React.FC = () => (
   <div className="py-20 text-center text-sm font-semibold text-slate-500">
@@ -139,6 +145,7 @@ const MainContent: React.FC = () => {
             {activeScreen === 'previous_year_practice' && <PreviousYearPracticeScreen />}
             {activeScreen === 'result' && <ResultsScreen />}
             {activeScreen === 'subjects' && <SubjectsView />}
+            {activeScreen === 'favourites' && <FavouritesView />}
             {activeScreen === 'question_bank' && <QuestionBankView />}
             {activeScreen === 'history' && <HistoryView />}
             {activeScreen === 'admin_login' && <AdminLoginPage />}
@@ -153,6 +160,7 @@ const MainContent: React.FC = () => {
         <TestingSuiteModal />
         <FirebaseGuideModal />
         <LoginModal />
+        <AuthGateModal />
         <InfoAndSearchModals />
         <CustomTestModal 
           isOpen={showCustomTestModal} 

@@ -170,7 +170,7 @@ export const TopPerformersLeaderboard: React.FC<Props> = ({
             </span>
             <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
-              {t('লাইভ ফায়ারবেস ট্র্যাকিং', 'Live Firestore Synced')}
+              {t('লাইভ মেধা ট্র্যাকিং', 'Live Merit Tracking')}
             </span>
           </div>
 

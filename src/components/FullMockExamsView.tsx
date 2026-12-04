@@ -24,19 +24,16 @@ export const FullMockExamsView: React.FC = () => {
     startExam,
     viewResult,
     setActiveScreen,
-    activeSubscription,
-    calculateDaysRemaining,
-    isProSubscribed,
     isVerifiedAdmin,
     openSubscriptionModal,
-    packages
+    packages,
+    hasCapability
   } = useApp();
 
   const [startingExamId, setStartingExamId] = useState<string | null>(null);
   const [launchError, setLaunchError] = useState<string | null>(null);
 
-  const daysRemaining = activeSubscription ? calculateDaysRemaining(activeSubscription.expiresAt) : 0;
-  const isSubscriptionActive = isProSubscribed || (!!activeSubscription && daysRemaining > 0);
+  const canAccessFullMocks = hasCapability('fullMock');
 
   const userTakenExamMap = useMemo(() => {
     const map = new Map<string, (typeof examResults)[0]>();
@@ -46,11 +43,11 @@ export const FullMockExamsView: React.FC = () => {
 
   const eligibleResult = useMemo(() => {
     return getEligibleFullMockExams({
-      exams,
-      isSubscriptionActive,
+      exams: exams.filter(e => !e.isDeleted),
+      isSubscriptionActive: canAccessFullMocks,
       isVerifiedAdmin
     });
-  }, [exams, isSubscriptionActive, isVerifiedAdmin]);
+  }, [exams, canAccessFullMocks, isVerifiedAdmin]);
 
   const handleStartExam = async (examId: string) => {
     if (startingExamId) return;

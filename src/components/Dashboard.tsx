@@ -34,7 +34,8 @@ import {
   Smartphone,
   RefreshCw,
   Zap,
-  Receipt
+  Receipt,
+  Heart
 } from 'lucide-react';
 import { StudentPaymentHistoryModal } from './StudentPaymentHistoryModal';
 
@@ -57,7 +58,8 @@ export const Dashboard: React.FC = () => {
     isSessionRevoked,
     sessionRevokedReason,
     recoverSession,
-    answeredQuestions,
+    overallPracticeProgress,
+    hasCapability,
     isProSubscribed
   } = useApp();
 
@@ -95,20 +97,8 @@ export const Dashboard: React.FC = () => {
     ? Math.round((totalCorrect / (totalCorrect + totalIncorrect)) * 100) 
     : 0;
 
-  const practicedSubjectIds = new Set<string>();
-  examResults.forEach(r => {
-    Object.keys(r.subjectWiseScores || {}).forEach(subId => {
-      if (r.subjectWiseScores[subId].total > 0) {
-        practicedSubjectIds.add(subId);
-      }
-    });
-  });
-  Object.values(answeredQuestions || {}).forEach(rec => {
-    if (rec.subjectId) {
-      practicedSubjectIds.add(rec.subjectId);
-    }
-  });
-  const studyProgressPct = Math.round((practicedSubjectIds.size / Math.max(1, subjects.length)) * 100);
+  // Real syllabus coverage strictly from persistent unique published question practice progress
+  const studyProgressPct = overallPracticeProgress.percentage;
 
   // Recommended practice
   let recommendedSubject = subjects[0];
@@ -143,13 +133,15 @@ export const Dashboard: React.FC = () => {
 
   const daysRemaining = activeSubscription ? calculateDaysRemaining(activeSubscription.expiresAt) : 0;
   const isSubscriptionActive = isProSubscribed || (!!activeSubscription && daysRemaining > 0);
+  const canAccessPaidMocks = hasCapability('fullMock');
 
   // VISIBILITY LOGIC (USER REQUIREMENT):
-  // 1. "শুধু ফ্রি মডেলে টেস্ট সবাই দেখতে পারবে" -> Free model test is visible to everyone
-  // 2. "অ্যাডমিন প্যানেল থেকে যেদিন ইচ্ছা ওই দিন পরীক্ষা চালু করা হবে" -> Paid tests are visible ONLY when admin activates them (isActive === true)
-  // 3. "যে ইউজার যেটি পরীক্ষা দিবে সেটি দেখতে পারবে" -> Student sees tests they are eligible to take or have already taken
+  // 1. Deleted exams are excluded everywhere (student history/results stay preserved separately)
+  // 2. Free model test is always visible to everyone
+  // 3. Paid tests are visible ONLY when admin activates them (isActive === true) & package permits fullMock
   const visibleMockExams = useMemo(() => {
     return exams.filter(e => {
+      if (e.isDeleted) return false;
       if (e.type !== 'full_mock') return false;
 
       // 1. Free model test is always visible to everyone
@@ -158,15 +150,15 @@ export const Dashboard: React.FC = () => {
       // 2. If student has already taken this exam, keep it visible so they can review their result
       if (userTakenExamMap.has(e.id)) return true;
 
-      // 3. For paid tests, visible to Pro subscribers ONLY when the Admin has activated it
-      if (isSubscriptionActive) {
+      // 3. For paid tests, visible ONLY when package permits fullMock & Admin has activated it
+      if (canAccessPaidMocks) {
         return e.isActive === true;
       }
 
-      // Non-pro users only see the free model test!
+      // Non-eligible users only see the free model test!
       return false;
     });
-  }, [exams, isSubscriptionActive, userTakenExamMap]);
+  }, [exams, canAccessPaidMocks, userTakenExamMap]);
 
   const [countdownNowMs, setCountdownNowMs] = useState<number>(() => Date.now());
   const examCountdown = useMemo(
@@ -251,11 +243,21 @@ export const Dashboard: React.FC = () => {
             </button>
 
             <button
+              type="button"
               onClick={() => setActiveScreen('subjects')}
               className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#243B53] hover:bg-[#1A365D] text-white font-bold border border-slate-600 transition text-xs sm:text-sm cursor-pointer"
             >
               <BookOpen className="w-4 h-4 text-[#D4AF37]" />
               <span>{t('আইনভিত্তিক অনুশীলন', 'Practice by Code')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveScreen('favourites')}
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#243B53] hover:bg-[#1A365D] text-white font-bold border border-slate-600 transition text-xs sm:text-sm cursor-pointer"
+            >
+              <Heart className="w-4 h-4 text-rose-400" />
+              <span>{t('প্রিয় প্রশ্ন', 'Favourites')}</span>
             </button>
 
             <WhatsAppSupportButton 

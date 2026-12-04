@@ -10,12 +10,15 @@ import { getQuestionsForExam } from '../src/utils/modelTestGenerator.ts';
 import { calculateExamScore } from '../src/utils/scoring.ts';
 import { toPublicLeaderboardEntry } from '../src/utils/leaderboardProjection.ts';
 import {
+  getPackageAccessDenialMessage,
+  hasPackageCapability
+} from '../src/utils/packageAccess.ts';
+import {
   authenticateFirebaseRequest,
   extractBearerToken,
   isOwnerUser
 } from './firebaseAuth.ts';
 import {
-  checkUserHasActiveSubscriptionKeyless,
   commitExamSubmissionD1,
   consumeRateLimitD1,
   getExamAttemptD1,
@@ -23,6 +26,7 @@ import {
   isUniqueConstraintError,
   listExamResultsByUserD1,
   listLeaderboardEntriesD1,
+  resolveUserPackageAccessKeyless,
   updateExamAttemptProgressD1,
   validateAndTouchSessionD1,
   type RateLimitResult,
@@ -257,7 +261,7 @@ export async function handleExamsAndResultsRoutes(
     const userClient = firestoreClient.withToken(authUser.idToken);
 
     const exam = await resolveExamByIdKeyless(db, userClient, examId);
-    if (!exam) {
+    if (!exam || exam.isDeleted) {
       throw new WorkerHttpError(404, 'EXAM_NOT_FOUND', 'Exam not found.');
     }
 
@@ -271,13 +275,6 @@ export async function handleExamsAndResultsRoutes(
       );
     }
 
-    if (exam.isActive === false && !isOwner) {
-      throw new WorkerHttpError(
-        403,
-        'EXAM_INACTIVE',
-        'এই পরীক্ষাটি এখনো অ্যাডমিন কর্তৃক চালু করা হয়নি।'
-      );
-    }
     if (exam.type === 'custom_test' && !isOwner) {
       throw new WorkerHttpError(
         403,
@@ -286,14 +283,27 @@ export async function handleExamsAndResultsRoutes(
       );
     }
     if (exam.isPaid && !isOwner) {
-      const subCheck = await checkUserHasActiveSubscriptionKeyless(db, userClient, authUser.uid, nowMs);
-      if (!subCheck.active) {
+      const { access, subCheck } = await resolveUserPackageAccessKeyless(
+        db,
+        userClient,
+        authUser,
+        env,
+        nowMs
+      );
+      if (!hasPackageCapability(access, 'fullMock')) {
         throw new WorkerHttpError(
           403,
           'SUBSCRIPTION_REQUIRED',
-          'এই ৬০ মিনিটের স্পেশাল মডেল টেস্টটি আনলক করতে সক্রিয় প্রো সাবস্ক্রিপশন প্রয়োজন।'
+          getPackageAccessDenialMessage('fullMock', 'bn', subCheck.active)
         );
       }
+    }
+    if ((exam.isActive === false || exam.published === false) && !isOwner) {
+      throw new WorkerHttpError(
+        403,
+        'EXAM_INACTIVE',
+        'এই পরীক্ষাটি এখনো অ্যাডমিন কর্তৃক চালু করা হয়নি।'
+      );
     }
 
     let examQuestions: SanitizedQuestion[];

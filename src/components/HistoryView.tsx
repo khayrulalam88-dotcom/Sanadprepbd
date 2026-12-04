@@ -18,9 +18,7 @@ export const HistoryView: React.FC = () => {
     t, 
     examResults, 
     viewResult, 
-    setActiveScreen, 
-    exams, 
-    startExam 
+    setActiveScreen
   } = useApp();
 
   return (
@@ -42,10 +40,8 @@ export const HistoryView: React.FC = () => {
 
         {examResults.length > 0 && (
           <button
-            onClick={() => {
-              const fullMock = exams.find(e => e.type === 'full_mock');
-              if (fullMock) startExam(fullMock.id);
-            }}
+            type="button"
+            onClick={() => setActiveScreen('tests')}
             className="px-5 py-2.5 bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] rounded-xl font-bold text-xs sm:text-sm flex items-center gap-1.5 transition shadow-sm cursor-pointer"
           >
             <Play className="w-3.5 h-3.5 fill-current" />
@@ -70,13 +66,11 @@ export const HistoryView: React.FC = () => {
             )}
           </p>
           <button
-            onClick={() => {
-              const fullMock = exams.find(e => e.type === 'full_mock');
-              if (fullMock) startExam(fullMock.id);
-            }}
+            type="button"
+            onClick={() => setActiveScreen('tests')}
             className="px-6 py-3 bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-sm rounded-xl transition shadow-sm cursor-pointer"
           >
-            {t('প্রথম মডেল টেস্ট শুরু করুন', 'Start First Mock Exam')}
+            {t('পূর্ণাঙ্গ মডেল টেস্ট তালিকা দেখুন', 'Browse Full Mock Exams')}
           </button>
         </div>
       ) : (

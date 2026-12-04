@@ -348,7 +348,7 @@ export async function authenticateFirebaseRequest(
     throw new WorkerHttpError(
       401,
       'UNAUTHORIZED',
-      'Authentication required. Please sign in with Firebase.'
+      'Authentication required. Please sign in.'
     );
   }
 

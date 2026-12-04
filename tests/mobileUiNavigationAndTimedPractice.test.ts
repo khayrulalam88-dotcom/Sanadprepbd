@@ -525,7 +525,7 @@ describe('Mobile UI, Notification Bell, Back Navigation & 7-Subject Timed Exam R
       assert.ok(findSubjectTimedExam(merged, sub.id), `Merged catalog missing ${sub.id}`);
     }
 
-    // SubjectsView & LandingPage only show Timed Exam (plus PYQ on SubjectsView), never untimed Practice / View Questions
+    // Phase 2: SubjectsView & LandingPage launch Subject-Wise Practice (startSubjectPractice) without Subject Timed Exams in Student UI
     const subjectsViewSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/SubjectsView.tsx'),
       'utf-8'
@@ -534,16 +534,14 @@ describe('Mobile UI, Notification Bell, Back Navigation & 7-Subject Timed Exam R
       path.resolve(process.cwd(), 'src/components/LandingPage.tsx'),
       'utf-8'
     );
-    assert.equal(subjectsViewSrc.includes('startSubjectPractice'), false);
-    assert.equal(subjectsViewSrc.includes('অনুশীলন (Practice)'), false);
-    assert.equal(subjectsViewSrc.includes('ব্যাখ্যাসহ দেখুন'), false);
-    assert.equal(subjectsViewSrc.includes('View Questions'), false);
-    assert.ok(subjectsViewSrc.includes('টাইমড পরীক্ষা'));
+    assert.ok(subjectsViewSrc.includes('startSubjectPractice'));
+    assert.equal(subjectsViewSrc.includes('findSubjectTimedExam'), false);
+    assert.equal(subjectsViewSrc.includes('টাইমড পরীক্ষা'), false);
     assert.ok(subjectsViewSrc.includes('startPreviousYearPractice'));
 
-    assert.equal(landingPageSrc.includes('startSubjectPractice'), false);
-    assert.ok(landingPageSrc.includes('findSubjectTimedExam(exams, sub.id)'));
-    assert.ok(landingPageSrc.includes('টাইমড পরীক্ষা'));
+    assert.ok(landingPageSrc.includes('startSubjectPractice'));
+    assert.equal(landingPageSrc.includes('findSubjectTimedExam'), false);
+    assert.equal(landingPageSrc.includes('টাইমড পরীক্ষা'), false);
 
     // Existing PracticeScreen (with DEMO badge) and ExamScreen security invariants remain untouched
     const practiceScreenSrc = fs.readFileSync(

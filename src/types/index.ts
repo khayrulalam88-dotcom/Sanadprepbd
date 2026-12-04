@@ -12,7 +12,8 @@ export type AppScreen =
   | 'tests'
   | 'subjects'
   | 'history'
-  | 'question_bank';
+  | 'question_bank'
+  | 'favourites';
 
 export type UserRole = 'student' | 'question_manager' | 'admin';
 
@@ -105,6 +106,23 @@ export interface AnsweredQuestionRecord {
   timestamp: string;
 }
 
+export interface SubjectPracticeProgressSummary {
+  subjectId: string;
+  totalPublished: number;
+  uniqueAnswered: number;
+  correctCount: number;
+  percentage: number;
+  cycleNumber: number;
+  cycleAnsweredCount: number;
+  cycleRemainingCount: number;
+}
+
+export interface OverallPracticeProgress {
+  totalPublished: number;
+  uniqueAnswered: number;
+  percentage: number;
+}
+
 export interface SubjectPracticeProgress {
   subjectId: string;
   totalQuestions: number;
@@ -113,6 +131,27 @@ export interface SubjectPracticeProgress {
   incorrectCount: number;
   percentage: number;
   accuracy: number;
+  cycleNumber?: number;
+  cycleAnsweredCount?: number;
+  remainingInCycle?: number;
+}
+
+export interface SubjectPracticeQueueResponse {
+  subjectId: string;
+  questions: Question[];
+  totalPublished: number;
+  uniqueAnsweredCount: number;
+  cycleNumber: number;
+  cycleAnsweredCount: number;
+  cycleRemainingCount: number;
+  isCycleComplete: boolean;
+}
+
+export interface FavouriteQuestionItem {
+  questionId: string;
+  subjectId: string;
+  createdAt: string;
+  question: ServerQuestion;
 }
 
 export type QuestionDifficulty = 'easy' | 'medium' | 'hard';
@@ -244,6 +283,10 @@ export interface Exam {
   createdAt: string;
   isActive?: boolean; // Admin can toggle active on whichever day
   scheduledDate?: string; // Optional designated launch date (YYYY-MM-DD)
+  liveDate?: string; // Authoritative ISO timestamp set once when first activated/published
+  isDeleted?: boolean; // Soft-delete flag preserving examAttempts/examResults/leaderboard
+  deletedAt?: string;
+  deletedBy?: string;
   questionSource?: 'standard' | 'previous_year_snapshot';
   sourceYears?: number[];
   sourceSubjectIds?: string[];

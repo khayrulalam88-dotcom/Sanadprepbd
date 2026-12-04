@@ -25,7 +25,7 @@ export interface SelectEligibleFullMockParams {
  * the genuine "Start 60-Minute Mock Test" CTA.
  */
 export function isDemoFullMockExam(exam: Exam): boolean {
-  if (!exam || exam.type !== 'full_mock') return false;
+  if (!exam || exam.type !== 'full_mock' || exam.isDeleted === true) return false;
   const meta = exam as Exam & { isDemo?: boolean; isDemoSample?: boolean };
   if (meta.isDemo === true || meta.isDemoSample === true) return true;
   if (!exam.isPaid) return true;
@@ -41,11 +41,11 @@ export function isDemoFullMockExam(exam: Exam): boolean {
 
 /**
  * Checks whether an exam is a genuine, published, active full mock test
- * (excluding demo exams, drafts/unpublished exams, inactive exams, and exams
+ * (excluding deleted exams, demo exams, drafts/unpublished exams, inactive exams, and exams
  * currently undergoing snapshot conversion).
  */
 export function isGenuineActiveFullMock(exam: Exam): boolean {
-  if (!exam || exam.type !== 'full_mock') return false;
+  if (!exam || exam.type !== 'full_mock' || exam.isDeleted === true) return false;
   if (exam.published === false) return false;
   if (exam.isActive !== true) return false;
 

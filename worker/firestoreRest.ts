@@ -916,6 +916,7 @@ export async function checkUserHasActiveSubscriptionRest(
 ): Promise<{
   active: boolean;
   activeSubscription: UserSubscription | null;
+  activePackageId?: string | null;
   reason?: string;
   firestoreReachable?: boolean;
 }> {
@@ -953,20 +954,36 @@ export async function checkUserHasActiveSubscriptionRest(
     }
   }
 
+  const userActivePkgId =
+    typeof userDoc?.activePackageId === 'string' && userDoc.activePackageId.trim()
+      ? userDoc.activePackageId.trim()
+      : null;
+
   if (matchedSub) {
-    return { active: true, activeSubscription: matchedSub, firestoreReachable };
+    return {
+      active: true,
+      activeSubscription: matchedSub,
+      activePackageId: matchedSub.packageId || userActivePkgId,
+      firestoreReachable
+    };
   }
 
   if (userDoc) {
     const expiryIso = timestampToIso(userDoc.subscriptionExpiresAt);
     if (userDoc.subscriptionStatus === 'pro' && expiryIso && new Date(expiryIso).getTime() > nowMs) {
-      return { active: true, activeSubscription: null, firestoreReachable };
+      return {
+        active: true,
+        activeSubscription: null,
+        activePackageId: userActivePkgId,
+        firestoreReachable
+      };
     }
   }
 
   return {
     active: false,
     activeSubscription: null,
+    activePackageId: null,
     reason: firestoreReachable ? 'NO_ACTIVE_SUBSCRIPTION' : 'FIRESTORE_UNAVAILABLE',
     firestoreReachable
   };

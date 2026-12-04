@@ -220,11 +220,12 @@ export function getTodayDateInputDhaka(nowMs: number = Date.now()): string {
 }
 
 export function getModelTestLiveStatusDisplay(
-  exam: { isActive?: boolean; scheduledDate?: string | null },
+  exam: { isActive?: boolean; liveDate?: string | null; scheduledDate?: string | null },
   language: Language = 'bn'
 ): ModelTestLiveStatusDisplay {
   const isLive = exam.isActive === true;
-  const formattedDate = formatModelTestScheduledDateDhaka(exam.scheduledDate, language);
+  const authoritativeDate = isLive ? (exam.liveDate || exam.scheduledDate) : exam.scheduledDate;
+  const formattedDate = formatModelTestScheduledDateDhaka(authoritativeDate, language);
   const hasScheduledDate = Boolean(formattedDate);
 
   const statusText = isLive

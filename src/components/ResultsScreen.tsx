@@ -16,7 +16,8 @@ import {
   X,
   Minus,
   Sparkles,
-  Share2
+  Share2,
+  Heart
 } from 'lucide-react';
 import { formatSecondsToTime } from '../utils/scoring';
 
@@ -27,11 +28,29 @@ export const ResultsScreen: React.FC = () => {
     activeResult, 
     setActiveScreen, 
     startExam, 
-    subjects 
+    subjects,
+    favouriteQuestionIds,
+    toggleFavourite
   } = useApp();
 
   const [filter, setFilter] = useState<'all' | 'correct' | 'incorrect' | 'unanswered'>('all');
   const [expandedExplanations, setExpandedExplanations] = useState<Record<string, boolean>>({});
+  const [togglingFavId, setTogglingFavId] = useState<string | null>(null);
+  const [favError, setFavError] = useState<string | null>(null);
+
+  const handleToggleFav = async (questionId: string) => {
+    if (togglingFavId) return;
+    setFavError(null);
+    setTogglingFavId(questionId);
+    try {
+      const res = await toggleFavourite(questionId);
+      if (!res.success && res.error) {
+        setFavError(res.error);
+      }
+    } finally {
+      setTogglingFavId(null);
+    }
+  };
 
   if (!activeResult) {
     return (
@@ -284,6 +303,19 @@ export const ResultsScreen: React.FC = () => {
           </div>
         </div>
 
+        {favError && (
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-center justify-between gap-2">
+            <span>{favError}</span>
+            <button
+              type="button"
+              onClick={() => setFavError(null)}
+              className="text-amber-800 hover:text-amber-950 font-bold cursor-pointer"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
         {/* Questions List */}
         <div className="space-y-6">
           {filteredQuestions.map((q, idx) => {
@@ -291,6 +323,7 @@ export const ResultsScreen: React.FC = () => {
             const isCorrect = q.correctOptionIndex !== undefined && studentAns === q.correctOptionIndex;
             const isUnanswered = studentAns === undefined;
             const isExpanded = expandedExplanations[q.id] ?? true; // expanded by default
+            const isFavourited = favouriteQuestionIds.has(q.id);
 
             return (
               <div 
@@ -332,13 +365,34 @@ export const ResultsScreen: React.FC = () => {
                     )}
                   </div>
 
-                  <button
-                    onClick={() => toggleExplanation(q.id)}
-                    className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 flex items-center gap-1"
-                  >
-                    <span>{isExpanded ? t('ব্যাখ্যা লুকান', 'Hide explanation') : t('ব্যাখ্যা দেখুন', 'Show explanation')}</span>
-                    {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={togglingFavId === q.id}
+                      onClick={() => void handleToggleFav(q.id)}
+                      className={`px-2.5 py-1 rounded-lg border text-xs font-bold flex items-center gap-1 transition cursor-pointer disabled:opacity-60 ${
+                        isFavourited
+                          ? 'bg-rose-50 border-rose-300 text-rose-700'
+                          : 'bg-white border-slate-200 text-slate-600 hover:border-rose-300 hover:text-rose-700'
+                      }`}
+                    >
+                      <Heart className={`w-3.5 h-3.5 ${isFavourited ? 'fill-current text-rose-600' : ''}`} />
+                      <span>
+                        {isFavourited
+                          ? t('প্রিয়তে সংরক্ষিত', 'Saved')
+                          : t('প্রিয়তে রাখুন', 'Save Favourite')}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => toggleExplanation(q.id)}
+                      className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 flex items-center gap-1 cursor-pointer"
+                    >
+                      <span>{isExpanded ? t('ব্যাখ্যা লুকান', 'Hide explanation') : t('ব্যাখ্যা দেখুন', 'Show explanation')}</span>
+                      {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
                 </div>
 
                 {/* Question Text */}

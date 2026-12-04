@@ -20,7 +20,8 @@ import {
   X,
   CheckCircle2,
   Pin,
-  Calendar
+  Calendar,
+  Heart
 } from 'lucide-react';
 
 export const Navbar: React.FC = () => {
@@ -39,7 +40,9 @@ export const Navbar: React.FC = () => {
     notices,
     unreadNoticeCount,
     refreshNotices,
-    markNoticeRead
+    markNoticeRead,
+    favourites,
+    hasCapability
   } = useApp();
 
   const [adminDropdownOpen, setAdminDropdownOpen] = useState(false);
@@ -204,6 +207,34 @@ export const Navbar: React.FC = () => {
                 >
                   <LayoutDashboard className="w-4 h-4 shrink-0" />
                   <span>{t('ড্যাশবোর্ড', 'Dashboard')}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveScreen('favourites')}
+                  className={`px-3 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                    activeScreen === 'favourites'
+                      ? 'bg-[#102A43] text-[#D4AF37] shadow-xs'
+                      : 'text-slate-700 hover:text-[#102A43] hover:bg-slate-100'
+                  }`}
+                >
+                  <Heart
+                    className={`w-4 h-4 shrink-0 ${
+                      activeScreen === 'favourites' ? 'text-[#D4AF37] fill-current' : 'text-rose-500'
+                    }`}
+                  />
+                  <span>{t('প্রিয় প্রশ্ন', 'Favourites')}</span>
+                  {hasCapability('favourites') && favourites.length > 0 && (
+                    <span
+                      className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
+                        activeScreen === 'favourites'
+                          ? 'bg-[#D4AF37] text-[#102A43]'
+                          : 'bg-rose-100 text-rose-700'
+                      }`}
+                    >
+                      {favourites.length}
+                    </span>
+                  )}
                 </button>
 
                 <button

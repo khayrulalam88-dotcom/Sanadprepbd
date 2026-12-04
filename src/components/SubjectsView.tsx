@@ -1,14 +1,15 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
-import { findSubjectTimedExam } from '../lib/subjectTimedExams';
+import { getPackageAccessDenialMessage } from '../utils/packageAccess';
 import {
   Clock,
-  Play,
   CheckCircle,
   TrendingUp,
   Sparkles,
   Lock,
-  History
+  History,
+  BookOpen,
+  Heart
 } from 'lucide-react';
 
 export const SubjectsView: React.FC = () => {
@@ -18,36 +19,57 @@ export const SubjectsView: React.FC = () => {
     subjects,
     questions,
     totalQuestionCount,
+    overallPracticeProgress,
+    startSubjectPractice,
     startPreviousYearPractice,
-    exams,
-    startExam,
     getSubjectProgress,
     answeredQuestions,
     openSubscriptionModal,
-    isProSubscribed
+    isProSubscribed,
+    hasCapability,
+    packages,
+    setActiveScreen
   } = useApp();
 
-  // Calculate Overall Syllabus Completion Across All 7 Legal Subjects
-  const totalQuestionsAllSubjects = Math.max(questions.length, totalQuestionCount);
+  const canPracticeSubjects = hasCapability('subjectPractice');
+  const canPracticePyq = hasCapability('pyqPractice');
+
+  const fallbackTotalAll = Math.max(questions.length, totalQuestionCount);
   const answeredQuestionIds = Object.keys(answeredQuestions);
-  const totalAnsweredAllSubjects = answeredQuestionIds.length;
-  const overallPercentage = totalQuestionsAllSubjects > 0 
-    ? Math.min(100, Math.round((totalAnsweredAllSubjects / totalQuestionsAllSubjects) * 100))
-    : 0;
+  const totalQuestionsAllSubjects =
+    overallPracticeProgress.totalPublished > 0
+      ? overallPracticeProgress.totalPublished
+      : fallbackTotalAll;
+  const totalAnsweredAllSubjects =
+    overallPracticeProgress.totalPublished > 0
+      ? overallPracticeProgress.uniqueAnswered
+      : answeredQuestionIds.length;
+  const overallPercentage =
+    overallPracticeProgress.totalPublished > 0
+      ? overallPracticeProgress.percentage
+      : totalQuestionsAllSubjects > 0
+      ? Math.min(100, Math.round((totalAnsweredAllSubjects / totalQuestionsAllSubjects) * 100))
+      : 0;
 
   let totalCorrectAll = 0;
-  answeredQuestionIds.forEach(id => {
-    if (answeredQuestions[id]?.isCorrect) {
-      totalCorrectAll++;
-    }
-  });
-  const overallAccuracy = totalAnsweredAllSubjects > 0 
-    ? Math.round((totalCorrectAll / totalAnsweredAllSubjects) * 100) 
-    : 0;
+  if (overallPracticeProgress.totalPublished > 0) {
+    subjects.forEach(s => {
+      totalCorrectAll += getSubjectProgress(s.id).correctCount;
+    });
+  } else {
+    answeredQuestionIds.forEach(id => {
+      if (answeredQuestions[id]?.isCorrect) {
+        totalCorrectAll++;
+      }
+    });
+  }
+  const overallAccuracy =
+    totalAnsweredAllSubjects > 0
+      ? Math.round((totalCorrectAll / totalAnsweredAllSubjects) * 100)
+      : 0;
 
   return (
     <div className="space-y-8 pb-16 max-w-7xl mx-auto">
-      
       {/* Title */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
@@ -55,25 +77,43 @@ export const SubjectsView: React.FC = () => {
             Sanad Prep BD • {t('সিলেবাস কাঠামো ও অগ্রগতি', 'Syllabus Framework & Progress')}
           </span>
           <h1 className="text-2xl sm:text-3xl font-black text-[#102A43] tracking-tight mt-3">
-            {t('বার কাউন্সিল নির্ধারিত বিষয়ভিত্তিক আইন ও সমাপ্তি অগ্রগতি', 'Bar Council Statutory Subjects & Completion Progress')}
+            {t(
+              'বার কাউন্সিল নির্ধারিত বিষয়ভিত্তিক অনুশীলন ও অগ্রগতি',
+              'Bar Council Statutory Subjects Practice & Progress'
+            )}
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            {t('সিলেবাসের ৭টি মূল আইনের প্রতিটি প্রশ্নের অনুশীলন স্থিতি ও প্রগ্রেস বার পর্যবেক্ষণ করুন', 'Track your question-by-question completion status and accuracy across all 7 Bar Council subjects')}
+            {t(
+              'সিলেবাসের ৭টি মূল আইনের প্রতিটি প্রশ্নের অনুশীলন স্থিতি ও প্রগ্রেস বার পর্যবেক্ষণ করুন',
+              'Practice every published question and track completion across all 7 Bar Council statutory subjects'
+            )}
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => startPreviousYearPractice('all')}
-          className="px-4 py-2.5 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs flex items-center gap-2 shrink-0 cursor-pointer shadow-xs"
-        >
-          <History className="w-4 h-4" />
-          <span>{t('বিগত বছরের প্রশ্ন অনুশীলন (২০১২+)', 'Previous Year Practice (2012+)')}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setActiveScreen('favourites')}
+            className="px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-xs"
+          >
+            <Heart className="w-4 h-4 fill-current" />
+            <span>{t('প্রিয় প্রশ্ন', 'Favourites')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => startPreviousYearPractice('all')}
+            className="px-4 py-2.5 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs flex items-center gap-2 cursor-pointer shadow-xs"
+          >
+            {!canPracticePyq && <Lock className="w-3.5 h-3.5" />}
+            <History className="w-4 h-4" />
+            <span>{t('বিগত বছরের প্রশ্ন অনুশীলন (২০১২+)', 'Previous Year Practice (2012+)')}</span>
+          </button>
+        </div>
       </div>
 
-      {/* Pro Subscription Requirement Banner (shown only if any subject timed exam is marked paid) */}
-      {!isProSubscribed && subjects.some(s => findSubjectTimedExam(exams, s.id)?.isPaid) && (
+      {/* Paid Subscription Requirement Banner when Subject Practice is locked */}
+      {!canPracticeSubjects && (
         <div className="bg-gradient-to-r from-amber-500/10 via-[#102A43]/5 to-transparent rounded-3xl p-6 border-2 border-[#D4AF37] shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5">
             <div className="w-12 h-12 rounded-2xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center shrink-0 shadow-sm mt-0.5">
@@ -82,27 +122,31 @@ export const SubjectsView: React.FC = () => {
             <div className="space-y-1">
               <div className="flex items-center gap-2">
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-[#102A43] text-[#D4AF37]">
-                  PRO FEATURE
+                  PAID FEATURE
                 </span>
                 <span className="text-xs font-bold text-amber-900">
                   {t('পেইড সাবস্ক্রিপশন প্রয়োজন', 'Subscription Required')}
                 </span>
               </div>
               <h3 className="text-base sm:text-lg font-black text-[#102A43]">
-                {t('সিলেবাস কাঠামো: ৭টি মূল আইনের বিষয়ভিত্তিক টাইমড পরীক্ষা', 'Syllabus Framework: 7 Core Statutory Subjects Timed Exams')}
+                {t(
+                  'সিলেবাস কাঠামো: ৭টি মূল আইনের বিষয়ভিত্তিক অনুশীলন',
+                  'Syllabus Framework: 7 Core Statutory Subjects Practice'
+                )}
               </h3>
               <p className="text-xs sm:text-sm text-slate-600">
-                {t('অফিসিয়াল নম্বর বিন্যাস অনুযায়ী প্রতিটি আইনের সময়ভিত্তিক পরীক্ষা দিন।', 'Take timed exams for each statutory code according to the official marks distribution.')}
+                {getPackageAccessDenialMessage('subjectPractice', language, isProSubscribed)}
               </p>
             </div>
           </div>
 
           <button
-            onClick={() => openSubscriptionModal()}
+            type="button"
+            onClick={() => openSubscriptionModal(packages.find(p => p.id === 'pkg_monthly')?.id || packages[0]?.id)}
             className="px-5 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#b89528] text-[#102A43] font-black text-xs shrink-0 transition flex items-center justify-center gap-2 shadow-sm cursor-pointer"
           >
             <Sparkles className="w-4 h-4 text-[#102A43]" />
-            <span>{t('সাবস্ক্রিপশন আনলক করুন', 'Unlock Pro Access')}</span>
+            <span>{t('সাবস্ক্রিপশন আনলক করুন', 'Unlock Access')}</span>
           </button>
         </div>
       )}
@@ -110,7 +154,7 @@ export const SubjectsView: React.FC = () => {
       {/* Overall Syllabus Practice Completion Card */}
       <div className="bg-gradient-to-br from-[#102A43] via-[#1E3A5F] to-[#0D1F30] rounded-3xl p-6 sm:p-8 text-white shadow-lg relative overflow-hidden border border-slate-700">
         <div className="absolute top-0 right-0 w-72 h-72 bg-[#D4AF37]/10 rounded-full blur-3xl pointer-events-none" />
-        
+
         <div className="relative z-10 space-y-5">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
@@ -131,30 +175,30 @@ export const SubjectsView: React.FC = () => {
             <div className="flex items-center gap-4 bg-white/10 backdrop-blur-md px-5 py-3 rounded-2xl border border-white/15">
               <div className="text-right">
                 <div className="text-xs text-slate-300 font-medium">{t('মোট সমাপ্তি হার', 'Completion Rate')}</div>
-                <div className="text-2xl sm:text-3xl font-black text-[#D4AF37]">
-                  {overallPercentage}%
-                </div>
+                <div className="text-2xl sm:text-3xl font-black text-[#D4AF37]">{overallPercentage}%</div>
               </div>
               <div className="h-10 w-px bg-white/20" />
               <div>
                 <div className="text-xs text-slate-300 font-medium">{t('গড় নির্ভুলতা', 'Accuracy')}</div>
-                <div className="text-2xl sm:text-3xl font-black text-emerald-400">
-                  {overallAccuracy}%
-                </div>
+                <div className="text-2xl sm:text-3xl font-black text-emerald-400">{overallAccuracy}%</div>
               </div>
             </div>
           </div>
 
-          {/* Visual Progress Bar Track */}
           <div className="space-y-2">
             <div className="flex justify-between text-xs text-slate-300 font-semibold">
-              <span>{t('অনুশীলন সম্পন্ন প্রশ্ন:', 'Answered Questions:')} <strong className="text-white">{totalAnsweredAllSubjects}</strong> / {totalQuestionsAllSubjects}</span>
-              <span>{overallPercentage}% {t('সিলেবাস সমাপ্ত', 'Completed')}</span>
+              <span>
+                {t('অনুশীলন সম্পন্ন প্রশ্ন:', 'Answered Questions:')}{' '}
+                <strong className="text-white">{totalAnsweredAllSubjects}</strong> / {totalQuestionsAllSubjects}
+              </span>
+              <span>
+                {overallPercentage}% {t('সিলেবাস সমাপ্ত', 'Completed')}
+              </span>
             </div>
             <div className="h-4 w-full bg-slate-900/60 rounded-full overflow-hidden p-0.5 border border-white/10 shadow-inner">
-              <div 
+              <div
                 className="h-full rounded-full bg-gradient-to-r from-emerald-500 via-teal-400 to-[#D4AF37] transition-all duration-700"
-                style={{ width: `${Math.max(overallPercentage, 3)}%` }}
+                style={{ width: `${Math.max(overallPercentage, totalAnsweredAllSubjects > 0 ? 3 : 0)}%` }}
               />
             </div>
           </div>
@@ -165,7 +209,7 @@ export const SubjectsView: React.FC = () => {
               <strong className="text-white text-sm sm:text-base">৭ টি বিষয়</strong>
             </div>
             <div className="bg-white/5 rounded-xl p-3 border border-white/10">
-              <span className="text-slate-400 block">{t('মোট প্রশ্ন সম্ভার', 'Total Question Pool')}</span>
+              <span className="text-slate-400 block">{t('প্রকাশিত প্রশ্ন সম্ভার', 'Published Question Pool')}</span>
               <strong className="text-white text-sm sm:text-base">{totalQuestionsAllSubjects} টি</strong>
             </div>
             <div className="bg-white/5 rounded-xl p-3 border border-white/10">
@@ -174,7 +218,9 @@ export const SubjectsView: React.FC = () => {
             </div>
             <div className="bg-white/5 rounded-xl p-3 border border-white/10">
               <span className="text-slate-400 block">{t('ভুল উত্তর দিয়েছেন', 'Incorrect Answers')}</span>
-              <strong className="text-rose-400 text-sm sm:text-base">{totalAnsweredAllSubjects - totalCorrectAll} টি</strong>
+              <strong className="text-rose-400 text-sm sm:text-base">
+                {Math.max(0, totalAnsweredAllSubjects - totalCorrectAll)} টি
+              </strong>
             </div>
           </div>
         </div>
@@ -187,8 +233,12 @@ export const SubjectsView: React.FC = () => {
             100
           </div>
           <div>
-            <span className="text-xs text-slate-500 uppercase font-semibold block">{t('মোট পূর্ণমান', 'Total Bar Council Marks')}</span>
-            <span className="text-sm sm:text-base font-bold text-[#102A43]">{t('১০০ টি নৈর্ব্যক্তিক প্রশ্ন (এমসিকিউ)', '100 Multiple Choice Questions')}</span>
+            <span className="text-xs text-slate-500 uppercase font-semibold block">
+              {t('মোট পূর্ণমান', 'Total Bar Council Marks')}
+            </span>
+            <span className="text-sm sm:text-base font-bold text-[#102A43]">
+              {t('১০০ টি নৈর্ব্যক্তিক প্রশ্ন (এমসিকিউ)', '100 Multiple Choice Questions')}
+            </span>
           </div>
         </div>
 
@@ -207,24 +257,21 @@ export const SubjectsView: React.FC = () => {
 
       {/* 7 Subjects Cards with Visual Progress Bar */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {subjects.map((sub) => {
+        {subjects.map(sub => {
           const progress = getSubjectProgress(sub.id);
-          const relatedExam = findSubjectTimedExam(exams, sub.id);
-          const isTimedExamLocked = Boolean(relatedExam?.isPaid && !isProSubscribed);
 
           return (
-            <div 
+            <div
               key={sub.id}
               className="bg-white rounded-3xl border border-slate-200 p-6 shadow-xs hover:border-[#102A43] hover:shadow-md transition-all flex flex-col justify-between"
             >
               <div>
-                {/* Header Row: Subject Code, Marks, Status Badge */}
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="px-2.5 py-1 rounded-md text-xs font-mono font-bold bg-slate-100 text-[#102A43]">
                       {sub.code}
                     </span>
-                    {isTimedExamLocked && (
+                    {!canPracticeSubjects && (
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1">
                         <Lock className="w-2.5 h-2.5" />
                         <span>PRO</span>
@@ -234,8 +281,7 @@ export const SubjectsView: React.FC = () => {
                       {sub.marksWeight} {t('নম্বর (Marks)', 'Marks')}
                     </span>
                   </div>
-                  
-                  {/* Subject Completion Status Badge */}
+
                   {progress.percentage === 100 ? (
                     <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 flex items-center gap-1">
                       <CheckCircle className="w-3.5 h-3.5" />
@@ -256,9 +302,7 @@ export const SubjectsView: React.FC = () => {
                 <h3 className="text-lg font-bold text-[#102A43] mb-1">
                   {language === 'bn' ? sub.nameBn : sub.nameEn}
                 </h3>
-                <p className="text-xs font-mono text-slate-500 mb-4">
-                  {sub.actTitle}
-                </p>
+                <p className="text-xs font-mono text-slate-500 mb-4">{sub.actTitle}</p>
 
                 {/* Visual Progress Bar Section */}
                 <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 mb-5 space-y-3">
@@ -268,41 +312,48 @@ export const SubjectsView: React.FC = () => {
                       {t('প্রশ্ন সমাপ্তি অগ্রগতি:', 'Question Completion:')}
                     </span>
                     <span className="font-extrabold text-[#102A43]">
-                      {progress.answeredCount} / {progress.totalQuestions} {t('টি প্রশ্ন', 'Questions')} ({progress.percentage}%)
+                      {progress.answeredCount} / {progress.totalQuestions} {t('টি প্রশ্ন', 'Questions')} (
+                      {progress.percentage}%)
                     </span>
                   </div>
 
-                  {/* The Visual Progress Bar Track */}
                   <div className="w-full h-3 bg-slate-200/80 rounded-full overflow-hidden p-0.5 shadow-inner">
-                    <div 
+                    <div
                       className={`h-full rounded-full transition-all duration-700 ${
-                        progress.percentage === 100 
-                          ? 'bg-emerald-600' 
+                        progress.percentage === 100
+                          ? 'bg-emerald-600'
                           : 'bg-gradient-to-r from-emerald-500 to-teal-500'
                       }`}
-                      style={{ width: `${Math.max(progress.percentage, progress.answeredCount > 0 ? 4 : 0)}%` }}
+                      style={{
+                        width: `${Math.max(progress.percentage, progress.answeredCount > 0 ? 4 : 0)}%`
+                      }}
                     />
                   </div>
 
-                  {/* Accuracy & Correct/Incorrect Count */}
                   <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-200/60">
                     <div className="flex items-center gap-2">
                       <span className="text-slate-500">{t('নির্ভুলতা:', 'Accuracy:')}</span>
-                      <strong className={`font-bold px-2 py-0.5 rounded ${
-                        progress.accuracy >= 70 
-                          ? 'bg-emerald-100 text-emerald-800' 
-                          : progress.accuracy >= 50 
-                            ? 'bg-amber-100 text-amber-800' 
+                      <strong
+                        className={`font-bold px-2 py-0.5 rounded ${
+                          progress.accuracy >= 70
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : progress.accuracy >= 50
+                            ? 'bg-amber-100 text-amber-800'
                             : 'bg-slate-200 text-slate-700'
-                      }`}>
+                        }`}
+                      >
                         {progress.accuracy}%
                       </strong>
                     </div>
 
                     <div className="flex items-center gap-2 text-slate-600 text-[11px]">
-                      <span className="text-emerald-700 font-semibold">{t('সঠিক:', 'Correct:')} {progress.correctCount}</span>
+                      <span className="text-emerald-700 font-semibold">
+                        {t('সঠিক:', 'Correct:')} {progress.correctCount}
+                      </span>
                       <span>•</span>
-                      <span className="text-rose-600 font-semibold">{t('ভুল:', 'Wrong:')} {progress.incorrectCount}</span>
+                      <span className="text-rose-600 font-semibold">
+                        {t('ভুল:', 'Wrong:')} {progress.incorrectCount}
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -310,11 +361,15 @@ export const SubjectsView: React.FC = () => {
                 <div className="px-3.5 py-2.5 rounded-xl bg-white border border-slate-100 text-xs text-slate-600 mb-5 space-y-1">
                   <div className="flex justify-between">
                     <span>{t('প্রতি মডেল টেস্টে প্রশ্নের সংখ্যা:', 'MCQs per Model Test:')}</span>
-                    <strong className="text-slate-900">{sub.marksWeight} {t('টি প্রশ্ন', 'MCQs')}</strong>
+                    <strong className="text-slate-900">
+                      {sub.marksWeight} {t('টি প্রশ্ন', 'MCQs')}
+                    </strong>
                   </div>
                   <div className="flex justify-between">
                     <span>{t('বার কাউন্সিল সিলেবাস মান:', 'Bar Council Syllabus Weight:')}</span>
-                    <strong className="text-[#102A43]">{sub.marksWeight}% ({sub.marksWeight} {t('নম্বর', 'Marks')})</strong>
+                    <strong className="text-[#102A43]">
+                      {sub.marksWeight}% ({sub.marksWeight} {t('নম্বর', 'Marks')})
+                    </strong>
                   </div>
                 </div>
               </div>
@@ -322,28 +377,15 @@ export const SubjectsView: React.FC = () => {
               <div className="space-y-2.5 pt-4 border-t border-slate-100">
                 <button
                   type="button"
-                  disabled={!relatedExam}
-                  onClick={() => {
-                    if (!relatedExam) return;
-                    if (isTimedExamLocked) {
-                      openSubscriptionModal();
-                    } else {
-                      void startExam(relatedExam.id);
-                    }
-                  }}
-                  className="w-full py-2.5 px-4 rounded-xl bg-[#102A43] hover:bg-[#243B53] disabled:opacity-50 text-[#D4AF37] border border-[#D4AF37] font-bold text-xs transition flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                  onClick={() => startSubjectPractice(sub.id)}
+                  className="w-full py-2.5 px-4 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs transition flex items-center justify-center gap-2 cursor-pointer shadow-xs"
                 >
-                  {isTimedExamLocked ? (
+                  {!canPracticeSubjects ? (
                     <Lock className="w-3.5 h-3.5 text-[#D4AF37]" />
                   ) : (
-                    <Play className="w-3.5 h-3.5 fill-current" />
+                    <BookOpen className="w-3.5 h-3.5" />
                   )}
-                  <span>{t('টাইমড পরীক্ষা', 'Timed Exam')}</span>
-                  {relatedExam && (
-                    <span className="text-[11px] font-mono text-amber-200/90">
-                      ({relatedExam.durationMinutes} {t('মি.', 'm')} • {relatedExam.totalMarks} {t('প্রশ্ন', 'MCQs')})
-                    </span>
-                  )}
+                  <span>{t('বিষয়ভিত্তিক অনুশীলন শুরু করুন', 'Start Subject Practice')}</span>
                 </button>
 
                 <button
@@ -351,15 +393,21 @@ export const SubjectsView: React.FC = () => {
                   onClick={() => startPreviousYearPractice(sub.id)}
                   className="w-full py-2.5 px-3 rounded-xl bg-amber-50/70 hover:bg-amber-100 text-[#102A43] border border-[#D4AF37]/60 font-bold text-xs transition flex items-center justify-center gap-2 cursor-pointer"
                 >
+                  {!canPracticePyq && <Lock className="w-3.5 h-3.5 text-[#102A43]" />}
                   <History className="w-3.5 h-3.5 text-[#102A43]" />
-                  <span>{t('বিগত বছরের প্রশ্ন অনুশীলন (Previous Year Practice)', 'Previous Year Practice (2012+)')}</span>
+                  <span>
+                    {t(
+                      'বিগত বছরের প্রশ্ন অনুশীলন (Previous Year Practice)',
+                      'Previous Year Practice (2012+)'
+                    )}
+                  </span>
                 </button>
               </div>
             </div>
           );
         })}
       </div>
-
     </div>
   );
 };
+

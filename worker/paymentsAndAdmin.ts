@@ -1,4 +1,5 @@
 import { INITIAL_EXAM_DATE_CONFIG, INITIAL_PACKAGES } from '../src/data/initialPackages.ts';
+import { INITIAL_EXAMS } from '../src/data/initialExams.ts';
 import type {
   Exam,
   ExamDateConfig,
@@ -28,6 +29,7 @@ import {
   expireOrCancelUserSubscriptionsD1,
   findPaymentRequestByTrxIdD1,
   findSubscriptionByTrxIdD1,
+  getExamFromCacheD1,
   getPaymentRequestD1,
   hasPaymentAuditLogD1,
   insertPaymentRequestAtomicD1,
@@ -48,6 +50,7 @@ import {
   markPaymentsSyncedD1,
   normalizeSubscriptionDoc,
   revokeUserSessionsByAdminD1,
+  softDeleteExamD1,
   upsertExamCacheD1,
   upsertExamsBatchD1,
   upsertLeaderboardEntriesFromFirestoreD1,
@@ -2626,11 +2629,30 @@ export async function handlePaymentsAndAdminRoutes(
       throw new WorkerHttpError(400, 'INVALID_EXAM', 'Valid exam id is required.');
     }
     const cleanExamId = exam.id.trim();
+    const ownerClient = firestoreClient.withToken(authUser.idToken);
+
+    const [fsExisting, d1Existing] = await Promise.all([
+      ownerClient.getDocument<Record<string, unknown>>('exams', cleanExamId).catch(() => null),
+      getExamFromCacheD1(db, cleanExamId)
+    ]);
+    const staticExisting = INITIAL_EXAMS.find(e => e.id === cleanExamId) || null;
+    const existing = (fsExisting as unknown as Exam | null) || d1Existing || staticExisting;
+
+    const nextIsActive = exam.isActive !== undefined ? Boolean(exam.isActive) : !exam.isPaid;
+    const willBeLive = nextIsActive && exam.published !== false;
+    const existingLiveDate =
+      typeof existing?.liveDate === 'string' && existing.liveDate.trim()
+        ? existing.liveDate.trim()
+        : undefined;
+    const resolvedLiveDate = existingLiveDate || (willBeLive ? nowIso : undefined);
+
     const normalized: Exam = {
       ...exam,
       id: cleanExamId,
-      isActive: exam.isActive !== undefined ? Boolean(exam.isActive) : !exam.isPaid,
-      scheduledDate: exam.scheduledDate || undefined
+      isActive: nextIsActive,
+      scheduledDate: exam.scheduledDate || undefined,
+      ...(resolvedLiveDate ? { liveDate: resolvedLiveDate } : {}),
+      isDeleted: false
     };
 
     const auditEntry: AuditLog = {
@@ -2638,11 +2660,10 @@ export async function handlePaymentsAndAdminRoutes(
       userId: authUser.uid,
       userName: authUser.email || 'Owner Admin',
       action: 'SAVE_EXAM',
-      details: `Saved exam ${normalized.id} (isActive=${normalized.isActive}, isPaid=${normalized.isPaid})`,
+      details: `Saved exam ${normalized.id} (isActive=${normalized.isActive}, isPaid=${normalized.isPaid}, liveDate=${normalized.liveDate || 'none'})`,
       timestamp: nowIso
     };
 
-    const ownerClient = firestoreClient.withToken(authUser.idToken);
     await ownerClient.commitWrites([
       {
         type: 'set',
@@ -2651,6 +2672,8 @@ export async function handlePaymentsAndAdminRoutes(
         data: {
           ...normalized,
           scheduledDate: normalized.scheduledDate ?? null,
+          liveDate: normalized.liveDate ?? null,
+          isDeleted: false,
           updatedAt: nowIso
         },
         merge: true
@@ -2667,6 +2690,97 @@ export async function handlePaymentsAndAdminRoutes(
     await writeAuditLogD1(db, auditEntry, true);
 
     return { status: 200, payload: { success: true, exam: normalized } };
+  }
+
+  const examDeleteActionMatch = pathname.match(/^\/api\/admin\/exams\/([^/]+)\/delete$/);
+  const examDeleteRestMatch = pathname.match(/^\/api\/admin\/exams\/([^/]+)$/);
+  const targetDeleteExamId =
+    examDeleteActionMatch && method === 'POST'
+      ? decodeURIComponent(examDeleteActionMatch[1]).trim()
+      : examDeleteRestMatch && method === 'DELETE'
+      ? decodeURIComponent(examDeleteRestMatch[1]).trim()
+      : null;
+
+  if (targetDeleteExamId) {
+    const authUser = await authenticateFirebaseRequest(ctx.request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    assertOwnerAdmin(authUser, env);
+
+    const ownerClient = firestoreClient.withToken(authUser.idToken);
+    const [fsExisting, d1Existing] = await Promise.all([
+      ownerClient.getDocument<Record<string, unknown>>('exams', targetDeleteExamId).catch(() => null),
+      getExamFromCacheD1(db, targetDeleteExamId)
+    ]);
+    const staticExisting = INITIAL_EXAMS.find(e => e.id === targetDeleteExamId) || null;
+    const existing = (fsExisting as unknown as Exam | null) || d1Existing || staticExisting;
+
+    if (!existing || existing.isDeleted) {
+      throw new WorkerHttpError(404, 'EXAM_NOT_FOUND', 'Exam not found or already deleted.');
+    }
+
+    const deletedBy = authUser.email || authUser.uid;
+    const softDeletedExam: Exam = {
+      ...existing,
+      id: targetDeleteExamId,
+      isDeleted: true,
+      deletedAt: nowIso,
+      deletedBy,
+      isActive: false,
+      published: false,
+      updatedAt: nowIso
+    };
+
+    const auditEntry: AuditLog = {
+      id: makeAuditId(nowMs),
+      userId: authUser.uid,
+      userName: authUser.email || 'Owner Admin',
+      action: 'SOFT_DELETE_EXAM',
+      details: `Soft-deleted exam ${targetDeleteExamId} (history/attempts/leaderboard preserved)`,
+      timestamp: nowIso
+    };
+
+    await ownerClient.commitWrites([
+      {
+        type: 'set',
+        collection: 'exams',
+        docId: targetDeleteExamId,
+        data: {
+          ...softDeletedExam,
+          isDeleted: true,
+          deletedAt: nowIso,
+          deletedBy,
+          isActive: false,
+          published: false,
+          updatedAt: nowIso
+        },
+        merge: true
+      },
+      {
+        type: 'set',
+        collection: 'auditLogs',
+        docId: auditEntry.id,
+        data: { ...auditEntry }
+      }
+    ]);
+
+    await softDeleteExamD1(db, targetDeleteExamId, nowIso, deletedBy, softDeletedExam);
+    await writeAuditLogD1(db, auditEntry, true);
+
+    return {
+      status: 200,
+      payload: {
+        success: true,
+        examId: targetDeleteExamId,
+        isDeleted: true,
+        deletedAt: nowIso,
+        exam: softDeletedExam
+      }
+    };
   }
 
   if (pathname === '/api/admin/exams/repair-model-test-2' && method === 'POST') {

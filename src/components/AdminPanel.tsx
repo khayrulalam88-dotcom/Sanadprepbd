@@ -78,6 +78,7 @@ export const AdminPanel: React.FC = () => {
     exams, 
     addExam, 
     updateExam,
+    softDeleteExam,
     toggleExamStatus,
     generateAndSync30ModelTests,
     setActiveScreen,
@@ -317,6 +318,8 @@ export const AdminPanel: React.FC = () => {
   const [examSearch, setExamSearch] = useState<string>('');
   const [editingExamDateId, setEditingExamDateId] = useState<string | null>(null);
   const [scheduledDateInput, setScheduledDateInput] = useState<string>('');
+  const [pendingDeleteExam, setPendingDeleteExam] = useState<Exam | null>(null);
+  const [deletingExam, setDeletingExam] = useState<boolean>(false);
 
   // Admin Question Bank Exam Creator states
   const [showAdminCreateExamModal, setShowAdminCreateExamModal] = useState<boolean>(false);
@@ -707,7 +710,7 @@ export const AdminPanel: React.FC = () => {
       if (!res.success) {
         setAdminLoginError(
           res.error ||
-            'This admin panel and question manager are strictly restricted to the Firebase-verified Super Administrator. Access is forbidden for other accounts.'
+            'This admin panel and question manager are strictly restricted to the verified Super Administrator. Access is forbidden for other accounts.'
         );
         return;
       }
@@ -754,11 +757,11 @@ export const AdminPanel: React.FC = () => {
             {t('অননুমোদিত প্রবেশাধিকার', 'Access Restricted')}
           </h2>
           <p className="text-xs text-slate-600 leading-relaxed">
-            This admin panel and question manager are strictly restricted to the Firebase-verified Super Administrator. Access is forbidden for other accounts.
+            This admin panel and question manager are strictly restricted to the verified Super Administrator. Access is forbidden for other accounts.
           </p>
           {language === 'bn' && (
             <p className="text-[11px] text-slate-500 leading-relaxed">
-              এই প্রশাসনিক প্যানেল ও প্রশ্ন ব্যবস্থাপনা শুধুমাত্র প্রধান প্রশাসকের যাচাইকৃত ফায়ারবেস অ্যাকাউন্টের জন্য সংরক্ষিত। অন্যান্য শিক্ষার্থী বা পরীক্ষার্থীদের জন্য এই অংশে প্রবেশের অনুমতি নেই।
+              এই প্রশাসনিক প্যানেল ও প্রশ্ন ব্যবস্থাপনা শুধুমাত্র প্রধান প্রশাসকের যাচাইকৃত অ্যাকাউন্টের জন্য সংরক্ষিত। অন্যান্য শিক্ষার্থী বা পরীক্ষার্থীদের জন্য এই অংশে প্রবেশের অনুমতি নেই।
             </p>
           )}
           {adminLoginError && (
@@ -805,7 +808,7 @@ export const AdminPanel: React.FC = () => {
                 {t('প্রশাসনিক নিয়ন্ত্রণ কেন্দ্র', 'Admin Control Portal')}
               </h2>
               <p className="text-xs text-slate-500 mt-1">
-                {t('স্বাগতম মো: খাইরুল আলম। অ্যাডমিন প্যানেলে প্রবেশ করতে গুগল দিয়ে ফায়ারবেস অ্যাকাউন্ট যাচাই করুন।', 'Welcome Khayrul Alam. Please verify via Google Sign-In to enter Admin Mode.')}
+                {t('স্বাগতম মো: খাইরুল আলম। অ্যাডমিন প্যানেলে প্রবেশ করতে গুগল দিয়ে প্রধান প্রশাসকের অ্যাকাউন্ট যাচাই করুন।', 'Welcome Khayrul Alam. Please verify via Google Sign-In to enter Admin Mode.')}
               </p>
             </div>
           </div>
@@ -1063,7 +1066,7 @@ export const AdminPanel: React.FC = () => {
               <div className="space-y-2">
                 <div className="flex items-center gap-2">
                   <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[11px] font-bold">
-                    FIREBASE SPARK (100% FREE) • ZERO-TRUST
+                    CLOUD SECURITY • ZERO-TRUST
                   </span>
                   <span className="px-2.5 py-0.5 rounded-full bg-[#D4AF37]/20 text-[#D4AF37] border border-[#D4AF37]/30 text-[11px] font-bold">
                     SECURITY ENFORCED
@@ -1071,12 +1074,12 @@ export const AdminPanel: React.FC = () => {
                 </div>
                 <h3 className="text-lg font-bold text-white flex items-center gap-2">
                   <ShieldCheck className="w-5 h-5 text-[#D4AF37]" />
-                  <span>{t('ফায়ারবেস ক্লাউড সিকিউরিটি ও অ্যাডমিন অথরাইজেশন স্ট্যাটাস', 'Firebase Cloud Security & Admin Authorization Status')}</span>
+                  <span>{t('ক্লাউড সিকিউরিটি ও অ্যাডমিন অথরাইজেশন স্ট্যাটাস', 'Cloud Security & Admin Authorization Status')}</span>
                 </h3>
                 <p className="text-xs text-slate-300 max-w-2xl leading-relaxed">
                   {t(
-                    'আপনার অ্যাপটি ফায়ারবেসের বিনামূল্যের (Spark Free Tier) সিকিউরিটি রুলস দ্বারা ক্লাউড লেভেলে সুরক্ষিত। সাধারণ কোনো শিক্ষার্থী প্রোফাইল, ব্রাউজার ডাটা বা লোকালস্টোরেজ পরিবর্তন করে অ্যাডমিন হতে পারবে না এবং সাবস্ক্রিপশন চালু করতে পারবে না।',
-                    'Your app is secured at the cloud layer with Firebase Spark Free Tier Security Rules. Students cannot escalate privileges or manipulate subscriptions.'
+                    'আপনার অ্যাপটি সার্ভার-স্তরের সিকিউরিটি রুলস ও এজ অথেনটিকেশন দ্বারা সুরক্ষিত। সাধারণ কোনো শিক্ষার্থী প্রোফাইল, ব্রাউজার ডাটা বা লোকালস্টোরেজ পরিবর্তন করে অ্যাডমিন হতে পারবে না এবং সাবস্ক্রিপশন চালু করতে পারবে না।',
+                    'Your app is secured at the cloud layer with strict server-side security rules. Students cannot escalate privileges or manipulate subscriptions.'
                   )}
                 </p>
               </div>
@@ -2627,7 +2630,7 @@ export const AdminPanel: React.FC = () => {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">{t('মোট মডেল টেস্ট', 'Total Model Tests')}</span>
-              <p className="text-2xl font-black text-[#102A43] mt-1">{exams.filter(e => e.type === 'full_mock').length} {t('টি', '')}</p>
+              <p className="text-2xl font-black text-[#102A43] mt-1">{exams.filter(e => !e.isDeleted && e.type === 'full_mock').length} {t('টি', '')}</p>
             </div>
 
             <div className="bg-white p-4 rounded-2xl border border-emerald-200 shadow-xs bg-emerald-50/30">
@@ -2636,21 +2639,21 @@ export const AdminPanel: React.FC = () => {
                 <span>{t('বর্তমানে চালু আছে', 'Active / Live Now')}</span>
               </span>
               <p className="text-2xl font-black text-emerald-800 mt-1">
-                {exams.filter(e => e.type === 'full_mock' && e.isActive).length} {t('টি', '')}
+                {exams.filter(e => !e.isDeleted && e.type === 'full_mock' && e.isActive).length} {t('টি', '')}
               </p>
             </div>
 
             <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">{t('বন্ধ / ড্রাফট টেস্ট', 'Inactive / Scheduled')}</span>
               <p className="text-2xl font-black text-slate-700 mt-1">
-                {exams.filter(e => e.type === 'full_mock' && !e.isActive).length} {t('টি', '')}
+                {exams.filter(e => !e.isDeleted && e.type === 'full_mock' && !e.isActive).length} {t('টি', '')}
               </p>
             </div>
 
             <div className="bg-white p-4 rounded-2xl border border-amber-200 shadow-xs bg-amber-50/30">
               <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800 block">{t('সবার জন্য ফ্রি', 'Free For All')}</span>
               <p className="text-2xl font-black text-[#102A43] mt-1">
-                {exams.filter(e => e.type === 'full_mock' && !e.isPaid).length} {t('টি', '')}
+                {exams.filter(e => !e.isDeleted && e.type === 'full_mock' && !e.isPaid).length} {t('টি', '')}
               </p>
             </div>
           </div>
@@ -2665,7 +2668,7 @@ export const AdminPanel: React.FC = () => {
               <ul className="list-disc list-inside space-y-0.5 text-xs text-amber-800">
                 <li>{t('মডেল টেস্ট ০১ সবসময় ফ্রি হিসেবে সকল শিক্ষার্থী দেখতে পারবে।', 'Model Test 01 is always visible to everyone as a free demo.')}</li>
                 <li>{t('পেইড মডেল টেস্টগুলো শুধুমাত্র তখন প্রো শিক্ষার্থীদের সামনে আসবে যখন অ্যাডমিন তা "পরীক্ষা চালু করুন" দিয়ে সক্রিয় করবেন।', 'Paid model tests appear on students\' dashboards ONLY when activated by the Admin.')}</li>
-                <li>{t('যে শিক্ষার্থী যে পরীক্ষাটি দেবে, তারা শুধুমাত্র সেই পরীক্ষার ফলাফল ও উত্তর দেখতে পারবে।', 'Students can view and review exams they participate in along with answer explanations.')}</li>
+                <li>{t('কোনো মডেল টেস্ট Delete করলে তা তালিকা থেকে সরে যাবে, তবে পূর্ববর্তী পরীক্ষার্থীদের ইতিহাস ও লিডারবোর্ড সংরক্ষিত থাকবে।', 'Soft-deleting a model test hides it from active lists while preserving existing candidate exam history and leaderboard entries.')}</li>
               </ul>
             </div>
           </div>
@@ -2674,15 +2677,16 @@ export const AdminPanel: React.FC = () => {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
             <div className="flex flex-wrap items-center gap-1.5">
               {(['all', 'active', 'inactive', 'free', 'paid'] as const).map(f => {
+                const activeNonDeleted = exams.filter(e => !e.isDeleted);
                 const count = f === 'all' 
-                  ? exams.length 
+                  ? activeNonDeleted.length 
                   : f === 'active' 
-                    ? exams.filter(e => e.isActive).length
+                    ? activeNonDeleted.filter(e => e.isActive).length
                     : f === 'inactive'
-                      ? exams.filter(e => !e.isActive).length
+                      ? activeNonDeleted.filter(e => !e.isActive).length
                       : f === 'free'
-                        ? exams.filter(e => !e.isPaid).length
-                        : exams.filter(e => e.isPaid).length;
+                        ? activeNonDeleted.filter(e => !e.isPaid).length
+                        : activeNonDeleted.filter(e => e.isPaid).length;
 
                 return (
                   <button
@@ -2725,6 +2729,7 @@ export const AdminPanel: React.FC = () => {
           {/* Exams Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {exams
+              .filter(ex => !ex.isDeleted)
               .filter(ex => {
                 if (examFilter === 'active') return ex.isActive;
                 if (examFilter === 'inactive') return !ex.isActive;
@@ -2785,7 +2790,7 @@ export const AdminPanel: React.FC = () => {
                         {language === 'bn' ? ex.descriptionBn : ex.descriptionEn}
                       </p>
 
-                      {/* Scheduled Date Section */}
+                      {/* Scheduled / Live Date Section */}
                       <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 mb-4 text-xs space-y-2">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-slate-500 flex items-center gap-1.5">
@@ -2793,7 +2798,7 @@ export const AdminPanel: React.FC = () => {
                             <span>{t('লাইভ / প্রকাশের তারিখ (এশিয়া/ঢাকা):', 'Live / Publication Date (Asia/Dhaka):')}</span>
                           </span>
                           <strong className="font-mono text-slate-800 text-right">
-                            {formatModelTestScheduledDateDhaka(ex.scheduledDate, language) ||
+                            {formatModelTestScheduledDateDhaka(ex.liveDate || ex.scheduledDate, language) ||
                               (isLive ? t('লাইভ হয়েছে', 'Live Now') : t('তারিখ নির্ধারিত নয়', 'Not Scheduled'))}
                           </strong>
                         </div>
@@ -2909,6 +2914,25 @@ export const AdminPanel: React.FC = () => {
                           title={ex.isPaid ? t('ফ্রি করে দিন', 'Make Free') : t('পেইড করে দিন', 'Make Paid')}
                         >
                           {ex.isPaid ? t('ফ্রি করুন', 'Make Free') : t('পেইড করুন', 'Make Paid')}
+                        </button>
+
+                        {/* Soft Delete Exam (preserves attempts, results, history, leaderboard) */}
+                        <button
+                          type="button"
+                          disabled={ex.id === 'exam_model_test_01' || !ex.isPaid}
+                          onClick={() => {
+                            setAdminActionError('');
+                            setPendingDeleteExam(ex);
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1"
+                          title={
+                            ex.id === 'exam_model_test_01' || !ex.isPaid
+                              ? t('ফ্রি ডেমো মডেল টেস্ট মুছে ফেলা যাবে না', 'Free Demo Model Test cannot be deleted')
+                              : t('মডেল টেস্ট মুছুন (ইতিহাস সংরক্ষিত থাকবে)', 'Delete Model Test (History Preserved)')
+                          }
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>{t('মুছুন', 'Delete')}</span>
                         </button>
                       </div>
                     </div>
@@ -3414,6 +3438,88 @@ export const AdminPanel: React.FC = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Model Test Soft Delete Confirmation Modal */}
+      {pendingDeleteExam && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-xs"
+          onClick={() => !deletingExam && setPendingDeleteExam(null)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-rose-50 text-rose-600 border border-rose-200 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-base font-black text-[#102A43]">
+                  {t('মডেল টেস্ট অপসারণ নিশ্চিত করুন', 'Confirm Model Test Removal')}
+                </h3>
+                <p className="text-xs font-bold text-slate-700">
+                  {language === 'bn' ? pendingDeleteExam.titleBn : pendingDeleteExam.titleEn}
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed space-y-1.5">
+              <p className="font-bold text-amber-950">
+                {t('নিরাপদ সফট-ডিলিট (Safe Soft Delete):', 'Safe Soft-Delete Guarantee:')}
+              </p>
+              <p>
+                {t(
+                  'এই মডেল টেস্টটি শুধু বর্তমান পরীক্ষার তালিকা থেকে সরানো হবে। পূর্বে পরীক্ষায় অংশ নেওয়া শিক্ষার্থীদের ফলাফল (examResults), উত্তরপত্র (examAttempts), ফলাফল ইতিহাস (History) এবং মেরিট লিডারবোর্ডের কোনো ডেটা মুছে ফেলা হবে না।',
+                  'This model test will be removed from active listings only. All existing candidate exam attempts, evaluation results, History records, and Leaderboard rankings remain completely intact.'
+                )}
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={deletingExam}
+                onClick={() => setPendingDeleteExam(null)}
+                className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {t('বাতিল', 'Cancel')}
+              </button>
+              <button
+                type="button"
+                disabled={deletingExam}
+                onClick={async () => {
+                  if (deletingExam) return;
+                  setDeletingExam(true);
+                  setAdminActionError('');
+                  setAdminActionSuccess('');
+                  try {
+                    const res = await softDeleteExam(pendingDeleteExam.id);
+                    if (!res.success) {
+                      setAdminActionError(res.error || t('মডেল টেস্ট মুছে ফেলা ব্যর্থ হয়েছে।', 'Failed to delete model test.'));
+                    } else {
+                      setAdminActionSuccess(
+                        t(
+                          `"${pendingDeleteExam.titleBn}" তালিকা থেকে সফলভাবে অপসারণ করা হয়েছে (ইতিহাস সংরক্ষিত)।`,
+                          `"${pendingDeleteExam.titleEn}" removed from listings (candidate history preserved).`
+                        )
+                      );
+                      setPendingDeleteExam(null);
+                    }
+                  } finally {
+                    setDeletingExam(false);
+                  }
+                }}
+                className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>
+                  {deletingExam ? t('অপসারণ হচ্ছে...', 'Deleting...') : t('হ্যাঁ, তালিকা থেকে সরান', 'Confirm Delete')}
+                </span>
+              </button>
+            </div>
           </div>
         </div>
       )}

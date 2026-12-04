@@ -16,8 +16,13 @@ import {
   validatePyqAttemptPayload
 } from '../src/utils/pyqAttemptValidation.ts';
 import {
+  getPackageAccessDenialMessage,
+  hasPackageCapability
+} from '../src/utils/packageAccess.ts';
+import {
   checkUserHasActiveSubscriptionKeyless,
   consumeRateLimitD1,
+  resolveUserPackageAccessKeyless,
   validateAndTouchSessionD1,
   writeAuditLogD1
 } from './d1Store.ts';
@@ -368,6 +373,86 @@ export async function handlePyqPracticeAndNoticeRoutes(
       uid: authUser.uid,
       nowIso
     });
+
+    const userClient = firestoreClient.withToken(authUser.idToken);
+    const { access, subCheck } = await resolveUserPackageAccessKeyless(
+      db,
+      userClient,
+      authUser,
+      env,
+      nowMs
+    );
+    if (!hasPackageCapability(access, 'pyqPractice')) {
+      throw new WorkerHttpError(
+        403,
+        'SUBSCRIPTION_REQUIRED',
+        getPackageAccessDenialMessage('pyqPractice', 'bn', subCheck.active)
+      );
+    }
+
+    const userClient = firestoreClient.withToken(authUser.idToken);
+    const { access, subCheck } = await resolveUserPackageAccessKeyless(
+      db,
+      userClient,
+      authUser,
+      env,
+      nowMs
+    );
+    if (!hasPackageCapability(access, 'pyqPractice')) {
+      throw new WorkerHttpError(
+        403,
+        'SUBSCRIPTION_REQUIRED',
+        getPackageAccessDenialMessage('pyqPractice', 'bn', subCheck.active)
+      );
+    }
+
+    const userClient = firestoreClient.withToken(authUser.idToken);
+    const { access, subCheck } = await resolveUserPackageAccessKeyless(
+      db,
+      userClient,
+      authUser,
+      env,
+      nowMs
+    );
+    if (!hasPackageCapability(access, 'pyqPractice')) {
+      throw new WorkerHttpError(
+        403,
+        'SUBSCRIPTION_REQUIRED',
+        getPackageAccessDenialMessage('pyqPractice', 'bn', subCheck.active)
+      );
+    }
+
+    const userClient = firestoreClient.withToken(authUser.idToken);
+    const { access, subCheck } = await resolveUserPackageAccessKeyless(
+      db,
+      userClient,
+      authUser,
+      env,
+      nowMs
+    );
+    if (!hasPackageCapability(access, 'pyqPractice')) {
+      throw new WorkerHttpError(
+        403,
+        'SUBSCRIPTION_REQUIRED',
+        getPackageAccessDenialMessage('pyqPractice', 'bn', subCheck.active)
+      );
+    }
+
+    const userClient = firestoreClient.withToken(authUser.idToken);
+    const { access, subCheck } = await resolveUserPackageAccessKeyless(
+      db,
+      userClient,
+      authUser,
+      env,
+      nowMs
+    );
+    if (!hasPackageCapability(access, 'pyqPractice')) {
+      throw new WorkerHttpError(
+        403,
+        'SUBSCRIPTION_REQUIRED',
+        getPackageAccessDenialMessage('pyqPractice', 'bn', subCheck.active)
+      );
+    }
 
     const aggRows = await db
       .prepare(
@@ -1281,7 +1366,7 @@ export async function handlePyqPracticeAndNoticeRoutes(
 
     const userClient = firestoreClient.withToken(authUser.idToken);
     const subCheck = await checkUserHasActiveSubscriptionKeyless(db, userClient, authUser.uid, nowMs);
-    const activePackageId = subCheck.activeSubscription?.packageId || null;
+    const activePackageId = subCheck.activeSubscription?.packageId || subCheck.activePackageId || null;
 
     const rows = await db
       .prepare(
@@ -1349,7 +1434,7 @@ export async function handlePyqPracticeAndNoticeRoutes(
         notice,
         nowMs,
         isPro: subCheck.active,
-        activePackageId: subCheck.activeSubscription?.packageId || null
+        activePackageId: subCheck.activeSubscription?.packageId || subCheck.activePackageId || null
       })
     ) {
       throw new WorkerHttpError(404, 'NOTICE_NOT_FOUND', 'Notice not found.');

@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { useApp, useBackDismissibleModal } from '../context/AppContext';
+import { getPackageAccessDenialMessage } from '../utils/packageAccess';
 import {
   apiGetPyqPracticeMeta,
   apiGetPyqPracticeQuestions,
@@ -30,7 +31,11 @@ import {
   Target,
   Trophy,
   X,
-  XCircle
+  XCircle,
+  Lock,
+  Crown,
+  LogIn,
+  UserPlus
 } from 'lucide-react';
 
 export const PreviousYearPracticeScreen: React.FC = () => {
@@ -41,7 +46,11 @@ export const PreviousYearPracticeScreen: React.FC = () => {
     selectedPyqPracticeSubjectId,
     setActiveScreen,
     isLoggedIn,
-    setShowLoginModal
+    hasCapability,
+    isProSubscribed,
+    openAuthModal,
+    openSubscriptionModal,
+    packages
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<'practice' | 'history'>('practice');
@@ -86,8 +95,10 @@ export const PreviousYearPracticeScreen: React.FC = () => {
     }
   }, [selectedPyqPracticeSubjectId]);
 
+  const canAccessPyq = hasCapability('pyqPractice');
+
   const loadMeta = useCallback(async () => {
-    if (!isLoggedIn) {
+    if (!isLoggedIn || !canAccessPyq) {
       setMetaLoading(false);
       return;
     }
@@ -100,11 +111,11 @@ export const PreviousYearPracticeScreen: React.FC = () => {
       setMetaError(res.message || t('মেটাডাটা লোড করা যায়নি।', 'Failed to load practice metadata.'));
     }
     setMetaLoading(false);
-  }, [isLoggedIn, t]);
+  }, [isLoggedIn, canAccessPyq, t]);
 
   const loadQuestions = useCallback(
     async (opts?: { offset?: number; append?: boolean }) => {
-      if (!isLoggedIn) return;
+      if (!isLoggedIn || !canAccessPyq) return;
       const offset = opts?.offset ?? 0;
       const append = opts?.append ?? false;
       setQuestionsLoading(true);
@@ -144,11 +155,11 @@ export const PreviousYearPracticeScreen: React.FC = () => {
       }
       setQuestionsLoading(false);
     },
-    [isLoggedIn, subjectId, yearMode, selectedYears, difficulty, t]
+    [isLoggedIn, canAccessPyq, subjectId, yearMode, selectedYears, difficulty, t]
   );
 
   const loadHistory = useCallback(async () => {
-    if (!isLoggedIn) return;
+    if (!isLoggedIn || !canAccessPyq) return;
     setHistoryLoading(true);
     setHistoryError('');
     const res = await apiGetPyqPracticeHistory(historySubjectFilter);
@@ -158,23 +169,23 @@ export const PreviousYearPracticeScreen: React.FC = () => {
       setHistoryError(res.message || t('ইতিহাস লোড করা যায়নি।', 'Failed to load practice history.'));
     }
     setHistoryLoading(false);
-  }, [isLoggedIn, historySubjectFilter, t]);
+  }, [isLoggedIn, canAccessPyq, historySubjectFilter, t]);
 
   useEffect(() => {
     void loadMeta();
   }, [loadMeta]);
 
   useEffect(() => {
-    if (isLoggedIn && activeTab === 'practice') {
+    if (isLoggedIn && canAccessPyq && activeTab === 'practice') {
       void loadQuestions({ offset: 0, append: false });
     }
-  }, [isLoggedIn, activeTab, loadQuestions]);
+  }, [isLoggedIn, canAccessPyq, activeTab, loadQuestions]);
 
   useEffect(() => {
-    if (isLoggedIn && activeTab === 'history') {
+    if (isLoggedIn && canAccessPyq && activeTab === 'history') {
       void loadHistory();
     }
-  }, [isLoggedIn, activeTab, loadHistory]);
+  }, [isLoggedIn, canAccessPyq, activeTab, loadHistory]);
 
   const toggleYear = (yr: number) => {
     setYearMode('custom');
@@ -276,17 +287,69 @@ export const PreviousYearPracticeScreen: React.FC = () => {
           </h2>
           <p className="text-xs sm:text-sm text-slate-600">
             {t(
-              'বিগত বার কাউন্সিল পরীক্ষার প্রশ্নসমূহ বিষয় ও সাল অনুযায়ী অনুশীলন করতে এবং ফলাফল সংরক্ষণ করতে লগইন করুন।',
-              'Log in to practice published Bar Council previous year questions (2012 onward) and save your score history.'
+              'বিগত বার কাউন্সিল পরীক্ষার প্রশ্নসমূহ বিষয় ও সাল অনুযায়ী অনুশীলন করতে অনুগ্রহ করে প্রথমে লগইন করুন অথবা নতুন অ্যাকাউন্ট তৈরি করুন।',
+              'Please sign in or create a new account to practice published Bar Council previous year questions (2012+).'
             )}
           </p>
           <div className="flex flex-wrap justify-center gap-3 pt-2">
             <button
               type="button"
-              onClick={() => setShowLoginModal(true)}
-              className="px-6 py-2.5 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] font-bold text-xs cursor-pointer"
+              onClick={() => openAuthModal('signin')}
+              className="px-5 py-2.5 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
             >
-              {t('লগইন / রেজিস্টার করুন', 'Log In / Register')}
+              <LogIn className="w-3.5 h-3.5" />
+              <span>{t('লগইন করুন', 'Log In')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openAuthModal('signup')}
+              className="px-5 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#b89528] text-[#102A43] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>{t('রেজিস্ট্রেশন করুন', 'Register')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveScreen('subjects')}
+              className="px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer"
+            >
+              {t('বিষয়সমূহে ফিরে যান', 'Back to Subjects')}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!canAccessPyq) {
+    const preferredPkg =
+      packages.find(p => p.id === 'pkg_exam_pass') ||
+      packages.find(p => p.id === 'pkg_long_course') ||
+      packages[0];
+
+    return (
+      <div className="max-w-xl mx-auto py-16 text-center space-y-4">
+        <div className="bg-white rounded-3xl border border-amber-200 p-8 shadow-sm space-y-4">
+          <div className="w-14 h-14 rounded-2xl bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center mx-auto">
+            <Lock className="w-7 h-7" />
+          </div>
+          <span className="inline-block px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-[11px] font-bold">
+            {t('লং কোর্স ও এক্সাম পাস ফিচার', 'Long Course & Exam Pass Feature')}
+          </span>
+          <h2 className="text-xl font-black text-[#102A43]">
+            {t('বিগত বছরের প্রশ্ন অনুশীলন (২০১২+) লক করা আছে', 'Previous Year Question Practice is Locked')}
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            {getPackageAccessDenialMessage('pyqPractice', language, isProSubscribed)}
+          </p>
+          <div className="flex flex-wrap justify-center gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => openSubscriptionModal(preferredPkg?.id)}
+              className="px-6 py-2.5 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <Crown className="w-4 h-4" />
+              <span>{t('লং কোর্স বা এক্সাম পাস দেখুন', 'Upgrade Subscription')}</span>
             </button>
             <button
               type="button"

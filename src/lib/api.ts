@@ -9,10 +9,12 @@ import type {
   ExamAttempt,
   ExamDateConfig,
   ExamResult,
+  FavouriteQuestionItem,
   LeaderboardEntry,
   NoticeAudienceType,
   NoticeCategory,
   NoticeStatus,
+  OverallPracticeProgress,
   PackageDiscountConfig,
   PaymentRequest,
   PaymentSettings,
@@ -24,6 +26,8 @@ import type {
   QuestionDifficulty,
   StudentSession,
   Subject,
+  SubjectPracticeProgressSummary,
+  SubjectPracticeQueueResponse,
   SubscriptionPackage,
   SupportContactSettings,
   UserProfile,
@@ -105,7 +109,7 @@ async function apiRequest<T>(
       ok: false,
       status: 401,
       code: 'UNAUTHORIZED',
-      message: 'অ্যাকাউন্টে লগইন করা নেই। অনুগ্রহ করে প্রথমে Firebase অ্যাকাউন্ট দিয়ে সাইন ইন করুন।'
+      message: 'অ্যাকাউন্টে লগইন করা নেই। অনুগ্রহ করে প্রথমে সাইন ইন করুন।'
     };
   }
 
@@ -312,14 +316,81 @@ export async function apiCheckPracticeAnswer(questionId: string, selectedOption:
   return apiRequest<{
     success: boolean;
     questionId: string;
+    subjectId?: string;
     isCorrect: boolean;
     correctOptionIndex: number;
     explanationBn: string;
     explanationEn: string;
     legalReference: string;
+    subjectProgress?: SubjectPracticeProgressSummary;
   }>('/api/practice/check', {
     method: 'POST',
     body: { questionId, selectedOption },
+    requireAuth: true
+  });
+}
+
+export async function apiFetchPracticeProgress() {
+  return apiRequest<{
+    subjects: SubjectPracticeProgressSummary[];
+    overall: OverallPracticeProgress;
+  }>('/api/practice/progress', {
+    method: 'GET',
+    requireAuth: true
+  });
+}
+
+export async function apiFetchPracticeQueue(subjectId: string, limit = 25) {
+  const qs = new URLSearchParams({
+    subjectId,
+    limit: String(limit)
+  });
+  return apiRequest<SubjectPracticeQueueResponse>(`/api/practice/queue?${qs.toString()}`, {
+    method: 'GET',
+    requireAuth: true
+  });
+}
+
+export async function apiRestartPracticeCycle(subjectId: string) {
+  return apiRequest<SubjectPracticeQueueResponse & { success: boolean }>('/api/practice/restart', {
+    method: 'POST',
+    body: { subjectId },
+    requireAuth: true
+  });
+}
+
+// Private Per-Student Favourite / Wishlist Questions
+export async function apiFetchFavourites(subjectId?: string) {
+  const qs = subjectId && subjectId !== 'all' ? `?subjectId=${encodeURIComponent(subjectId)}` : '';
+  return apiRequest<{
+    favourites: FavouriteQuestionItem[];
+    total: number;
+  }>(`/api/favourites${qs}`, {
+    method: 'GET',
+    requireAuth: true
+  });
+}
+
+export async function apiAddFavourite(questionId: string) {
+  return apiRequest<{
+    success: boolean;
+    questionId: string;
+    subjectId: string;
+    favouritedAt: string;
+  }>('/api/favourites', {
+    method: 'POST',
+    body: { questionId },
+    requireAuth: true
+  });
+}
+
+export async function apiRemoveFavourite(questionId: string) {
+  return apiRequest<{
+    success: boolean;
+    questionId: string;
+    removed: boolean;
+  }>(`/api/favourites/${encodeURIComponent(questionId)}`, {
+    method: 'DELETE',
     requireAuth: true
   });
 }
@@ -494,6 +565,19 @@ export async function apiAdminSaveExam(exam: Exam) {
   return apiRequest<{ success: boolean; exam: Exam }>('/api/admin/exams/save', {
     method: 'POST',
     body: exam,
+    requireAuth: true
+  });
+}
+
+export async function apiAdminSoftDeleteExam(examId: string) {
+  return apiRequest<{
+    success: boolean;
+    examId: string;
+    isDeleted: boolean;
+    deletedAt: string;
+    exam?: Exam;
+  }>(`/api/admin/exams/${encodeURIComponent(examId)}/delete`, {
+    method: 'POST',
     requireAuth: true
   });
 }

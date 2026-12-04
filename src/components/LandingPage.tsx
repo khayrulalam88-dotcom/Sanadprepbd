@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { findSubjectTimedExam } from '../lib/subjectTimedExams';
 import { Logo } from './Logo';
 import { SubscriptionPlansSection } from './SubscriptionPlansSection';
 import { WhatsAppSupportButton } from './WhatsAppSupportButton';
@@ -31,11 +30,13 @@ export const LandingPage: React.FC = () => {
     subjects, 
     exams, 
     startExam, 
+    startSubjectPractice,
     setActiveScreen,
     currentUser,
     setShowPaymentModal,
     openSubscriptionModal,
-    isProSubscribed
+    hasCapability,
+    isLoggedIn
   } = useApp();
 
   const [openFaq, setOpenFaq] = useState<number | null>(null);
@@ -382,8 +383,8 @@ export const LandingPage: React.FC = () => {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {subjects.map((sub) => {
-            const timedExam = findSubjectTimedExam(exams, sub.id);
-            const isLocked = Boolean(timedExam?.isPaid && !isProSubscribed);
+            const canPracticeSubjects = hasCapability('subjectPractice');
+            const isLocked = isLoggedIn && !canPracticeSubjects;
             return (
               <div
                 key={sub.id}
@@ -395,7 +396,7 @@ export const LandingPage: React.FC = () => {
                       {sub.code}
                     </span>
                     <div className="flex items-center gap-1.5">
-                      {isLocked && (
+                      {!canPracticeSubjects && (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 flex items-center gap-1">
                           <Lock className="w-2.5 h-2.5" />
                           <span>PRO</span>
@@ -433,17 +434,11 @@ export const LandingPage: React.FC = () => {
                   ) : (
                     <button
                       type="button"
-                      onClick={() => {
-                        if (timedExam) {
-                          void startExam(timedExam.id);
-                        } else {
-                          setActiveScreen('subjects');
-                        }
-                      }}
+                      onClick={() => startSubjectPractice(sub.id)}
                       className="px-3 py-1.5 rounded-lg bg-[#102A43] hover:bg-[#1E3A5F] text-[#D4AF37] text-xs font-bold transition flex items-center gap-1 cursor-pointer"
                     >
-                      <Play className="w-3 h-3 fill-current" />
-                      <span>{t('টাইমড পরীক্ষা', 'Timed Exam')}</span>
+                      <BookOpen className="w-3 h-3" />
+                      <span>{t('বিষয়ভিত্তিক অনুশীলন', 'Practice Subject')}</span>
                     </button>
                   )}
                 </div>

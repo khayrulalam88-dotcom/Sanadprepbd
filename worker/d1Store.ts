@@ -2,17 +2,27 @@ import type {
   Exam,
   ExamAttempt,
   ExamResult,
+  FavouriteQuestionItem,
   LeaderboardEntry,
   PaymentRequest,
+  SanitizedQuestion as PublicSanitizedQuestion,
+  SubjectPracticeProgressSummary,
+  SubjectPracticeQueueItem,
   SubscriptionPackage
 } from '../src/types/index.ts';
+import { INITIAL_SUBJECTS } from '../src/data/mockData.ts';
+import { INITIAL_PACKAGES } from '../src/data/initialPackages.ts';
+import { evaluatePackageAccess, type PackageAccessProfile } from '../src/utils/packageAccess.ts';
+import { isOwnerUser } from './firebaseAuth.ts';
 import {
   WorkerHttpError,
   type AuditLog,
   type D1Database,
   type D1PreparedStatement,
+  type DecodedAuthUser,
   type StudentSession,
-  type UserSubscription
+  type UserSubscription,
+  type WorkerEnv
 } from './types.ts';
 import {
   checkUserHasActiveSubscriptionRest,
@@ -401,16 +411,26 @@ export async function markAuditLogsSyncedD1(db: D1Database, ids: string[]): Prom
 
 // --- 2. Exams Cache ---
 
+function normalizeCachedExam(exam: Exam): Exam {
+  const isDeleted = Boolean(exam.isDeleted);
+  const isActive = isDeleted
+    ? false
+    : exam.isActive !== undefined
+    ? Boolean(exam.isActive)
+    : !exam.isPaid;
+  return {
+    ...exam,
+    isActive,
+    ...(isDeleted ? { isDeleted: true, published: false } : {})
+  };
+}
+
 export async function upsertExamCacheD1(
   db: D1Database,
   exam: Exam,
   updatedAt: string = new Date().toISOString()
 ): Promise<void> {
-  const isActive = exam.isActive !== undefined ? Boolean(exam.isActive) : !exam.isPaid;
-  const normalized: Exam = {
-    ...exam,
-    isActive
-  };
+  const normalized = normalizeCachedExam(exam);
   await db
     .prepare(
       `INSERT INTO edge_exams_cache (id, is_paid, is_active, payload_json, updated_at)
@@ -421,8 +441,32 @@ export async function upsertExamCacheD1(
          payload_json = excluded.payload_json,
          updated_at = excluded.updated_at`
     )
-    .bind(normalized.id, normalized.isPaid ? 1 : 0, isActive ? 1 : 0, JSON.stringify(normalized), updatedAt)
+    .bind(
+      normalized.id,
+      normalized.isPaid ? 1 : 0,
+      normalized.isActive ? 1 : 0,
+      JSON.stringify(normalized),
+      updatedAt
+    )
     .run();
+
+  try {
+    await db
+      .prepare(
+        `UPDATE edge_exams_cache
+         SET is_deleted = ?1, deleted_at = ?2, live_date = ?3
+         WHERE id = ?4`
+      )
+      .bind(
+        normalized.isDeleted ? 1 : 0,
+        normalized.deletedAt || null,
+        normalized.liveDate || null,
+        normalized.id
+      )
+      .run();
+  } catch {
+    // Gracefully skip 0006 columns on legacy 0001-0005 test schemas
+  }
 }
 
 export async function upsertExamsBatchD1(
@@ -431,10 +475,9 @@ export async function upsertExamsBatchD1(
   updatedAt: string = new Date().toISOString()
 ): Promise<void> {
   if (exams.length === 0) return;
-  const stmts: D1PreparedStatement[] = exams.map(exam => {
-    const isActive = exam.isActive !== undefined ? Boolean(exam.isActive) : !exam.isPaid;
-    const normalized: Exam = { ...exam, isActive };
-    return db
+  const normalizedExams = exams.map(normalizeCachedExam);
+  const stmts: D1PreparedStatement[] = normalizedExams.map(normalized =>
+    db
       .prepare(
         `INSERT INTO edge_exams_cache (id, is_paid, is_active, payload_json, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5)
@@ -444,11 +487,61 @@ export async function upsertExamsBatchD1(
            payload_json = excluded.payload_json,
            updated_at = excluded.updated_at`
       )
-      .bind(normalized.id, normalized.isPaid ? 1 : 0, isActive ? 1 : 0, JSON.stringify(normalized), updatedAt);
-  });
+      .bind(
+        normalized.id,
+        normalized.isPaid ? 1 : 0,
+        normalized.isActive ? 1 : 0,
+        JSON.stringify(normalized),
+        updatedAt
+      )
+  );
   for (let i = 0; i < stmts.length; i += 40) {
     await db.batch(stmts.slice(i, i + 40));
   }
+
+  try {
+    const colStmts: D1PreparedStatement[] = normalizedExams.map(normalized =>
+      db
+        .prepare(
+          `UPDATE edge_exams_cache
+           SET is_deleted = ?1, deleted_at = ?2, live_date = ?3
+           WHERE id = ?4`
+        )
+        .bind(
+          normalized.isDeleted ? 1 : 0,
+          normalized.deletedAt || null,
+          normalized.liveDate || null,
+          normalized.id
+        )
+    );
+    for (let i = 0; i < colStmts.length; i += 40) {
+      await db.batch(colStmts.slice(i, i + 40));
+    }
+  } catch {
+    // Gracefully skip 0006 columns on legacy 0001-0005 test schemas
+  }
+}
+
+export async function softDeleteExamD1(
+  db: D1Database,
+  examId: string,
+  deletedAt: string,
+  deletedBy: string,
+  existingExam?: Exam | null
+): Promise<Exam | null> {
+  const base = existingExam || (await getExamFromCacheD1(db, examId));
+  if (!base) return null;
+  const softDeleted: Exam = {
+    ...base,
+    isDeleted: true,
+    deletedAt,
+    deletedBy,
+    isActive: false,
+    published: false,
+    updatedAt: deletedAt
+  };
+  await upsertExamCacheD1(db, softDeleted, deletedAt);
+  return softDeleted;
 }
 
 export async function getExamFromCacheD1(db: D1Database, examId: string): Promise<Exam | null> {
@@ -730,24 +823,40 @@ export async function checkUserHasActiveSubscriptionKeyless(
   userClient: FirestoreRestClient,
   uid: string,
   nowMs: number = Date.now()
-): Promise<{ active: boolean; activeSubscription: UserSubscription | null; reason?: string }> {
-  const [restStatus, d1Sub] = await Promise.all([
-    checkUserHasActiveSubscriptionRest(userClient, uid, nowMs).catch(() => ({
-      active: false,
-      activeSubscription: null as UserSubscription | null,
-      reason: 'FIRESTORE_UNAVAILABLE',
-      firestoreReachable: false
-    })),
-    getActiveSubscriptionD1(db, uid, nowMs)
-  ]);
+): Promise<{
+  active: boolean;
+  activeSubscription: UserSubscription | null;
+  activePackageId?: string | null;
+  reason?: string;
+}> {
+  const d1Sub = await getActiveSubscriptionD1(db, uid, nowMs);
+  if (d1Sub && new Date(d1Sub.expiresAt).getTime() > nowMs && d1Sub.status === 'active') {
+    return {
+      active: true,
+      activeSubscription: d1Sub,
+      activePackageId: d1Sub.packageId || null,
+      reason: 'D1_EDGE_CACHE'
+    };
+  }
+
+  const restStatus = await checkUserHasActiveSubscriptionRest(userClient, uid, nowMs).catch(() => ({
+    active: false,
+    activeSubscription: null as UserSubscription | null,
+    activePackageId: null as string | null,
+    reason: 'FIRESTORE_UNAVAILABLE',
+    firestoreReachable: false
+  }));
 
   if (restStatus.active) {
     if (restStatus.activeSubscription) {
       await upsertSubscriptionD1(db, restStatus.activeSubscription, true).catch(() => undefined);
     }
+    const activeSubscription = restStatus.activeSubscription || d1Sub;
     return {
       active: true,
-      activeSubscription: restStatus.activeSubscription || d1Sub
+      activeSubscription,
+      activePackageId:
+        activeSubscription?.packageId || restStatus.activePackageId || null
     };
   }
 
@@ -755,18 +864,71 @@ export async function checkUserHasActiveSubscriptionKeyless(
     if (d1Sub) {
       await expireOrCancelUserSubscriptionsD1(db, uid, 'cancelled').catch(() => undefined);
     }
-    return { active: false, activeSubscription: null, reason: 'NO_ACTIVE_SUBSCRIPTION' };
-  }
-
-  if (d1Sub && new Date(d1Sub.expiresAt).getTime() > nowMs && d1Sub.status === 'active') {
     return {
-      active: true,
-      activeSubscription: d1Sub,
-      reason: 'D1_EDGE_FALLBACK'
+      active: false,
+      activeSubscription: null,
+      activePackageId: null,
+      reason: 'NO_ACTIVE_SUBSCRIPTION'
     };
   }
 
-  return { active: false, activeSubscription: null, reason: 'NO_ACTIVE_SUBSCRIPTION' };
+  return {
+    active: false,
+    activeSubscription: null,
+    activePackageId: null,
+    reason: 'NO_ACTIVE_SUBSCRIPTION'
+  };
+}
+
+export async function resolveUserPackageAccessKeyless(
+  db: D1Database,
+  userClient: FirestoreRestClient,
+  authUser: DecodedAuthUser,
+  env: WorkerEnv,
+  nowMs: number = Date.now()
+): Promise<{
+  access: PackageAccessProfile;
+  subCheck: {
+    active: boolean;
+    activeSubscription: UserSubscription | null;
+    activePackageId?: string | null;
+    reason?: string;
+  };
+}> {
+  if (isOwnerUser(authUser, env)) {
+    return {
+      access: evaluatePackageAccess({ isOwner: true, nowMs }),
+      subCheck: {
+        active: true,
+        activeSubscription: null,
+        activePackageId: 'owner_admin'
+      }
+    };
+  }
+
+  const [subCheck, cachedPackages] = await Promise.all([
+    checkUserHasActiveSubscriptionKeyless(db, userClient, authUser.uid, nowMs),
+    listPackagesCacheD1(db)
+  ]);
+
+  const resolvedPackageId =
+    subCheck.activeSubscription?.packageId || subCheck.activePackageId || null;
+  const packageObj = resolvedPackageId
+    ? cachedPackages.find(p => p.id === resolvedPackageId) ||
+      INITIAL_PACKAGES.find(p => p.id === resolvedPackageId) ||
+      null
+    : null;
+
+  const access = evaluatePackageAccess({
+    isOwner: false,
+    activeSubscription: subCheck.activeSubscription,
+    activePackageId: resolvedPackageId,
+    packageObj,
+    hasActiveFallback: subCheck.active,
+    nowMs
+  });
+
+  return { access, subCheck };
 }
 
 // --- 5. Exam Attempts, Results & Leaderboard ---
@@ -1124,4 +1286,413 @@ export async function listPackagesCacheD1(db: D1Database): Promise<SubscriptionP
     return [];
   }
 }
+
+// --- 6. Persistent Subject Practice Progress, Cycle Queue & Favourites ---
+
+interface PracticeQuestionRow {
+  id: string;
+  subject_id: string;
+  question_bn: string;
+  question_en: string;
+  options_bn_json: string;
+  options_en_json: string;
+  legal_reference: string;
+  difficulty: 'easy' | 'medium' | 'hard';
+  status: 'draft' | 'reviewed' | 'published';
+  is_demo_sample: number;
+  created_at: string;
+  updated_at: string;
+}
+
+function rowToPracticeSanitizedQuestion(row: PracticeQuestionRow): PublicSanitizedQuestion {
+  let optionsBn: string[] = [];
+  let optionsEn: string[] = [];
+  try {
+    optionsBn = JSON.parse(row.options_bn_json) as string[];
+  } catch {
+    optionsBn = [];
+  }
+  try {
+    optionsEn = JSON.parse(row.options_en_json) as string[];
+  } catch {
+    optionsEn = [];
+  }
+  return {
+    id: row.id,
+    subjectId: row.subject_id,
+    questionBn: row.question_bn,
+    questionEn: row.question_en || row.question_bn,
+    optionsBn,
+    optionsEn: optionsEn.length === 4 ? optionsEn : optionsBn,
+    legalReference: row.legal_reference || '',
+    difficulty: row.difficulty,
+    status: row.status,
+    isDemoSample: row.is_demo_sample === 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+function parseJsonStringArray(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? Array.from(new Set(parsed.map(item => String(item ?? '').trim()).filter(Boolean)))
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function getSubjectPracticeProgressSummaryD1(
+  db: D1Database,
+  userId: string
+): Promise<{
+  subjects: SubjectPracticeProgressSummary[];
+  overall: { totalPublished: number; uniqueAnswered: number; percentage: number };
+}> {
+  const publishedRes = await db
+    .prepare(
+      `SELECT subject_id, COUNT(*) AS cnt
+       FROM question_bank_cache
+       WHERE status = 'published'
+       GROUP BY subject_id`
+    )
+    .all<{ subject_id: string; cnt: number }>();
+
+  const publishedMap = new Map<string, number>();
+  for (const row of publishedRes.results) {
+    if (row.subject_id) {
+      publishedMap.set(row.subject_id, Number(row.cnt ?? 0));
+    }
+  }
+
+  const uniqueMap = new Map<string, { uniqueAnswered: number; correctCount: number }>();
+  const cycleMap = new Map<string, { cycleNumber: number; answeredIds: string[] }>();
+
+  try {
+    const [progressRes, cycleRes] = await Promise.all([
+      db
+        .prepare(
+          `SELECT q.subject_id AS subject_id,
+                  COUNT(DISTINCT p.question_id) AS unique_cnt,
+                  COALESCE(SUM(CASE WHEN p.last_is_correct = 1 THEN 1 ELSE 0 END), 0) AS correct_cnt
+           FROM edge_subject_practice_progress p
+           INNER JOIN question_bank_cache q
+             ON q.id = p.question_id AND q.status = 'published'
+           WHERE p.user_id = ?1
+           GROUP BY q.subject_id`
+        )
+        .bind(userId)
+        .all<{ subject_id: string; unique_cnt: number; correct_cnt: number }>(),
+      db
+        .prepare(
+          `SELECT subject_id, cycle_number, answered_ids_json
+           FROM edge_subject_practice_cycles
+           WHERE user_id = ?1`
+        )
+        .bind(userId)
+        .all<{ subject_id: string; cycle_number: number; answered_ids_json: string }>()
+    ]);
+
+    for (const row of progressRes.results) {
+      uniqueMap.set(row.subject_id, {
+        uniqueAnswered: Number(row.unique_cnt ?? 0),
+        correctCount: Number(row.correct_cnt ?? 0)
+      });
+    }
+    for (const row of cycleRes.results) {
+      cycleMap.set(row.subject_id, {
+        cycleNumber: Math.max(1, Number(row.cycle_number ?? 1)),
+        answeredIds: parseJsonStringArray(row.answered_ids_json)
+      });
+    }
+  } catch {
+    // Gracefully return zero progress if 0006 migration has not run in legacy test harnesses
+  }
+
+  const subjects: SubjectPracticeProgressSummary[] = [];
+  let totalPublishedAll = 0;
+  let totalUniqueAll = 0;
+
+  for (const sub of INITIAL_SUBJECTS) {
+    const totalPublished = publishedMap.get(sub.id) ?? 0;
+    const prog = uniqueMap.get(sub.id);
+    const uniqueAnswered = Math.min(totalPublished, prog?.uniqueAnswered ?? 0);
+    const correctCount = Math.min(uniqueAnswered, prog?.correctCount ?? 0);
+    const cycle = cycleMap.get(sub.id);
+    const cycleNumber = cycle?.cycleNumber ?? 1;
+    const cycleAnsweredCount = Math.min(totalPublished, cycle?.answeredIds.length ?? 0);
+    const cycleRemainingCount = Math.max(0, totalPublished - cycleAnsweredCount);
+    const percentage =
+      totalPublished > 0 ? Math.min(100, Math.round((uniqueAnswered / totalPublished) * 100)) : 0;
+
+    totalPublishedAll += totalPublished;
+    totalUniqueAll += uniqueAnswered;
+
+    subjects.push({
+      subjectId: sub.id,
+      totalPublished,
+      uniqueAnswered,
+      correctCount,
+      percentage,
+      cycleNumber,
+      cycleAnsweredCount,
+      cycleRemainingCount
+    });
+  }
+
+  return {
+    subjects,
+    overall: {
+      totalPublished: totalPublishedAll,
+      uniqueAnswered: totalUniqueAll,
+      percentage:
+        totalPublishedAll > 0
+          ? Math.min(100, Math.round((totalUniqueAll / totalPublishedAll) * 100))
+          : 0
+    }
+  };
+}
+
+export async function getSubjectPracticeQueueD1(
+  db: D1Database,
+  userId: string,
+  subjectId: string,
+  limit?: number
+): Promise<{
+  subjectId: string;
+  questions: SubjectPracticeQueueItem[];
+  totalPublished: number;
+  uniqueAnsweredCount: number;
+  cycleNumber: number;
+  cycleAnsweredCount: number;
+  cycleRemainingCount: number;
+  isCycleComplete: boolean;
+}> {
+  const [allRows, uniqueRows, cycleRow] = await Promise.all([
+    db
+      .prepare(
+        `SELECT id, subject_id, question_bn, question_en,
+                options_bn_json, options_en_json, legal_reference,
+                difficulty, status, is_demo_sample, created_at, updated_at
+         FROM question_bank_cache
+         WHERE subject_id = ?1 AND status = 'published'
+         ORDER BY id ASC`
+      )
+      .bind(subjectId)
+      .all<PracticeQuestionRow>(),
+    db
+      .prepare(
+        `SELECT p.question_id
+         FROM edge_subject_practice_progress p
+         INNER JOIN question_bank_cache q
+           ON q.id = p.question_id AND q.status = 'published'
+         WHERE p.user_id = ?1 AND q.subject_id = ?2`
+      )
+      .bind(userId, subjectId)
+      .all<{ question_id: string }>(),
+    db
+      .prepare(
+        `SELECT cycle_number, answered_ids_json
+         FROM edge_subject_practice_cycles
+         WHERE user_id = ?1 AND subject_id = ?2`
+      )
+      .bind(userId, subjectId)
+      .first<{ cycle_number: number; answered_ids_json: string }>()
+  ]);
+
+  const publishedIds = new Set(allRows.results.map(r => r.id));
+  const rawCycleIds = parseJsonStringArray(cycleRow?.answered_ids_json);
+  const activeCycleAnsweredSet = new Set(rawCycleIds.filter(id => publishedIds.has(id)));
+  const unansweredRows = allRows.results.filter(r => !activeCycleAnsweredSet.has(r.id));
+  const sliced =
+    limit !== undefined && limit > 0 ? unansweredRows.slice(0, limit) : unansweredRows;
+
+  const totalPublished = allRows.results.length;
+  const cycleAnsweredCount = activeCycleAnsweredSet.size;
+  const cycleRemainingCount = Math.max(0, totalPublished - cycleAnsweredCount);
+  const uniqueAnsweredCount = Math.min(totalPublished, uniqueRows.results.length);
+
+  return {
+    subjectId,
+    questions: sliced.map(rowToPracticeSanitizedQuestion),
+    totalPublished,
+    uniqueAnsweredCount,
+    cycleNumber: Math.max(1, Number(cycleRow?.cycle_number ?? 1)),
+    cycleAnsweredCount,
+    cycleRemainingCount,
+    isCycleComplete: totalPublished > 0 && unansweredRows.length === 0
+  };
+}
+
+export async function recordSubjectPracticeAnswerD1(
+  db: D1Database,
+  params: {
+    userId: string;
+    subjectId: string;
+    questionId: string;
+    selectedOption: number;
+    isCorrect: boolean;
+    nowIso: string;
+  }
+): Promise<SubjectPracticeProgressSummary | undefined> {
+  const { userId, subjectId, questionId, selectedOption, isCorrect, nowIso } = params;
+  const existingCycle = await db
+    .prepare(
+      `SELECT cycle_number, answered_ids_json
+       FROM edge_subject_practice_cycles
+       WHERE user_id = ?1 AND subject_id = ?2`
+    )
+    .bind(userId, subjectId)
+    .first<{ cycle_number: number; answered_ids_json: string }>();
+
+  const nextCycleNumber = Math.max(1, Number(existingCycle?.cycle_number ?? 1));
+  const cycleIds = parseJsonStringArray(existingCycle?.answered_ids_json);
+  if (!cycleIds.includes(questionId)) {
+    cycleIds.push(questionId);
+  }
+
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO edge_subject_practice_progress (
+           user_id, question_id, subject_id, first_answered_at, last_answered_at,
+           attempts_count, last_selected_option, last_is_correct
+         ) VALUES (?1, ?2, ?3, ?4, ?4, 1, ?5, ?6)
+         ON CONFLICT(user_id, question_id) DO UPDATE SET
+           subject_id = excluded.subject_id,
+           last_answered_at = excluded.last_answered_at,
+           attempts_count = edge_subject_practice_progress.attempts_count + 1,
+           last_selected_option = excluded.last_selected_option,
+           last_is_correct = excluded.last_is_correct`
+      )
+      .bind(userId, questionId, subjectId, nowIso, selectedOption, isCorrect ? 1 : 0),
+    db
+      .prepare(
+        `INSERT INTO edge_subject_practice_cycles (
+           user_id, subject_id, cycle_number, answered_ids_json, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(user_id, subject_id) DO UPDATE SET
+           answered_ids_json = excluded.answered_ids_json,
+           updated_at = excluded.updated_at`
+      )
+      .bind(userId, subjectId, nextCycleNumber, JSON.stringify(cycleIds), nowIso)
+  ]);
+
+  const summary = await getSubjectPracticeProgressSummaryD1(db, userId);
+  return summary.subjects.find(s => s.subjectId === subjectId);
+}
+
+export async function restartSubjectPracticeCycleD1(
+  db: D1Database,
+  params: { userId: string; subjectId: string; nowIso: string }
+): Promise<{ cycleNumber: number }> {
+  const existing = await db
+    .prepare(
+      `SELECT cycle_number FROM edge_subject_practice_cycles
+       WHERE user_id = ?1 AND subject_id = ?2`
+    )
+    .bind(params.userId, params.subjectId)
+    .first<{ cycle_number: number }>();
+
+  const nextCycle = Math.max(1, Number(existing?.cycle_number ?? 1)) + 1;
+  await db
+    .prepare(
+      `INSERT INTO edge_subject_practice_cycles (
+         user_id, subject_id, cycle_number, answered_ids_json, updated_at
+       ) VALUES (?1, ?2, ?3, '[]', ?4)
+       ON CONFLICT(user_id, subject_id) DO UPDATE SET
+         cycle_number = excluded.cycle_number,
+         answered_ids_json = '[]',
+         updated_at = excluded.updated_at`
+    )
+    .bind(params.userId, params.subjectId, nextCycle, params.nowIso)
+    .run();
+
+  return { cycleNumber: nextCycle };
+}
+
+interface JoinedFavouriteRow extends PracticeQuestionRow {
+  favourited_at: string;
+  correct_option_index: number | null;
+  explanation_bn: string | null;
+  explanation_en: string | null;
+  key_legal_reference: string | null;
+}
+
+export async function listFavouriteQuestionsD1(
+  db: D1Database,
+  userId: string,
+  subjectId?: string
+): Promise<FavouriteQuestionItem[]> {
+  const hasSubject = Boolean(subjectId && subjectId !== 'all');
+  const query = `
+    SELECT q.id, q.subject_id, q.question_bn, q.question_en,
+           q.options_bn_json, q.options_en_json, q.legal_reference,
+           q.difficulty, q.status, q.is_demo_sample, q.created_at, q.updated_at,
+           f.created_at AS favourited_at,
+           k.correct_option_index, k.explanation_bn, k.explanation_en,
+           k.legal_reference AS key_legal_reference
+    FROM edge_favourite_questions f
+    INNER JOIN question_bank_cache q
+      ON q.id = f.question_id AND q.status = 'published'
+    LEFT JOIN question_keys_cache k
+      ON k.question_id = q.id
+    WHERE f.user_id = ?1 ${hasSubject ? 'AND q.subject_id = ?2' : ''}
+    ORDER BY f.created_at DESC, q.id ASC
+  `;
+  const stmt = hasSubject
+    ? db.prepare(query).bind(userId, subjectId!)
+    : db.prepare(query).bind(userId);
+  const res = await stmt.all<JoinedFavouriteRow>();
+
+  return res.results.map(row => {
+    const base = rowToPracticeSanitizedQuestion(row);
+    const rawCorrect = row.correct_option_index;
+    const correctOptionIndex =
+      typeof rawCorrect === 'number' && Number.isInteger(rawCorrect) && rawCorrect >= 0 && rawCorrect <= 3
+        ? rawCorrect
+        : 0;
+    return {
+      ...base,
+      legalReference: base.legalReference || row.key_legal_reference || '',
+      correctOptionIndex,
+      explanationBn: row.explanation_bn || '',
+      explanationEn: row.explanation_en || row.explanation_bn || '',
+      favouritedAt: row.favourited_at
+    };
+  });
+}
+
+export async function addFavouriteQuestionD1(
+  db: D1Database,
+  params: { userId: string; questionId: string; subjectId: string; nowIso: string }
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO edge_favourite_questions (user_id, question_id, subject_id, created_at)
+       VALUES (?1, ?2, ?3, ?4)
+       ON CONFLICT(user_id, question_id) DO UPDATE SET
+         subject_id = excluded.subject_id`
+    )
+    .bind(params.userId, params.questionId, params.subjectId, params.nowIso)
+    .run();
+}
+
+export async function removeFavouriteQuestionD1(
+  db: D1Database,
+  params: { userId: string; questionId: string }
+): Promise<boolean> {
+  const res = await db
+    .prepare(
+      `DELETE FROM edge_favourite_questions
+       WHERE user_id = ?1 AND question_id = ?2`
+    )
+    .bind(params.userId, params.questionId)
+    .run();
+  return Number(res.meta?.changes ?? 0) > 0;
+}
+
 

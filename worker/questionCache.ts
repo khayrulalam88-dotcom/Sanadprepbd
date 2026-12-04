@@ -632,6 +632,7 @@ export interface SanitizedQuestionFilter {
   difficulty?: 'easy' | 'medium' | 'hard';
   search?: string;
   demoOnly?: boolean;
+  includeNonPublished?: boolean;
   limit?: number;
   offset?: number;
 }
@@ -654,6 +655,9 @@ export async function querySanitizedQuestionsFromD1(
   const conditions: string[] = [];
   const params: unknown[] = [];
 
+  if (!filter.includeNonPublished) {
+    conditions.push(`status = 'published'`);
+  }
   if (filter.subjectId) {
     params.push(filter.subjectId);
     conditions.push(`subject_id = ?${params.length}`);
@@ -861,6 +865,7 @@ export async function getSubjectQuestionCountsFromD1(
     .prepare(
       `SELECT subject_id, COUNT(*) AS cnt
        FROM question_bank_cache
+       WHERE status = 'published'
        GROUP BY subject_id`
     )
     .all<{ subject_id: string; cnt: number }>();

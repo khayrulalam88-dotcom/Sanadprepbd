@@ -55,7 +55,7 @@ export const AdminLoginPage: React.FC = () => {
         setUnauthorizedAttempt(Boolean(res.unauthorized));
         setAuthError(
           res.error ||
-            'This admin panel and question manager are strictly restricted to the Firebase-verified Super Administrator. Access is forbidden for other accounts.'
+            'This admin panel and question manager are strictly restricted to the verified Super Administrator. Access is forbidden for other accounts.'
         );
         return;
       }
@@ -97,11 +97,11 @@ export const AdminLoginPage: React.FC = () => {
                   {t('অননুমোদিত প্রবেশাধিকার', 'Access Restricted')}
                 </h1>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  This admin panel and question manager are strictly restricted to the Firebase-verified Super Administrator. Access is forbidden for other accounts.
+                  This admin panel and question manager are strictly restricted to the verified Super Administrator. Access is forbidden for other accounts.
                 </p>
                 {language === 'bn' && (
                   <p className="text-[11px] text-slate-500 leading-relaxed">
-                    এই প্রশাসনিক প্যানেল ও প্রশ্ন ব্যবস্থাপনা শুধুমাত্র প্রধান প্রশাসকের যাচাইকৃত ফায়ারবেস গুগল অ্যাকাউন্টের জন্য সংরক্ষিত। অন্য কোনো অ্যাকাউন্ট থেকে প্রবেশ অনুমোদিত নয়।
+                    এই প্রশাসনিক প্যানেল ও প্রশ্ন ব্যবস্থাপনা শুধুমাত্র প্রধান প্রশাসকের যাচাইকৃত গুগল অ্যাকাউন্টের জন্য সংরক্ষিত। অন্য কোনো অ্যাকাউন্ট থেকে প্রবেশ অনুমোদিত নয়।
                   </p>
                 )}
               </div>
@@ -120,7 +120,7 @@ export const AdminLoginPage: React.FC = () => {
                   {t('সুপার অ্যাডমিন গুগল যাচাইকরণ', 'Super Administrator Verification')}
                 </h1>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  This admin panel and question manager are strictly restricted to the Firebase-verified Super Administrator. Access is forbidden for other accounts.
+                  This admin panel and question manager are strictly restricted to the verified Super Administrator. Access is forbidden for other accounts.
                 </p>
               </div>
             </>

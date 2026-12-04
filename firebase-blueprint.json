@@ -75,6 +75,12 @@
         "passThresholdPercentage": { "type": "number" },
         "isPaid": { "type": "boolean" },
         "published": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "scheduledDate": { "type": "string" },
+        "liveDate": { "type": "string" },
+        "isDeleted": { "type": "boolean" },
+        "deletedAt": { "type": "string" },
+        "deletedBy": { "type": "string", "maxLength": 128 },
         "negativeMarkRatio": { "type": "number" },
         "positiveMarkRatio": { "type": "number" },
         "createdAt": { "type": "string" }
@@ -281,6 +287,47 @@
         "createdBy": { "type": "string", "maxLength": 128 }
       },
       "required": ["titleBn", "messageBn", "category", "audienceType", "status", "createdAt"]
+    },
+    "SubjectPracticeProgress": {
+      "title": "SubjectPracticeProgress",
+      "description": "Per-student persistent subject-wise practice completion record per unique published question",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "subjectId": { "type": "string", "maxLength": 64 },
+        "questionId": { "type": "string", "maxLength": 128 },
+        "lastSelectedOption": { "type": "number" },
+        "isCorrect": { "type": "boolean" },
+        "firstAnsweredAt": { "type": "string" },
+        "lastAnsweredAt": { "type": "string" },
+        "attemptCount": { "type": "number" }
+      },
+      "required": ["userId", "subjectId", "questionId", "isCorrect", "lastAnsweredAt"]
+    },
+    "SubjectPracticeCycle": {
+      "title": "SubjectPracticeCycle",
+      "description": "Per-student active subject practice cycle queue state supporting restart without inflating unique progress",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "subjectId": { "type": "string", "maxLength": 64 },
+        "cycleNumber": { "type": "number" },
+        "answeredIds": { "type": "array" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["userId", "subjectId", "cycleNumber", "updatedAt"]
+    },
+    "FavouriteQuestion": {
+      "title": "FavouriteQuestion",
+      "description": "Private per-student saved/wishlist question reference",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "questionId": { "type": "string", "maxLength": 128 },
+        "subjectId": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["userId", "questionId", "createdAt"]
     }
   },
   "firestore": {
@@ -347,6 +394,18 @@
     "/notices/{noticeId}": {
       "schema": { "$ref": "#/entities/AdminNotice" },
       "description": "Owner-managed notices and announcements (students receive scheduled/targeted feed via Worker API)"
+    },
+    "/subjectPracticeProgress/{recordId}": {
+      "schema": { "$ref": "#/entities/SubjectPracticeProgress" },
+      "description": "Persistent per-student subject-wise practice completion ledger"
+    },
+    "/subjectPracticeCycles/{cycleId}": {
+      "schema": { "$ref": "#/entities/SubjectPracticeCycle" },
+      "description": "Persistent per-student subject-wise active practice cycle queue state"
+    },
+    "/favouriteQuestions/{favouriteId}": {
+      "schema": { "$ref": "#/entities/FavouriteQuestion" },
+      "description": "Private per-student favourite/wishlist questions"
     }
   }
 }

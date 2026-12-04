@@ -8,7 +8,7 @@ import { isSafeRefreshAllowedDuringExam } from '../lib/pwaHelpers';
 export const PWAStatusAndUpdateBanner: React.FC = () => {
   const { t, activeAttempt } = useApp();
   const isOnline = useOnlineStatus();
-  const { needRefresh, isUpdating, applyUpdate, dismissUpdate } = usePWAUpdate();
+  const { needRefresh, isUpdating, applyUpdate, dismissUpdate } = usePWAUpdate(activeAttempt?.status);
 
   const examInProgress = !isSafeRefreshAllowedDuringExam(activeAttempt?.status);
 
@@ -39,7 +39,7 @@ export const PWAStatusAndUpdateBanner: React.FC = () => {
       {needRefresh && (
         <div
           role="dialog"
-          aria-label={t('নতুন ভার্সন আপডেট', 'New App Version Available')}
+          aria-label={t('নতুন আপডেট পাওয়া গেছে — Update Now', 'New App Version Available')}
           className="fixed bottom-4 right-4 left-4 sm:left-auto sm:max-w-md z-50 bg-[#102A43] text-white rounded-2xl border border-[#D4AF37] shadow-2xl p-4 space-y-3"
         >
           <div className="flex items-start justify-between gap-3">
@@ -47,12 +47,12 @@ export const PWAStatusAndUpdateBanner: React.FC = () => {
               <RefreshCw className="w-5 h-5 text-[#D4AF37] shrink-0 mt-0.5" />
               <div>
                 <h4 className="text-sm font-extrabold text-[#D4AF37]">
-                  {t('নতুন ভার্সন প্রকাশিত হয়েছে', 'New Version Available')}
+                  নতুন আপডেট পাওয়া গেছে — Update Now
                 </h4>
                 <p className="text-xs text-slate-200 mt-1 leading-relaxed">
                   {t(
-                    'সর্বশেষ ফিচার ও নিরাপত্তা আপডেট পেতে অ্যাপটি নিরাপদে রিফ্রেশ করুন।',
-                    'Refresh safely to load the latest features and security updates.'
+                    'সর্বশেষ ফিচার ও নিরাপত্তা আপডেট পেতে অ্যাপটি নিরাপদে রিফ্রেশ করুন। আপনার লগইন সেশন ও পরীক্ষার ডেটা অক্ষত থাকবে।',
+                    'Refresh safely to load the latest features and security updates. Your session and progress remain intact.'
                   )}
                 </p>
               </div>
@@ -97,7 +97,7 @@ export const PWAStatusAndUpdateBanner: React.FC = () => {
               <span>
                 {isUpdating
                   ? t('আপডেট হচ্ছে...', 'Updating...')
-                  : t('নিরাপদে আপডেট করুন', 'Safe Refresh')}
+                  : t('আপডেট করুন (Update Now)', 'Update Now')}
               </span>
             </button>
           </div>

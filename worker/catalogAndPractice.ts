@@ -1,8 +1,12 @@
 import { INITIAL_SUBJECTS } from '../src/data/mockData.ts';
 import { INITIAL_EXAMS, SUBJECT_PRACTICE_TESTS } from '../src/data/initialExams.ts';
-import { INITIAL_EXAM_DATE_CONFIG, INITIAL_PACKAGES } from '../src/data/initialPackages.ts';
 import { mergeDefaultSubjectTimedExams } from '../src/lib/subjectTimedExams.ts';
+import { INITIAL_EXAM_DATE_CONFIG, INITIAL_PACKAGES } from '../src/data/initialPackages.ts';
 import { getQuestionsForExam } from '../src/utils/modelTestGenerator.ts';
+import {
+  getPackageAccessDenialMessage,
+  hasPackageCapability
+} from '../src/utils/packageAccess.ts';
 import type { Exam, Question, SubscriptionPackage } from '../src/types/index.ts';
 import {
   assertOwnerAdmin,
@@ -13,11 +17,18 @@ import {
 } from './firebaseAuth.ts';
 import { FirestoreRestClient } from './firestoreRest.ts';
 import {
-  checkUserHasActiveSubscriptionKeyless,
+  addFavouriteQuestionD1,
   consumeRateLimitD1,
   getExamFromCacheD1,
+  getSubjectPracticeProgressSummaryD1,
+  getSubjectPracticeQueueD1,
   listExamsFromCacheD1,
+  listFavouriteQuestionsD1,
   listPackagesCacheD1,
+  recordSubjectPracticeAnswerD1,
+  removeFavouriteQuestionD1,
+  resolveUserPackageAccessKeyless,
+  restartSubjectPracticeCycleD1,
   upsertExamsBatchD1,
   validateAndTouchSessionD1,
   writeAuditLogD1,
@@ -283,7 +294,7 @@ export async function handlePhase2Routes(
         `SELECT COALESCE(NULLIF(topic_id, ''), 'general') AS chapter_id,
                 COUNT(*) AS question_count
          FROM question_bank_cache
-         WHERE subject_id = ?1
+         WHERE subject_id = ?1 AND status = 'published'
          GROUP BY COALESCE(NULLIF(topic_id, ''), 'general')
          ORDER BY chapter_id ASC`
       )
@@ -524,16 +535,11 @@ export async function handlePhase2Routes(
       }
     }
 
-    const baseList = Array.from(mergedMap.values());
-    const examList =
-      baseList.some(e => e.type === 'subject_test')
-        ? mergeDefaultSubjectTimedExams(
-            baseList,
-            SUBJECT_PRACTICE_TESTS.map(s =>
-              normalizeExamRecord(s as unknown as Record<string, unknown> & { id: string })
-            )
-          )
-        : baseList;
+    const preFilterList = Array.from(mergedMap.values());
+    const withDefaultSubjects = preFilterList.some(e => e.type === 'subject_test')
+      ? mergeDefaultSubjectTimedExams(preFilterList, SUBJECT_PRACTICE_TESTS)
+      : preFilterList;
+    const examList = withDefaultSubjects.filter(e => !e.isDeleted);
     return { status: 200, payload: { exams: examList } };
   }
 
@@ -601,78 +607,109 @@ export async function handlePhase2Routes(
 
     if (examId) {
       const targetExam = await resolveExamByIdKeyless(db, userClient, examId);
-      if (targetExam) {
-        const pendingConversion =
-          (targetExam as unknown as { conversionState?: { status?: string } }).conversionState?.status === 'pending';
-        if (pendingConversion) {
+      if (!targetExam || targetExam.isDeleted) {
+        throw new WorkerHttpError(404, 'EXAM_NOT_FOUND', 'Exam not found.');
+      }
+      const pendingConversion =
+        (targetExam as unknown as { conversionState?: { status?: string } }).conversionState?.status === 'pending';
+      if (pendingConversion) {
+        throw new WorkerHttpError(
+          409,
+          'EXAM_CONVERSION_PENDING',
+          'Exam is currently undergoing maintenance conversion. Please retry shortly.'
+        );
+      }
+      if (targetExam.isPaid && !isOwner) {
+        const { access, subCheck } = await resolveUserPackageAccessKeyless(
+          db,
+          userClient,
+          authUser,
+          env,
+          nowMs
+        );
+        if (!hasPackageCapability(access, 'fullMock')) {
           throw new WorkerHttpError(
-            409,
-            'EXAM_CONVERSION_PENDING',
-            'Exam is currently undergoing maintenance conversion. Please retry shortly.'
+            403,
+            'SUBSCRIPTION_REQUIRED',
+            getPackageAccessDenialMessage('fullMock', 'bn', subCheck.active)
           );
         }
-        if (targetExam.isPaid && !isOwner) {
-          const subCheck = await checkUserHasActiveSubscriptionKeyless(db, userClient, authUser.uid, nowMs);
-          if (!subCheck.active) {
-            throw new WorkerHttpError(
-              403,
-              'SUBSCRIPTION_REQUIRED',
-              'Pro subscription required to access paid exam questions.'
-            );
+      }
+      if ((targetExam.isActive === false || targetExam.published === false) && !isOwner) {
+        throw new WorkerHttpError(
+          403,
+          'EXAM_INACTIVE',
+          'এই পরীক্ষাটি এখনো অ্যাডমিন কর্তৃক চালু করা হয়নি।'
+        );
+      }
+
+      let examQuestions: SanitizedQuestion[];
+      if (targetExam.questionSource === 'previous_year_snapshot') {
+        const allSnapshots = await loadExamSnapshotQuestions(
+          db,
+          userClient,
+          targetExam.id,
+          targetExam.questionIds || []
+        );
+        examQuestions = allSnapshots.filter(q => {
+          if (subjectId && q.subjectId !== subjectId) return false;
+          if (topicId && q.topicId !== topicId) return false;
+          if (difficulty && q.difficulty !== difficulty) return false;
+          if (search) {
+            const s = search.toLowerCase();
+            const hay = `${q.questionBn} ${q.questionEn} ${q.topicId || ''} ${q.legalReference || ''}`.toLowerCase();
+            if (!hay.includes(s)) return false;
           }
-        }
+          return true;
+        });
+      } else {
+        await ensureSanitizedQuestionsSyncedD1(db, userClient, {
+          ttlMs,
+          nowMs,
+          isOwner
+        });
+        const { questions: allMatching } = await querySanitizedQuestionsFromD1(db, {
+          subjectId,
+          topicId,
+          difficulty,
+          search,
+          demoOnly
+        });
+        examQuestions = getQuestionsForExam(targetExam, allMatching as unknown as Question[])
+          .map(q => sanitizeQuestion(q as unknown as SanitizedQuestion));
+      }
+      const total = examQuestions.length;
 
-        let examQuestions: SanitizedQuestion[];
-        if (targetExam.questionSource === 'previous_year_snapshot') {
-          const allSnapshots = await loadExamSnapshotQuestions(
-            db,
-            userClient,
-            targetExam.id,
-            targetExam.questionIds || []
-          );
-          examQuestions = allSnapshots.filter(q => {
-            if (subjectId && q.subjectId !== subjectId) return false;
-            if (topicId && q.topicId !== topicId) return false;
-            if (difficulty && q.difficulty !== difficulty) return false;
-            if (search) {
-              const s = search.toLowerCase();
-              const hay = `${q.questionBn} ${q.questionEn} ${q.topicId || ''} ${q.legalReference || ''}`.toLowerCase();
-              if (!hay.includes(s)) return false;
-            }
-            return true;
-          });
-        } else {
-          await ensureSanitizedQuestionsSyncedD1(db, userClient, {
-            ttlMs,
-            nowMs,
-            isOwner
-          });
-          const { questions: allMatching } = await querySanitizedQuestionsFromD1(db, {
-            subjectId,
-            topicId,
-            difficulty,
-            search,
-            demoOnly
-          });
-          examQuestions = getQuestionsForExam(targetExam, allMatching as unknown as Question[])
-            .map(q => sanitizeQuestion(q as unknown as SanitizedQuestion));
-        }
-        const total = examQuestions.length;
+      if (safeLimit !== undefined) {
+        const sliced = examQuestions.slice(safeOffset, safeOffset + safeLimit);
+        return {
+          status: 200,
+          payload: {
+            questions: sliced,
+            total,
+            limit: safeLimit,
+            offset: safeOffset,
+            hasMore: safeOffset + sliced.length < total
+          }
+        };
+      }
+      return { status: 200, payload: { questions: examQuestions, total } };
+    }
 
-        if (safeLimit !== undefined) {
-          const sliced = examQuestions.slice(safeOffset, safeOffset + safeLimit);
-          return {
-            status: 200,
-            payload: {
-              questions: sliced,
-              total,
-              limit: safeLimit,
-              offset: safeOffset,
-              hasMore: safeOffset + sliced.length < total
-            }
-          };
-        }
-        return { status: 200, payload: { questions: examQuestions, total } };
+    if (!isOwner) {
+      const { access, subCheck } = await resolveUserPackageAccessKeyless(
+        db,
+        userClient,
+        authUser,
+        env,
+        nowMs
+      );
+      if (!hasPackageCapability(access, 'questionBank')) {
+        throw new WorkerHttpError(
+          403,
+          'SUBSCRIPTION_REQUIRED',
+          getPackageAccessDenialMessage('questionBank', 'bn', subCheck.active)
+        );
       }
     }
 
@@ -732,56 +769,193 @@ export async function handlePhase2Routes(
     const subjectId = url.searchParams.get('subjectId')?.trim() || undefined;
     const topicId = url.searchParams.get('topicId')?.trim() || undefined;
     const search = url.searchParams.get('search')?.trim() || undefined;
-    const paidOnly = url.searchParams.get('paidOnly') === 'true' || url.searchParams.get('paidOnly') === '1';
     const rawDifficulty = url.searchParams.get('difficulty')?.trim();
     if (rawDifficulty && rawDifficulty !== 'easy' && rawDifficulty !== 'medium' && rawDifficulty !== 'hard') {
       throw new WorkerHttpError(400, 'INVALID_REQUEST', 'Invalid difficulty filter.');
     }
     const difficulty = rawDifficulty as 'easy' | 'medium' | 'hard' | undefined;
 
-    const requestedLimit = parseOptionalIntParam(url.searchParams.get('limit'), 'limit', 1, 100) ?? 20;
+    const paidOnly = url.searchParams.get('paidOnly') === 'true' || url.searchParams.get('paidOnly') === '1';
+    const requestedLimit = parseOptionalIntParam(url.searchParams.get('limit'), 'limit', 1, 200) ?? 25;
     const safeOffset = parseOptionalIntParam(url.searchParams.get('offset'), 'offset', 0) ?? 0;
 
     const isOwner = isOwnerUser(authUser, env);
     const userClient = firestoreClient.withToken(authUser.idToken);
-    const subActive = isOwner
-      ? true
-      : (await checkUserHasActiveSubscriptionKeyless(db, userClient, authUser.uid, nowMs)).active;
+    const { access, subCheck } = await resolveUserPackageAccessKeyless(
+      db,
+      userClient,
+      authUser,
+      env,
+      nowMs
+    );
 
-    if (paidOnly && !subActive) {
+    const hasSubjectPractice = hasPackageCapability(access, 'subjectPractice');
+    if (!hasSubjectPractice && paidOnly) {
       throw new WorkerHttpError(
         403,
         'SUBSCRIPTION_REQUIRED',
-        'বিষয়ভিত্তিক পূর্ণাঙ্গ প্রশ্ন ও উত্তর যাচাইয়ের জন্য সক্রিয় প্রো সাবস্ক্রিপশন প্রয়োজন।'
+        getPackageAccessDenialMessage('subjectPractice', 'bn', subCheck.active)
       );
     }
 
     await ensureSanitizedQuestionsSyncedD1(db, userClient, { ttlMs, nowMs, isOwner });
 
-    const effectiveLimit = subActive ? requestedLimit : Math.min(10, requestedLimit);
+    const demoOnlyApplied = !hasSubjectPractice;
     const { questions, total } = await querySanitizedQuestionsFromD1(db, {
       subjectId,
       topicId,
       difficulty,
       search,
-      demoOnly: !subActive,
-      limit: effectiveLimit,
-      offset: subActive ? safeOffset : 0
+      demoOnly: demoOnlyApplied,
+      limit: requestedLimit,
+      offset: safeOffset
     });
 
     const sanitized = questions.map(sanitizeQuestion);
-    const appliedOffset = subActive ? safeOffset : 0;
 
     return {
       status: 200,
       payload: {
         questions: sanitized,
         total,
-        limit: effectiveLimit,
-        offset: appliedOffset,
-        hasMore: appliedOffset + sanitized.length < total,
-        subscriptionActive: subActive,
-        demoOnlyApplied: !subActive
+        limit: requestedLimit,
+        offset: safeOffset,
+        hasMore: safeOffset + sanitized.length < total,
+        subscriptionActive: hasSubjectPractice,
+        demoOnlyApplied
+      }
+    };
+  }
+
+  if (pathname === '/api/practice/progress' && method === 'GET') {
+    const authUser = await authenticateFirebaseRequest(ctx.request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    await validateAndTouchSessionD1(db, {
+      sessionId: ctx.request.headers.get('x-session-id') || '',
+      uid: authUser.uid,
+      nowIso
+    });
+
+    const isOwner = isOwnerUser(authUser, env);
+    if (isOwner) {
+      const userClient = firestoreClient.withToken(authUser.idToken);
+      await ensureSanitizedQuestionsSyncedD1(db, userClient, {
+        ttlMs,
+        nowMs,
+        isOwner: true,
+        allowEmptyOnForbidden: true
+      });
+    }
+
+    const summary = await getSubjectPracticeProgressSummaryD1(db, authUser.uid);
+    return {
+      status: 200,
+      payload: summary
+    };
+  }
+
+  if (pathname === '/api/practice/queue' && method === 'GET') {
+    const authUser = await authenticateFirebaseRequest(ctx.request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    await validateAndTouchSessionD1(db, {
+      sessionId: ctx.request.headers.get('x-session-id') || '',
+      uid: authUser.uid,
+      nowIso
+    });
+
+    const subjectId = url.searchParams.get('subjectId')?.trim() || '';
+    const validSubjectIds = new Set(INITIAL_SUBJECTS.map(s => s.id));
+    if (!subjectId || !validSubjectIds.has(subjectId)) {
+      throw new WorkerHttpError(400, 'INVALID_SUBJECT_ID', 'Valid subjectId is required.');
+    }
+    const requestedLimit = parseOptionalIntParam(url.searchParams.get('limit'), 'limit', 1, 500);
+
+    const isOwner = isOwnerUser(authUser, env);
+    const userClient = firestoreClient.withToken(authUser.idToken);
+    const { access, subCheck } = await resolveUserPackageAccessKeyless(
+      db,
+      userClient,
+      authUser,
+      env,
+      nowMs
+    );
+    if (!hasPackageCapability(access, 'subjectPractice')) {
+      throw new WorkerHttpError(
+        403,
+        'SUBSCRIPTION_REQUIRED',
+        getPackageAccessDenialMessage('subjectPractice', 'bn', subCheck.active)
+      );
+    }
+
+    await ensureSanitizedQuestionsSyncedD1(db, userClient, { ttlMs, nowMs, isOwner });
+    const queue = await getSubjectPracticeQueueD1(db, authUser.uid, subjectId, requestedLimit);
+
+    return {
+      status: 200,
+      payload: queue
+    };
+  }
+
+  if (pathname === '/api/practice/restart' && method === 'POST') {
+    const authUser = await authenticateFirebaseRequest(ctx.request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    await validateAndTouchSessionD1(db, {
+      sessionId: ctx.request.headers.get('x-session-id') || '',
+      uid: authUser.uid,
+      nowIso
+    });
+
+    const body = await parseJsonObjectBody(ctx.request);
+    const subjectId = typeof body.subjectId === 'string' ? body.subjectId.trim() : '';
+    const validSubjectIds = new Set(INITIAL_SUBJECTS.map(s => s.id));
+    if (!subjectId || !validSubjectIds.has(subjectId)) {
+      throw new WorkerHttpError(400, 'INVALID_SUBJECT_ID', 'Valid subjectId is required.');
+    }
+
+    const userClient = firestoreClient.withToken(authUser.idToken);
+    const { access, subCheck } = await resolveUserPackageAccessKeyless(
+      db,
+      userClient,
+      authUser,
+      env,
+      nowMs
+    );
+    if (!hasPackageCapability(access, 'subjectPractice')) {
+      throw new WorkerHttpError(
+        403,
+        'SUBSCRIPTION_REQUIRED',
+        getPackageAccessDenialMessage('subjectPractice', 'bn', subCheck.active)
+      );
+    }
+
+    const restarted = await restartSubjectPracticeCycleD1(db, {
+      userId: authUser.uid,
+      subjectId,
+      nowIso
+    });
+    const queue = await getSubjectPracticeQueueD1(db, authUser.uid, subjectId);
+
+    return {
+      status: 200,
+      payload: {
+        success: true,
+        cycleNumber: restarted.cycleNumber,
+        ...queue
       }
     };
   }
@@ -850,19 +1024,23 @@ export async function handlePhase2Routes(
     const userClient = firestoreClient.withToken(authUser.idToken);
 
     const qMeta = await getSanitizedQuestionMeta(db, userClient, questionId);
-    if (!qMeta) {
+    if (!qMeta || qMeta.status !== 'published') {
       throw new WorkerHttpError(404, 'QUESTION_NOT_FOUND', 'Question not found.');
     }
 
-    if (!qMeta.isDemoSample && !isOwner) {
-      const subCheck = await checkUserHasActiveSubscriptionKeyless(db, userClient, authUser.uid, nowMs);
-      if (!subCheck.active) {
-        throw new WorkerHttpError(
-          403,
-          'SUBSCRIPTION_REQUIRED',
-          'বিষয়ভিত্তিক অনুশীলন ও উত্তর যাচাইয়ের জন্য সক্রিয় প্রো সাবস্ক্রিপশন প্রয়োজন।'
-        );
-      }
+    const { access, subCheck } = await resolveUserPackageAccessKeyless(
+      db,
+      userClient,
+      authUser,
+      env,
+      nowMs
+    );
+    if (!hasPackageCapability(access, 'subjectPractice') && !qMeta.isDemoSample) {
+      throw new WorkerHttpError(
+        403,
+        'SUBSCRIPTION_REQUIRED',
+        getPackageAccessDenialMessage('subjectPractice', 'bn', subCheck.active)
+      );
     }
 
     const keyMap = await getAuthoritativeQuestionKeys(db, userClient, [questionId], {
@@ -876,18 +1054,200 @@ export async function handlePhase2Routes(
     }
 
     const isCorrect = selectedOption === qKey.correctOptionIndex;
+    let subjectProgress = undefined;
+    try {
+      subjectProgress = await recordSubjectPracticeAnswerD1(db, {
+        userId: authUser.uid,
+        subjectId: qMeta.subjectId,
+        questionId: qMeta.id,
+        selectedOption,
+        isCorrect,
+        nowIso
+      });
+    } catch (err) {
+      if (!/no such table/i.test(String((err as { message?: string })?.message || err || ''))) {
+        throw err;
+      }
+    }
+
     return {
       status: 200,
       payload: {
         success: true,
         questionId: qMeta.id,
+        subjectId: qMeta.subjectId,
         isCorrect,
         correctOptionIndex: qKey.correctOptionIndex,
         explanationBn: qKey.explanationBn || '',
         explanationEn: qKey.explanationEn || '',
-        legalReference: qKey.legalReference || qMeta.legalReference || ''
+        legalReference: qKey.legalReference || qMeta.legalReference || '',
+        ...(subjectProgress ? { subjectProgress } : {})
       },
       headers: rlHeaders
+    };
+  }
+
+  // ---------------------------------------------------------
+  // 2B. PRIVATE PER-STUDENT FAVOURITE / WISHLIST QUESTIONS
+  // ---------------------------------------------------------
+  if (pathname === '/api/favourites' && method === 'GET') {
+    const authUser = await authenticateFirebaseRequest(ctx.request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    await validateAndTouchSessionD1(db, {
+      sessionId: ctx.request.headers.get('x-session-id') || '',
+      uid: authUser.uid,
+      nowIso
+    });
+
+    const isOwner = isOwnerUser(authUser, env);
+    const userClient = firestoreClient.withToken(authUser.idToken);
+    const { access, subCheck } = await resolveUserPackageAccessKeyless(
+      db,
+      userClient,
+      authUser,
+      env,
+      nowMs
+    );
+    if (!hasPackageCapability(access, 'favourites')) {
+      throw new WorkerHttpError(
+        403,
+        'SUBSCRIPTION_REQUIRED',
+        getPackageAccessDenialMessage('favourites', 'bn', subCheck.active)
+      );
+    }
+
+    if (isOwner) {
+      await ensureSanitizedQuestionsSyncedD1(db, userClient, {
+        ttlMs,
+        nowMs,
+        isOwner: true,
+        allowEmptyOnForbidden: true
+      });
+    }
+
+    const subjectId = url.searchParams.get('subjectId')?.trim() || undefined;
+    const favourites = await listFavouriteQuestionsD1(db, authUser.uid, subjectId);
+    return {
+      status: 200,
+      payload: {
+        favourites,
+        total: favourites.length
+      }
+    };
+  }
+
+  if (pathname === '/api/favourites' && method === 'POST') {
+    const authUser = await authenticateFirebaseRequest(ctx.request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    await validateAndTouchSessionD1(db, {
+      sessionId: ctx.request.headers.get('x-session-id') || '',
+      uid: authUser.uid,
+      nowIso
+    });
+
+    const userClient = firestoreClient.withToken(authUser.idToken);
+    const { access, subCheck } = await resolveUserPackageAccessKeyless(
+      db,
+      userClient,
+      authUser,
+      env,
+      nowMs
+    );
+    if (!hasPackageCapability(access, 'favourites')) {
+      throw new WorkerHttpError(
+        403,
+        'SUBSCRIPTION_REQUIRED',
+        getPackageAccessDenialMessage('favourites', 'bn', subCheck.active)
+      );
+    }
+
+    const body = await parseJsonObjectBody(ctx.request);
+    const questionId = typeof body.questionId === 'string' ? body.questionId.trim() : '';
+    if (!questionId || questionId.length > 128) {
+      throw new WorkerHttpError(400, 'INVALID_REQUEST', 'Valid questionId is required.');
+    }
+
+    const qMeta = await getSanitizedQuestionMeta(db, userClient, questionId);
+    if (!qMeta || qMeta.status !== 'published') {
+      throw new WorkerHttpError(404, 'QUESTION_NOT_FOUND', 'Question not found.');
+    }
+
+    await addFavouriteQuestionD1(db, {
+      userId: authUser.uid,
+      questionId: qMeta.id,
+      subjectId: qMeta.subjectId,
+      nowIso
+    });
+
+    return {
+      status: 200,
+      payload: {
+        success: true,
+        questionId: qMeta.id,
+        subjectId: qMeta.subjectId,
+        favouritedAt: nowIso
+      }
+    };
+  }
+
+  const favouriteDeleteMatch = pathname.match(/^\/api\/favourites\/([^/]+)$/);
+  if (favouriteDeleteMatch && method === 'DELETE') {
+    const authUser = await authenticateFirebaseRequest(ctx.request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    await validateAndTouchSessionD1(db, {
+      sessionId: ctx.request.headers.get('x-session-id') || '',
+      uid: authUser.uid,
+      nowIso
+    });
+
+    const userClient = firestoreClient.withToken(authUser.idToken);
+    const { access, subCheck } = await resolveUserPackageAccessKeyless(
+      db,
+      userClient,
+      authUser,
+      env,
+      nowMs
+    );
+    if (!hasPackageCapability(access, 'favourites')) {
+      throw new WorkerHttpError(
+        403,
+        'SUBSCRIPTION_REQUIRED',
+        getPackageAccessDenialMessage('favourites', 'bn', subCheck.active)
+      );
+    }
+
+    const questionId = decodeURIComponent(favouriteDeleteMatch[1]).trim();
+    if (!questionId || questionId.length > 128) {
+      throw new WorkerHttpError(400, 'INVALID_REQUEST', 'Valid questionId is required.');
+    }
+
+    const removed = await removeFavouriteQuestionD1(db, {
+      userId: authUser.uid,
+      questionId
+    });
+
+    return {
+      status: 200,
+      payload: {
+        success: true,
+        questionId,
+        removed
+      }
     };
   }
 

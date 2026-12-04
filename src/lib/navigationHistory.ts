@@ -18,14 +18,16 @@ export function resolveScreenFromPath(pathname: string): AppScreen {
   const normalized = pathname.replace(/\/+$/, '') || '/';
   if (normalized === '/admin-login') return 'admin_login';
   if (normalized === '/admin') return 'admin';
+  if (normalized === '/favourites') return 'favourites';
   return 'landing';
 }
 
 export function resolvePathForScreen(screen: AppScreen, currentPathname = '/'): string {
   if (screen === 'admin_login') return '/admin-login';
   if (screen === 'admin') return '/admin';
+  if (screen === 'favourites') return '/favourites';
   const normalized = currentPathname.replace(/\/+$/, '') || '/';
-  if (normalized === '/admin-login' || normalized === '/admin') {
+  if (normalized === '/admin-login' || normalized === '/admin' || normalized === '/favourites') {
     return '/';
   }
   return normalized || '/';

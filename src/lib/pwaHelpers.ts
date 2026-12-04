@@ -83,3 +83,42 @@ export function buildOfflineActionMessage(
 export function isSafeRefreshAllowedDuringExam(activeAttemptStatus?: string | null): boolean {
   return activeAttemptStatus !== 'in_progress';
 }
+
+const STATIC_CACHE_NAME_PATTERNS = [/sanad-prep-bd-static/i, /workbox/i, /precache/i];
+
+export function isStaticAppShellCacheName(name: string): boolean {
+  if (!name || typeof name !== 'string') return false;
+  return STATIC_CACHE_NAME_PATTERNS.some(pattern => pattern.test(name));
+}
+
+/**
+ * Safely deletes ONLY static app-shell / Workbox precache buckets during a PWA update.
+ * Never touches Firebase Auth IndexedDB stores, localStorage, API data, or in-memory exam attempts.
+ */
+export async function clearStaleStaticCachesOnly(
+  cacheStorage?: Pick<CacheStorage, 'keys' | 'delete'> | null
+): Promise<string[]> {
+  const targetStorage =
+    cacheStorage !== undefined
+      ? cacheStorage
+      : typeof caches !== 'undefined'
+        ? caches
+        : null;
+  if (!targetStorage) return [];
+
+  try {
+    const keys = await targetStorage.keys();
+    const deleted: string[] = [];
+    for (const key of keys) {
+      if (isStaticAppShellCacheName(key)) {
+        const ok = await targetStorage.delete(key);
+        if (ok) {
+          deleted.push(key);
+        }
+      }
+    }
+    return deleted;
+  } catch {
+    return [];
+  }
+}

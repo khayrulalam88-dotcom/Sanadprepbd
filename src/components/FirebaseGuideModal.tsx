@@ -44,7 +44,7 @@ export const FirebaseGuideModal: React.FC = () => {
               </span>
             </div>
             <h2 className="text-xl font-black text-[#102A43] mt-1">
-              {t('ফায়ারবেস অথেনটিকেশন ও ফায়ারস্টোর কানেকশন গাইড', 'Firebase Auth & Cloud Firestore Guide')}
+              {t('সিস্টেম অথেনটিকেশন ও ক্লাউড ডাটাবেজ গাইড', 'Cloud Auth & Database Architecture Guide')}
             </h2>
           </div>
         </div>
@@ -54,7 +54,7 @@ export const FirebaseGuideModal: React.FC = () => {
           <div className="mb-6 p-4 rounded-2xl bg-emerald-50/80 border border-emerald-200 space-y-2">
             <div className="flex items-center gap-2 text-emerald-800 font-bold text-xs">
               <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-              <span>{t('ফায়ারবেস ক্লাউড ডাটাবেজ সফলভাবে কানেক্টেড!', 'Firebase Cloud Database Successfully Initialized!')}</span>
+              <span>{t('ক্লাউড ডাটাবেজ সফলভাবে কানেক্টেড!', 'Cloud Database Successfully Initialized!')}</span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] font-mono text-slate-700 pt-1">
               <div className="bg-white/80 p-2 rounded-lg border border-emerald-100">
@@ -71,8 +71,8 @@ export const FirebaseGuideModal: React.FC = () => {
 
         <p className="text-xs sm:text-sm text-slate-600 leading-relaxed mb-6">
           {t(
-            'Sanad Prep BD প্ল্যাটফর্মে ফায়ারবেস অথেনটিকেশন এবং ক্লাউড ফায়ারস্টোর ডাটাবেজ প্রোভিশনিং ও ইনিশিয়ালাইজেশন সম্পন্ন হয়েছে। ৬০ মিনিটের টাইমার, নেগেটিভ মার্কিং স্কোরিং এবং রিয়েল-টাইম ডাটা সিঙ্ক সক্রিয়।',
-            'Sanad Prep BD is fully connected to Cloud Firestore and Firebase Authentication. 60-min timer, negative marking scoring, and real-time data sync are active.'
+            'Sanad Prep BD প্ল্যাটফর্মে নিরাপদ অ্যাকাউন্ট অথেনটিকেশন এবং ক্লাউড ডাটাবেজ প্রোভিশনিং ও ইনিশিয়ালাইজেশন সম্পন্ন হয়েছে। ৬০ মিনিটের টাইমার, নেগেটিভ মার্কিং স্কোরিং এবং রিয়েল-টাইম ডাটা সিঙ্ক সক্রিয়।',
+            'Sanad Prep BD is fully connected to secure Cloud Database and Account Authentication. 60-min timer, negative marking scoring, and real-time data sync are active.'
           )}
         </p>
 
@@ -80,7 +80,7 @@ export const FirebaseGuideModal: React.FC = () => {
         <div className="space-y-4 mb-6">
           <h3 className="font-bold text-[#102A43] text-sm flex items-center gap-2">
             <Layers className="w-4 h-4 text-[#D4AF37]" />
-            <span>{t('ক্লাউড ফায়ারস্টোর ডাটাবেজ স্কিমা (Firestore Schema)', 'Cloud Firestore Database Collections')}</span>
+            <span>{t('ক্লাউড ডাটাবেজ স্কিমা (Database Schema)', 'Cloud Database Collections')}</span>
           </h3>
 
           <div className="grid grid-cols-2 gap-2 text-xs font-mono">
@@ -107,10 +107,10 @@ export const FirebaseGuideModal: React.FC = () => {
           <h4 className="font-bold text-[#102A43]">{t('প্রোডাকশন আর্কিটেকচার স্ট্যাটাস:', 'Production Architecture Checklist:')}</h4>
           <ol className="list-decimal list-inside space-y-1.5 text-slate-600">
             <li><strong>Active:</strong> Sanad Prep BD UI, 60-minute timed exam engine, +1/-0.25 scoring, and answer review.</li>
-            <li><strong>Active:</strong> Firebase Authentication (Google Sign-In &amp; Email/Password) with email verification enforcement.</li>
-            <li><strong>Active:</strong> Server-authoritative timing, exam scoring, and question key isolation on Cloudflare Workers + Firestore.</li>
+            <li><strong>Active:</strong> Account Authentication (Google Sign-In &amp; Email/Password) with email verification enforcement.</li>
+            <li><strong>Active:</strong> Server-authoritative timing, exam scoring, and question key isolation on edge workers &amp; cloud storage.</li>
             <li><strong>Active:</strong> Owner Admin Panel with single-owner authorization, manual bKash/Nagad approval, and audit logs.</li>
-            <li><strong>Active:</strong> Fail-closed Firestore Security Rules (`firestore.rules`) and D1 edge session/rate-limit enforcement.</li>
+            <li><strong>Active:</strong> Fail-closed cloud security rules and D1 edge session/rate-limit enforcement.</li>
           </ol>
         </div>
 

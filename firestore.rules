@@ -121,15 +121,23 @@ service cloud.firestore {
     // 5. EXAMINATIONS (/exams/{examId})
     // ---------------------------------------------------------
     // Safely handles missing-doc gets (resource == null) on allow get.
-    // Free exams readable by all; Paid exams require active Pro subscription or Owner Admin.
+    // Free active published exams readable by all; Paid active published exams require active Pro subscription or Owner Admin.
+    // Soft-deleted, unpublished, or inactive exams are NEVER readable by non-owners.
     match /exams/{examId} {
-      allow get: if resource == null ||
-                    !('isPaid' in resource.data) ||
-                    resource.data.isPaid == false ||
-                    hasActiveSubscription();
-      allow list: if !('isPaid' in resource.data) ||
-                     resource.data.isPaid == false ||
-                     hasActiveSubscription();
+      allow get: if isOwnerAccount() || (
+                    resource == null || (
+                      !('isDeleted' in resource.data && resource.data.isDeleted == true) &&
+                      (!('published' in resource.data) || resource.data.published == true) &&
+                      (!('isActive' in resource.data) || resource.data.isActive == true) &&
+                      (!('isPaid' in resource.data) || resource.data.isPaid == false || hasActiveSubscription())
+                    )
+                  );
+      allow list: if isOwnerAccount() || (
+                    !('isDeleted' in resource.data && resource.data.isDeleted == true) &&
+                    (!('published' in resource.data) || resource.data.published == true) &&
+                    (!('isActive' in resource.data) || resource.data.isActive == true) &&
+                    (!('isPaid' in resource.data) || resource.data.isPaid == false || hasActiveSubscription())
+                  );
       allow write: if isOwnerAccount();
     }
 
@@ -240,6 +248,22 @@ service cloud.firestore {
     // Push Tokens (Managed exclusively by authenticated Worker D1 endpoint)
     match /pushTokens/{tokenId} {
       allow read, write: if false;
+    }
+
+    // Persistent Subject Practice Progress, Cycles & Private Student Favourites (API/Owner managed, owner-scoped read)
+    match /subjectPracticeProgress/{recordId} {
+      allow read: if isOwnerAccount() || (isAuthenticated() && resource != null && resource.data.userId == request.auth.uid);
+      allow create, update, delete: if isOwnerAccount();
+    }
+
+    match /subjectPracticeCycles/{cycleId} {
+      allow read: if isOwnerAccount() || (isAuthenticated() && resource != null && resource.data.userId == request.auth.uid);
+      allow create, update, delete: if isOwnerAccount();
+    }
+
+    match /favouriteQuestions/{favouriteId} {
+      allow read: if isOwnerAccount() || (isAuthenticated() && resource != null && resource.data.userId == request.auth.uid);
+      allow create, update, delete: if isOwnerAccount();
     }
   }
 }

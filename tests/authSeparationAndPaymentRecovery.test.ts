@@ -675,7 +675,7 @@ describe('Student/Admin Login Separation & Payment Audit-Log Recovery', () => {
     assert.equal(adminLoginPage.includes('403 • Access Restricted'), true);
     assert.equal(
       adminLoginPage.includes(
-        'This admin panel and question manager are strictly restricted to the Firebase-verified Super Administrator. Access is forbidden for other accounts.'
+        'This admin panel and question manager are strictly restricted to the verified Super Administrator. Access is forbidden for other accounts.'
       ),
       true
     );
@@ -686,7 +686,7 @@ describe('Student/Admin Login Separation & Payment Audit-Log Recovery', () => {
     assert.equal(adminPanel.includes('403 • Access Restricted'), true);
     assert.equal(
       adminPanel.includes(
-        'This admin panel and question manager are strictly restricted to the Firebase-verified Super Administrator. Access is forbidden for other accounts.'
+        'This admin panel and question manager are strictly restricted to the verified Super Administrator. Access is forbidden for other accounts.'
       ),
       true
     );

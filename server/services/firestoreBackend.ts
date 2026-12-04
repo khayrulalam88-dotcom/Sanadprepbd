@@ -20,11 +20,18 @@ import type {
   AuditLog,
   PreviousYearQuestion,
   PreviousYearPracticeAttempt,
-  AdminNotice
+  AdminNotice,
+  FavouriteQuestionItem,
+  SubjectPracticeProgressSummary,
+  SubjectPracticeQueueItem
 } from '../../src/types/index.ts';
 import { INITIAL_SUBJECTS } from '../../src/data/mockData.ts';
-import { INITIAL_EXAMS, SUBJECT_PRACTICE_TESTS } from '../../src/data/initialExams.ts';
+import { INITIAL_EXAMS } from '../../src/data/initialExams.ts';
 import { INITIAL_PACKAGES, INITIAL_EXAM_DATE_CONFIG } from '../../src/data/initialPackages.ts';
+import {
+  evaluatePackageAccess,
+  type PackageAccessProfile
+} from '../../src/utils/packageAccess.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -358,6 +365,32 @@ export interface MemoryMirror {
   notices: AdminNotice[];
   noticeReads: Record<string, string[]>;
   pushTokens: Array<{ userId: string; token: string; platform: string; updatedAt: string }>;
+  practiceProgress: Record<
+    string,
+    Record<
+      string,
+      {
+        subjectId: string;
+        firstAnsweredAt: string;
+        lastAnsweredAt: string;
+        attemptsCount: number;
+        lastSelectedOption: number;
+        lastIsCorrect: boolean;
+      }
+    >
+  >;
+  practiceCycles: Record<
+    string,
+    Record<
+      string,
+      {
+        cycleNumber: number;
+        answeredIds: string[];
+        updatedAt: string;
+      }
+    >
+  >;
+  favourites: Record<string, Array<{ questionId: string; subjectId: string; createdAt: string }>>;
 }
 
 export function createMemoryMirror(): MemoryMirror {
@@ -402,7 +435,10 @@ export function createMemoryMirror(): MemoryMirror {
     pyqPracticeAttempts: [],
     notices: [],
     noticeReads: {},
-    pushTokens: []
+    pushTokens: [],
+    practiceProgress: {},
+    practiceCycles: {},
+    favourites: {}
   };
 }
 
@@ -516,7 +552,12 @@ export async function checkUserHasActiveSubscription(
   db: Firestore = adminDb,
   allowMemoryFallback = false,
   useFirestoreDb = true
-): Promise<{ active: boolean; activeSubscription: UserSubscription | null; reason?: string }> {
+): Promise<{
+  active: boolean;
+  activeSubscription: UserSubscription | null;
+  activePackageId?: string | null;
+  reason?: string;
+}> {
   const nowMs = Date.now();
 
   if (useFirestoreDb) {
@@ -541,19 +582,32 @@ export async function checkUserHasActiveSubscription(
         }
       });
 
+      const userActivePackageId =
+        userSnap.exists && typeof userSnap.data()?.activePackageId === 'string'
+          ? (userSnap.data()?.activePackageId as string).trim() || null
+          : null;
+
       if (matchedSub) {
-        return { active: true, activeSubscription: matchedSub };
+        return {
+          active: true,
+          activeSubscription: matchedSub,
+          activePackageId: (matchedSub as UserSubscription).packageId || userActivePackageId
+        };
       }
 
       if (userSnap.exists) {
         const uData = userSnap.data() || {};
         const expiryIso = timestampToIso(uData.subscriptionExpiresAt);
         if (uData.subscriptionStatus === 'pro' && expiryIso && new Date(expiryIso).getTime() > nowMs) {
-          return { active: true, activeSubscription: null };
+          return {
+            active: true,
+            activeSubscription: null,
+            activePackageId: userActivePackageId
+          };
         }
       }
 
-      return { active: false, activeSubscription: null, reason: 'NO_ACTIVE_SUBSCRIPTION' };
+      return { active: false, activeSubscription: null, activePackageId: null, reason: 'NO_ACTIVE_SUBSCRIPTION' };
     } catch (err) {
       if (!allowMemoryFallback) {
         throw err;
@@ -580,7 +634,11 @@ export async function checkUserHasActiveSubscription(
       mirror.subscriptions.find(
         s => s.userId === uid && s.status === 'active' && new Date(s.expiresAt).getTime() > nowMs
       ) || null;
-    return { active: true, activeSubscription: matchedSub };
+    return {
+      active: true,
+      activeSubscription: matchedSub,
+      activePackageId: matchedSub?.packageId || memUser.activePackageId || null
+    };
   }
 
   const activeSub =
@@ -588,10 +646,72 @@ export async function checkUserHasActiveSubscription(
       s => s.userId === uid && s.status === 'active' && new Date(s.expiresAt).getTime() > nowMs
     ) || null;
   if (activeSub) {
-    return { active: true, activeSubscription: activeSub };
+    return {
+      active: true,
+      activeSubscription: activeSub,
+      activePackageId: activeSub.packageId || null
+    };
   }
 
-  return { active: false, activeSubscription: null, reason: 'EXPIRED_OR_FREE' };
+  return { active: false, activeSubscription: null, activePackageId: null, reason: 'EXPIRED_OR_FREE' };
+}
+
+export async function resolveExpressPackageAccess(
+  uid: string,
+  isOwner: boolean,
+  mirror: MemoryMirror,
+  db: Firestore = adminDb,
+  allowMemoryFallback = false,
+  useFirestoreDb = true
+): Promise<{
+  access: PackageAccessProfile;
+  subCheck: {
+    active: boolean;
+    activeSubscription: UserSubscription | null;
+    activePackageId?: string | null;
+    reason?: string;
+  };
+}> {
+  if (isOwner) {
+    return {
+      access: evaluatePackageAccess({ isOwner: true }),
+      subCheck: { active: true, activeSubscription: null, activePackageId: 'owner_admin' }
+    };
+  }
+
+  const subCheck = await checkUserHasActiveSubscription(
+    uid,
+    mirror,
+    db,
+    allowMemoryFallback,
+    useFirestoreDb
+  );
+  const resolvedPkgId = subCheck.activeSubscription?.packageId || subCheck.activePackageId || null;
+  let packageObj: SubscriptionPackage | null = null;
+  if (resolvedPkgId) {
+    if (useFirestoreDb) {
+      const pkgSnap = await db.collection('packages').doc(resolvedPkgId).get().catch(() => null);
+      if (pkgSnap?.exists) {
+        packageObj = { id: pkgSnap.id, ...(pkgSnap.data() as Omit<SubscriptionPackage, 'id'>) };
+      }
+    }
+    if (!packageObj) {
+      packageObj =
+        mirror.packages.find(p => p.id === resolvedPkgId) ||
+        INITIAL_PACKAGES.find(p => p.id === resolvedPkgId) ||
+        null;
+    }
+  }
+
+  const access = evaluatePackageAccess({
+    isOwner: false,
+    activeSubscription: subCheck.activeSubscription,
+    activePackageId: resolvedPkgId,
+    packageObj,
+    hasActiveFallback: subCheck.active
+  });
+
+  return { access, subCheck };
 }
 
 // =========================================================================
@@ -706,17 +826,23 @@ export async function getSanitizedQuestionsAuthoritative(
       }
 
       const loadPromise = (async () => {
+        const isPublishedQ = (status?: unknown) =>
+          status !== 'draft' && status !== 'reviewed';
         // Read ONLY /questions collection (NEVER /questionKeys) for sanitized endpoints
         const qSnap = await db.collection('questions').get();
         if (qSnap.empty && allowMemoryFallback) {
-          return mirror.questions.map(sanitizeQuestionForClient);
+          return mirror.questions
+            .filter(q => isPublishedQ(q.status))
+            .map(sanitizeQuestionForClient);
         }
         const list: Question[] = [];
         qSnap.forEach(d => {
           const data = d.data() as Partial<ServerQuestion>;
+          if (!isPublishedQ(data.status)) return;
           list.push(
             sanitizeQuestionForClient({
               ...(data as ServerQuestion),
+              status: 'published',
               id: d.id
             })
           );
@@ -752,7 +878,9 @@ export async function getSanitizedQuestionsAuthoritative(
   if (!allowMemoryFallback) {
     throw new Error('FIRESTORE_UNAVAILABLE: Questions require Firestore in production.');
   }
-  return mirror.questions.map(sanitizeQuestionForClient);
+  return mirror.questions
+    .filter(q => q.status !== 'draft' && q.status !== 'reviewed')
+    .map(sanitizeQuestionForClient);
 }
 
 export async function getAllQuestionsAuthoritative(
@@ -894,14 +1022,13 @@ export async function getAuthoritativeExam(
           id: snap.id,
           ...data,
           isActive: data.isActive !== undefined ? data.isActive : (!data.isPaid || snap.id === 'exam_model_test_01'),
-          scheduledDate: data.scheduledDate || undefined
+          scheduledDate: data.scheduledDate || undefined,
+          liveDate: typeof data.liveDate === 'string' && data.liveDate ? data.liveDate : undefined,
+          isDeleted: Boolean(data.isDeleted)
         };
       }
       if (!allowMemoryFallback) {
-        const canonicalSubjectExam = SUBJECT_PRACTICE_TESTS.find(
-          e => e.id === examId && e.type === 'subject_test'
-        );
-        return canonicalSubjectExam ? { ...canonicalSubjectExam } : null;
+        return null;
       }
     } catch (err) {
       if (!allowMemoryFallback) {
@@ -1781,4 +1908,499 @@ export async function executeFirestoreMigration(options: {
     report
   };
 }
+
+// =========================================================================
+// PERSISTENT SUBJECT PRACTICE PROGRESS, QUEUE & PRIVATE FAVOURITES
+// =========================================================================
+
+function isPublishedStatus(status?: unknown): boolean {
+  return status !== 'draft' && status !== 'reviewed';
+}
+
+export async function getSubjectPracticeProgressSummaryExpress(params: {
+  uid: string;
+  mirror: MemoryMirror;
+  db?: Firestore;
+  allowMemoryFallback: boolean;
+  useFirestoreDb: boolean;
+  ttlMs?: number;
+}): Promise<{
+  subjects: SubjectPracticeProgressSummary[];
+  overall: { totalPublished: number; uniqueAnswered: number; percentage: number };
+}> {
+  const db = params.db || adminDb;
+  const publishedQuestions = await getSanitizedQuestionsAuthoritative(
+    params.mirror,
+    db,
+    params.allowMemoryFallback,
+    params.useFirestoreDb,
+    { ttlMs: params.ttlMs }
+  );
+
+  const publishedBySubject = new Map<string, Set<string>>();
+  for (const s of INITIAL_SUBJECTS) {
+    publishedBySubject.set(s.id, new Set<string>());
+  }
+  const publishedSubjectByQId = new Map<string, string>();
+  for (const q of publishedQuestions) {
+    if (!q.subjectId) continue;
+    if (!publishedBySubject.has(q.subjectId)) {
+      publishedBySubject.set(q.subjectId, new Set<string>());
+    }
+    publishedBySubject.get(q.subjectId)!.add(q.id);
+    publishedSubjectByQId.set(q.id, q.subjectId);
+  }
+
+  const progressEntries: Array<{ questionId: string; lastIsCorrect: boolean }> = [];
+  const cycleMap = new Map<string, { cycleNumber: number; answeredIds: string[] }>();
+
+  if (params.useFirestoreDb) {
+    const [progSnap, cycleSnap] = await Promise.all([
+      db.collection('subjectPracticeProgress').where('userId', '==', params.uid).get(),
+      db.collection('subjectPracticeCycles').where('userId', '==', params.uid).get()
+    ]);
+    progSnap.forEach(d => {
+      const data = d.data() as Record<string, unknown>;
+      const qId = String(data.questionId || '').trim();
+      if (qId) {
+        progressEntries.push({
+          questionId: qId,
+          lastIsCorrect: Boolean(data.lastIsCorrect)
+        });
+      }
+    });
+    cycleSnap.forEach(d => {
+      const data = d.data() as Record<string, unknown>;
+      const sId = String(data.subjectId || '').trim();
+      if (sId) {
+        const rawIds = Array.isArray(data.answeredIds)
+          ? Array.from(new Set(data.answeredIds.map(v => String(v || '').trim()).filter(Boolean)))
+          : [];
+        cycleMap.set(sId, {
+          cycleNumber: Math.max(1, Number(data.cycleNumber ?? 1)),
+          answeredIds: rawIds
+        });
+      }
+    });
+  } else {
+    const userProg = params.mirror.practiceProgress[params.uid] || {};
+    for (const [qId, rec] of Object.entries(userProg)) {
+      progressEntries.push({ questionId: qId, lastIsCorrect: rec.lastIsCorrect });
+    }
+    const userCycles = params.mirror.practiceCycles[params.uid] || {};
+    for (const [sId, rec] of Object.entries(userCycles)) {
+      cycleMap.set(sId, {
+        cycleNumber: Math.max(1, Number(rec.cycleNumber ?? 1)),
+        answeredIds: Array.from(new Set(rec.answeredIds))
+      });
+    }
+  }
+
+  const uniqueAnsweredMap = new Map<string, { uniqueIds: Set<string>; correctCount: number }>();
+  for (const entry of progressEntries) {
+    const subjId = publishedSubjectByQId.get(entry.questionId);
+    if (!subjId) continue;
+    let bucket = uniqueAnsweredMap.get(subjId);
+    if (!bucket) {
+      bucket = { uniqueIds: new Set<string>(), correctCount: 0 };
+      uniqueAnsweredMap.set(subjId, bucket);
+    }
+    if (!bucket.uniqueIds.has(entry.questionId)) {
+      bucket.uniqueIds.add(entry.questionId);
+      if (entry.lastIsCorrect) bucket.correctCount += 1;
+    }
+  }
+
+  const subjects: SubjectPracticeProgressSummary[] = [];
+  let totalPublishedAll = 0;
+  let totalUniqueAll = 0;
+
+  for (const sub of INITIAL_SUBJECTS) {
+    const pubSet = publishedBySubject.get(sub.id) || new Set<string>();
+    const totalPublished = pubSet.size;
+    const progBucket = uniqueAnsweredMap.get(sub.id);
+    const uniqueAnswered = Math.min(totalPublished, progBucket?.uniqueIds.size ?? 0);
+    const correctCount = Math.min(uniqueAnswered, progBucket?.correctCount ?? 0);
+    const cycle = cycleMap.get(sub.id);
+    const cycleNumber = cycle?.cycleNumber ?? 1;
+    const validCycleAnswered = (cycle?.answeredIds || []).filter(qId => pubSet.has(qId));
+    const cycleAnsweredCount = Math.min(totalPublished, validCycleAnswered.length);
+    const cycleRemainingCount = Math.max(0, totalPublished - cycleAnsweredCount);
+    const percentage =
+      totalPublished > 0 ? Math.min(100, Math.round((uniqueAnswered / totalPublished) * 100)) : 0;
+
+    totalPublishedAll += totalPublished;
+    totalUniqueAll += uniqueAnswered;
+
+    subjects.push({
+      subjectId: sub.id,
+      totalPublished,
+      uniqueAnswered,
+      correctCount,
+      percentage,
+      cycleNumber,
+      cycleAnsweredCount,
+      cycleRemainingCount
+    });
+  }
+
+  return {
+    subjects,
+    overall: {
+      totalPublished: totalPublishedAll,
+      uniqueAnswered: totalUniqueAll,
+      percentage:
+        totalPublishedAll > 0
+          ? Math.min(100, Math.round((totalUniqueAll / totalPublishedAll) * 100))
+          : 0
+    }
+  };
+}
+
+export async function getSubjectPracticeQueueExpress(params: {
+  uid: string;
+  subjectId: string;
+  limit?: number;
+  mirror: MemoryMirror;
+  db?: Firestore;
+  allowMemoryFallback: boolean;
+  useFirestoreDb: boolean;
+  ttlMs?: number;
+}): Promise<{
+  subjectId: string;
+  questions: SubjectPracticeQueueItem[];
+  totalPublished: number;
+  uniqueAnsweredCount: number;
+  cycleNumber: number;
+  cycleAnsweredCount: number;
+  cycleRemainingCount: number;
+  isCycleComplete: boolean;
+}> {
+  const db = params.db || adminDb;
+  const allPublished = (
+    await getSanitizedQuestionsAuthoritative(
+      params.mirror,
+      db,
+      params.allowMemoryFallback,
+      params.useFirestoreDb,
+      { ttlMs: params.ttlMs }
+    )
+  )
+    .filter(q => q.subjectId === params.subjectId)
+    .sort((a, b) => a.id.localeCompare(b.id));
+
+  const publishedIds = new Set(allPublished.map(q => q.id));
+  const uniqueAnsweredIds = new Set<string>();
+  let cycleNumber = 1;
+  let rawCycleIds: string[] = [];
+
+  if (params.useFirestoreDb) {
+    const [progSnap, cycleSnap] = await Promise.all([
+      db
+        .collection('subjectPracticeProgress')
+        .where('userId', '==', params.uid)
+        .get(),
+      db.collection('subjectPracticeCycles').doc(`${params.uid}_${params.subjectId}`).get()
+    ]);
+    progSnap.forEach(d => {
+      const qId = String(d.data()?.questionId || '').trim();
+      if (qId && publishedIds.has(qId)) uniqueAnsweredIds.add(qId);
+    });
+    if (cycleSnap.exists) {
+      const cData = cycleSnap.data() as Record<string, unknown>;
+      cycleNumber = Math.max(1, Number(cData.cycleNumber ?? 1));
+      if (Array.isArray(cData.answeredIds)) {
+        rawCycleIds = cData.answeredIds.map(v => String(v || '').trim()).filter(Boolean);
+      }
+    }
+  } else {
+    const userProg = params.mirror.practiceProgress[params.uid] || {};
+    for (const qId of Object.keys(userProg)) {
+      if (publishedIds.has(qId)) uniqueAnsweredIds.add(qId);
+    }
+    const cycleRec = params.mirror.practiceCycles[params.uid]?.[params.subjectId];
+    if (cycleRec) {
+      cycleNumber = Math.max(1, Number(cycleRec.cycleNumber ?? 1));
+      rawCycleIds = [...cycleRec.answeredIds];
+    }
+  }
+
+  const activeCycleAnsweredSet = new Set(rawCycleIds.filter(id => publishedIds.has(id)));
+  const unanswered = allPublished.filter(q => !activeCycleAnsweredSet.has(q.id));
+  const sliced =
+    params.limit !== undefined && params.limit > 0 ? unanswered.slice(0, params.limit) : unanswered;
+
+  const totalPublished = allPublished.length;
+  const cycleAnsweredCount = activeCycleAnsweredSet.size;
+  const cycleRemainingCount = Math.max(0, totalPublished - cycleAnsweredCount);
+  const uniqueAnsweredCount = Math.min(totalPublished, uniqueAnsweredIds.size);
+
+  return {
+    subjectId: params.subjectId,
+    questions: sliced.map(q => sanitizeQuestionForClient(q)),
+    totalPublished,
+    uniqueAnsweredCount,
+    cycleNumber,
+    cycleAnsweredCount,
+    cycleRemainingCount,
+    isCycleComplete: totalPublished > 0 && unanswered.length === 0
+  };
+}
+
+export async function recordSubjectPracticeAnswerExpress(params: {
+  uid: string;
+  subjectId: string;
+  questionId: string;
+  selectedOption: number;
+  isCorrect: boolean;
+  nowIso: string;
+  mirror: MemoryMirror;
+  db?: Firestore;
+  allowMemoryFallback: boolean;
+  useFirestoreDb: boolean;
+  ttlMs?: number;
+}): Promise<SubjectPracticeProgressSummary | undefined> {
+  const db = params.db || adminDb;
+  if (params.useFirestoreDb) {
+    const progRef = db.collection('subjectPracticeProgress').doc(`${params.uid}_${params.questionId}`);
+    const cycleRef = db.collection('subjectPracticeCycles').doc(`${params.uid}_${params.subjectId}`);
+
+    await db.runTransaction(async tx => {
+      const [progSnap, cycleSnap] = await Promise.all([tx.get(progRef), tx.get(cycleRef)]);
+      const prevProg = progSnap.exists ? (progSnap.data() as Record<string, unknown>) : undefined;
+      const firstAnsweredAt =
+        typeof prevProg?.firstAnsweredAt === 'string' && prevProg.firstAnsweredAt
+          ? prevProg.firstAnsweredAt
+          : params.nowIso;
+      const attemptsCount = Number(prevProg?.attemptsCount ?? 0) + 1;
+
+      tx.set(progRef, {
+        userId: params.uid,
+        questionId: params.questionId,
+        subjectId: params.subjectId,
+        firstAnsweredAt,
+        lastAnsweredAt: params.nowIso,
+        attemptsCount,
+        lastSelectedOption: params.selectedOption,
+        lastIsCorrect: params.isCorrect
+      });
+
+      const prevCycle = cycleSnap.exists ? (cycleSnap.data() as Record<string, unknown>) : undefined;
+      const cycleNumber = Math.max(1, Number(prevCycle?.cycleNumber ?? 1));
+      const answeredIds = Array.isArray(prevCycle?.answeredIds)
+        ? Array.from(new Set(prevCycle.answeredIds.map(v => String(v || '').trim()).filter(Boolean)))
+        : [];
+      if (!answeredIds.includes(params.questionId)) {
+        answeredIds.push(params.questionId);
+      }
+
+      tx.set(cycleRef, {
+        userId: params.uid,
+        subjectId: params.subjectId,
+        cycleNumber,
+        answeredIds,
+        updatedAt: params.nowIso
+      });
+    });
+  } else {
+    if (!params.mirror.practiceProgress[params.uid]) {
+      params.mirror.practiceProgress[params.uid] = {};
+    }
+    const existingProg = params.mirror.practiceProgress[params.uid][params.questionId];
+    params.mirror.practiceProgress[params.uid][params.questionId] = {
+      subjectId: params.subjectId,
+      firstAnsweredAt: existingProg?.firstAnsweredAt || params.nowIso,
+      lastAnsweredAt: params.nowIso,
+      attemptsCount: (existingProg?.attemptsCount ?? 0) + 1,
+      lastSelectedOption: params.selectedOption,
+      lastIsCorrect: params.isCorrect
+    };
+
+    if (!params.mirror.practiceCycles[params.uid]) {
+      params.mirror.practiceCycles[params.uid] = {};
+    }
+    const existingCycle = params.mirror.practiceCycles[params.uid][params.subjectId];
+    const answeredIds = existingCycle ? [...existingCycle.answeredIds] : [];
+    if (!answeredIds.includes(params.questionId)) {
+      answeredIds.push(params.questionId);
+    }
+    params.mirror.practiceCycles[params.uid][params.subjectId] = {
+      cycleNumber: existingCycle?.cycleNumber ?? 1,
+      answeredIds,
+      updatedAt: params.nowIso
+    };
+  }
+
+  const summary = await getSubjectPracticeProgressSummaryExpress({
+    uid: params.uid,
+    mirror: params.mirror,
+    db,
+    allowMemoryFallback: params.allowMemoryFallback,
+    useFirestoreDb: params.useFirestoreDb,
+    ttlMs: params.ttlMs
+  });
+  return summary.subjects.find(s => s.subjectId === params.subjectId);
+}
+
+export async function restartSubjectPracticeCycleExpress(params: {
+  uid: string;
+  subjectId: string;
+  nowIso: string;
+  mirror: MemoryMirror;
+  db?: Firestore;
+  useFirestoreDb: boolean;
+}): Promise<{ cycleNumber: number }> {
+  const db = params.db || adminDb;
+  if (params.useFirestoreDb) {
+    const cycleRef = db.collection('subjectPracticeCycles').doc(`${params.uid}_${params.subjectId}`);
+    return await db.runTransaction(async tx => {
+      const snap = await tx.get(cycleRef);
+      const prevCycleNumber = snap.exists ? Math.max(1, Number(snap.data()?.cycleNumber ?? 1)) : 1;
+      const nextCycleNumber = prevCycleNumber + 1;
+      tx.set(cycleRef, {
+        userId: params.uid,
+        subjectId: params.subjectId,
+        cycleNumber: nextCycleNumber,
+        answeredIds: [],
+        updatedAt: params.nowIso
+      });
+      return { cycleNumber: nextCycleNumber };
+    });
+  }
+
+  if (!params.mirror.practiceCycles[params.uid]) {
+    params.mirror.practiceCycles[params.uid] = {};
+  }
+  const prevCycleNumber = params.mirror.practiceCycles[params.uid][params.subjectId]?.cycleNumber ?? 1;
+  const nextCycleNumber = prevCycleNumber + 1;
+  params.mirror.practiceCycles[params.uid][params.subjectId] = {
+    cycleNumber: nextCycleNumber,
+    answeredIds: [],
+    updatedAt: params.nowIso
+  };
+  return { cycleNumber: nextCycleNumber };
+}
+
+export async function listFavouriteQuestionsExpress(params: {
+  uid: string;
+  subjectId?: string;
+  mirror: MemoryMirror;
+  db?: Firestore;
+  allowMemoryFallback: boolean;
+  useFirestoreDb: boolean;
+  ttlMs?: number;
+}): Promise<FavouriteQuestionItem[]> {
+  const db = params.db || adminDb;
+  let favDocs: Array<{ questionId: string; subjectId: string; createdAt: string }> = [];
+
+  if (params.useFirestoreDb) {
+    const snap = await db.collection('favouriteQuestions').where('userId', '==', params.uid).get();
+    favDocs = snap.docs
+      .map(d => {
+        const data = d.data() as Record<string, unknown>;
+        return {
+          questionId: String(data.questionId || '').trim(),
+          subjectId: String(data.subjectId || '').trim(),
+          createdAt: String(data.createdAt || '')
+        };
+      })
+      .filter(f => Boolean(f.questionId));
+  } else {
+    favDocs = [...(params.mirror.favourites[params.uid] || [])];
+  }
+
+  if (favDocs.length === 0) return [];
+
+  const allFull = await getAllQuestionsAuthoritative(
+    params.mirror,
+    db,
+    params.allowMemoryFallback,
+    params.useFirestoreDb,
+    { ttlMs: params.ttlMs }
+  );
+  const fullMap = new Map(allFull.map(q => [q.id, q]));
+
+  const hasSubjectFilter = Boolean(params.subjectId && params.subjectId !== 'all');
+  const out: FavouriteQuestionItem[] = [];
+  for (const fav of favDocs) {
+    const q = fullMap.get(fav.questionId);
+    if (!q || !isPublishedStatus(q.status)) continue;
+    if (hasSubjectFilter && q.subjectId !== params.subjectId) continue;
+    out.push({
+      ...sanitizeQuestionForClient(q),
+      status: 'published',
+      correctOptionIndex: q.correctOptionIndex,
+      explanationBn: q.explanationBn || '',
+      explanationEn: q.explanationEn || q.explanationBn || '',
+      legalReference: q.legalReference || '',
+      favouritedAt: fav.createdAt
+    });
+  }
+
+  out.sort(
+    (a, b) =>
+      String(b.favouritedAt || '').localeCompare(String(a.favouritedAt || '')) ||
+      a.id.localeCompare(b.id)
+  );
+  return out;
+}
+
+export async function addFavouriteQuestionExpress(params: {
+  uid: string;
+  questionId: string;
+  subjectId: string;
+  nowIso: string;
+  mirror: MemoryMirror;
+  db?: Firestore;
+  useFirestoreDb: boolean;
+}): Promise<void> {
+  const db = params.db || adminDb;
+  if (params.useFirestoreDb) {
+    await db
+      .collection('favouriteQuestions')
+      .doc(`${params.uid}_${params.questionId}`)
+      .set(
+        {
+          userId: params.uid,
+          questionId: params.questionId,
+          subjectId: params.subjectId,
+          createdAt: params.nowIso
+        },
+        { merge: true }
+      );
+    return;
+  }
+
+  const list = params.mirror.favourites[params.uid] || [];
+  if (!list.some(item => item.questionId === params.questionId)) {
+    params.mirror.favourites[params.uid] = [
+      { questionId: params.questionId, subjectId: params.subjectId, createdAt: params.nowIso },
+      ...list
+    ];
+  }
+}
+
+export async function removeFavouriteQuestionExpress(params: {
+  uid: string;
+  questionId: string;
+  mirror: MemoryMirror;
+  db?: Firestore;
+  useFirestoreDb: boolean;
+}): Promise<boolean> {
+  const db = params.db || adminDb;
+  if (params.useFirestoreDb) {
+    const ref = db.collection('favouriteQuestions').doc(`${params.uid}_${params.questionId}`);
+    const snap = await ref.get();
+    if (!snap.exists) return false;
+    await ref.delete();
+    return true;
+  }
+
+  const list = params.mirror.favourites[params.uid] || [];
+  const next = list.filter(item => item.questionId !== params.questionId);
+  const removed = next.length < list.length;
+  params.mirror.favourites[params.uid] = next;
+  return removed;
+}
+
 
