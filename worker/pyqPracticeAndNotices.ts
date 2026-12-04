@@ -390,70 +390,6 @@ export async function handlePyqPracticeAndNoticeRoutes(
       );
     }
 
-    const userClient = firestoreClient.withToken(authUser.idToken);
-    const { access, subCheck } = await resolveUserPackageAccessKeyless(
-      db,
-      userClient,
-      authUser,
-      env,
-      nowMs
-    );
-    if (!hasPackageCapability(access, 'pyqPractice')) {
-      throw new WorkerHttpError(
-        403,
-        'SUBSCRIPTION_REQUIRED',
-        getPackageAccessDenialMessage('pyqPractice', 'bn', subCheck.active)
-      );
-    }
-
-    const userClient = firestoreClient.withToken(authUser.idToken);
-    const { access, subCheck } = await resolveUserPackageAccessKeyless(
-      db,
-      userClient,
-      authUser,
-      env,
-      nowMs
-    );
-    if (!hasPackageCapability(access, 'pyqPractice')) {
-      throw new WorkerHttpError(
-        403,
-        'SUBSCRIPTION_REQUIRED',
-        getPackageAccessDenialMessage('pyqPractice', 'bn', subCheck.active)
-      );
-    }
-
-    const userClient = firestoreClient.withToken(authUser.idToken);
-    const { access, subCheck } = await resolveUserPackageAccessKeyless(
-      db,
-      userClient,
-      authUser,
-      env,
-      nowMs
-    );
-    if (!hasPackageCapability(access, 'pyqPractice')) {
-      throw new WorkerHttpError(
-        403,
-        'SUBSCRIPTION_REQUIRED',
-        getPackageAccessDenialMessage('pyqPractice', 'bn', subCheck.active)
-      );
-    }
-
-    const userClient = firestoreClient.withToken(authUser.idToken);
-    const { access, subCheck } = await resolveUserPackageAccessKeyless(
-      db,
-      userClient,
-      authUser,
-      env,
-      nowMs
-    );
-    if (!hasPackageCapability(access, 'pyqPractice')) {
-      throw new WorkerHttpError(
-        403,
-        'SUBSCRIPTION_REQUIRED',
-        getPackageAccessDenialMessage('pyqPractice', 'bn', subCheck.active)
-      );
-    }
-
     const aggRows = await db
       .prepare(
         `SELECT subject_id, exam_year, COUNT(*) AS cnt
@@ -1363,6 +1299,7 @@ export async function handlePyqPracticeAndNoticeRoutes(
       uid: authUser.uid,
       nowIso
     });
+
 
     const userClient = firestoreClient.withToken(authUser.idToken);
     const subCheck = await checkUserHasActiveSubscriptionKeyless(db, userClient, authUser.uid, nowMs);
