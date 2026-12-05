@@ -196,11 +196,15 @@ function getClientIp(request: Request): string {
   return 'unknown';
 }
 
-function generateSecureSessionId(nowMs: number): string {
-  const randomPart =
-    typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID().replace(/-/g, '').slice(0, 16)
-      : `${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 10)}`;
+export function generateSecureSessionId(nowMs: number): string {
+  // Use the platform CSPRNG only. Never fall back to Math.random for session credentials.
+  const randomPart = typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID().replace(/-/g, '')
+    : (() => {
+        const bytes = new Uint8Array(24);
+        crypto.getRandomValues(bytes);
+        return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+      })();
   return `sess_${nowMs}_${randomPart}`;
 }
 
