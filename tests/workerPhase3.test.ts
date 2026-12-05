@@ -830,10 +830,11 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite', async () => {
     // Advance server time 91 days -> subscription automatically reports inactive / expired!
     mockNow = baseNowMs + 91 * 86400 * 1000;
     const freshStudentToken = await makeToken('student_1', 's1@example.com', 'Student One', true, mockNow);
+    const freshStudentSess = await loginStudent(handler, env, freshStudentToken, 'Student One');
     const freshOwnerToken = await makeToken(OWNER_ADMIN_UID, OWNER_ADMIN_EMAIL, 'Khayrul Alam', true, mockNow);
     const subExpiredRes = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/subscriptions/active/student_1', {
-        headers: { Authorization: `Bearer ${freshStudentToken}`, 'X-Session-Id': s1Sess }
+        headers: { Authorization: `Bearer ${freshStudentToken}`, 'X-Session-Id': freshStudentSess }
       }),
       env
     );
