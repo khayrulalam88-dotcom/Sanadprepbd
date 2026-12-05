@@ -851,15 +851,9 @@ export async function checkUserHasActiveSubscriptionKeyless(
   activePackageId?: string | null;
   reason?: string;
 }> {
+  // Firestore is authoritative when reachable. Do not let a stale D1 active row
+  // bypass a revocation or a free-user status recorded in Firestore.
   const d1Sub = await getActiveSubscriptionD1(db, uid, nowMs);
-  if (d1Sub && new Date(d1Sub.expiresAt).getTime() > nowMs && d1Sub.status === 'active') {
-    return {
-      active: true,
-      activeSubscription: d1Sub,
-      activePackageId: d1Sub.packageId || null,
-      reason: 'D1_EDGE_CACHE'
-    };
-  }
 
   const restStatus = await checkUserHasActiveSubscriptionRest(userClient, uid, nowMs).catch(() => ({
     active: false,
@@ -894,11 +888,23 @@ export async function checkUserHasActiveSubscriptionKeyless(
     };
   }
 
+  // Firestore is unavailable: retain the D1 edge fallback only for a
+  // currently active, unexpired subscription. This preserves outage resilience
+  // without allowing D1 to override a healthy Firestore revocation.
+  if (d1Sub && d1Sub.status === 'active' && new Date(d1Sub.expiresAt).getTime() > nowMs) {
+    return {
+      active: true,
+      activeSubscription: d1Sub,
+      activePackageId: d1Sub.packageId || null,
+      reason: 'D1_EDGE_FALLBACK'
+    };
+  }
+
   return {
     active: false,
     activeSubscription: null,
     activePackageId: null,
-    reason: 'NO_ACTIVE_SUBSCRIPTION'
+    reason: 'FIRESTORE_UNAVAILABLE'
   };
 }
 
