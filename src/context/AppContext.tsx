@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useRef, ReactNode, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, ReactNode, useCallback, useMemo } from 'react';
 import { 
   Language, 
   AppScreen,
@@ -325,8 +325,8 @@ interface AppContextType {
   favourites: FavouriteQuestionItem[];
   favouriteQuestionIds: Set<string>;
   favouritesLoading: boolean;
-  refreshFavourites: () => Promise<void>;
-  toggleFavourite: (questionId: string) => Promise<{ success: boolean; isFavourited?: boolean; error?: string }>;
+  refreshFavourites: (options?: { silent?: boolean }) => Promise<void>;
+  toggleFavourite: (questionId: string, questionHint?: Question) => Promise<{ success: boolean; isFavourited?: boolean; error?: string }>;
   removeFavourite: (questionId: string) => Promise<{ success: boolean; error?: string }>;
 
   // Notices & Announcements
@@ -870,6 +870,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     percentage: 0
   });
   const [favourites, setFavourites] = useState<FavouriteQuestionItem[]>([]);
+  const favouritesRef = useRef<FavouriteQuestionItem[]>(favourites);
+  favouritesRef.current = favourites;
   const [favouritesLoading, setFavouritesLoading] = useState<boolean>(false);
 
   const getIdToken = async (): Promise<string | null> => {
@@ -2258,11 +2260,19 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   }, [answeredQuestions]);
 
   // Derive Active Subscription for Current User
-  const activeSubscription = (isLoggedIn && currentUser.uid)
-    ? (subscriptions.find(
-        s => s.userId === currentUser.uid && s.status === 'active' && !!s.expiresAt && new Date(s.expiresAt).getTime() > Date.now()
-      ) || null)
-    : null;
+  const activeSubscription = useMemo(
+    () =>
+      isLoggedIn && currentUser.uid
+        ? subscriptions.find(
+            s =>
+              s.userId === currentUser.uid &&
+              s.status === 'active' &&
+              !!s.expiresAt &&
+              new Date(s.expiresAt).getTime() > Date.now()
+          ) || null
+        : null,
+    [currentUser.uid, isLoggedIn, subscriptions]
+  );
 
   // Keep currentUser.subscriptionStatus synced with real subscription
   useEffect(() => {
@@ -2307,20 +2317,35 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   // Check if current user has active Pro access & explicit package capabilities
   const isOwnerAuthenticated = isLoggedIn && isVerifiedAdmin && isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser, verifiedSignInProvider));
-  const activePackageObj =
-    packages.find(p => p.id === (activeSubscription?.packageId || currentUser.activePackageId)) || null;
-  const packageAccess: PackageAccessProfile = evaluatePackageAccess({
-    isOwner: isOwnerAuthenticated,
-    activeSubscription,
-    activePackageId: currentUser.activePackageId,
-    packageObj: activePackageObj,
-    hasActiveFallback:
-      isLoggedIn &&
-      !!currentUser.uid &&
-      currentUser.subscriptionStatus === 'pro' &&
-      !!currentUser.subscriptionExpiresAt &&
-      new Date(currentUser.subscriptionExpiresAt).getTime() > Date.now()
-  });
+  const activePackageObj = useMemo(
+    () => packages.find(p => p.id === (activeSubscription?.packageId || currentUser.activePackageId)) || null,
+    [activeSubscription?.packageId, currentUser.activePackageId, packages]
+  );
+  const packageAccess: PackageAccessProfile = useMemo(
+    () =>
+      evaluatePackageAccess({
+        isOwner: isOwnerAuthenticated,
+        activeSubscription,
+        activePackageId: currentUser.activePackageId,
+        packageObj: activePackageObj,
+        hasActiveFallback:
+          isLoggedIn &&
+          !!currentUser.uid &&
+          currentUser.subscriptionStatus === 'pro' &&
+          !!currentUser.subscriptionExpiresAt &&
+          new Date(currentUser.subscriptionExpiresAt).getTime() > Date.now()
+      }),
+    [
+      activePackageObj,
+      activeSubscription,
+      currentUser.activePackageId,
+      currentUser.subscriptionExpiresAt,
+      currentUser.subscriptionStatus,
+      currentUser.uid,
+      isLoggedIn,
+      isOwnerAuthenticated
+    ]
+  );
   const hasCapability = useCallback(
     (capability: PackageCapabilityKey): boolean => hasPackageCapability(packageAccess, capability),
     [packageAccess]
@@ -2359,13 +2384,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
   };
 
-  const toggleLanguage = () => {
+  const toggleLanguage = useCallback(() => {
     setLanguage(prev => (prev === 'bn' ? 'en' : 'bn'));
-  };
+  }, []);
 
-  const t = (bnText: string, enText: string) => {
-    return language === 'bn' ? bnText : enText;
-  };
+  const t = useCallback(
+    (bnText: string, enText: string) => (language === 'bn' ? bnText : enText),
+    [language]
+  );
 
   const switchRole = (role: UserRole) => {
     if (
@@ -2385,15 +2411,18 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   // Open subscription modal with specific package pre-selected
-  const openSubscriptionModal = (packageId?: string) => {
-    if (packageId) {
-      const target = packages.find(p => p.id === packageId);
-      if (target) {
-        setSelectedPackageForPayment(target);
+  const openSubscriptionModal = useCallback(
+    (packageId?: string) => {
+      if (packageId) {
+        const target = packages.find(p => p.id === packageId);
+        if (target) {
+          setSelectedPackageForPayment(target);
+        }
       }
-    }
-    setShowPaymentModal(true);
-  };
+      setShowPaymentModal(true);
+    },
+    [packages]
+  );
 
   const handleAdminUnauthorized = () => {
     setIsVerifiedAdmin(false);
@@ -3423,26 +3452,34 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   );
 
   // Private Per-Student Favourite / Wishlist Questions
-  const favouriteQuestionIds = React.useMemo(
+  const favouriteQuestionIds = useMemo(
     () => new Set(favourites.map(item => item.questionId)),
     [favourites]
   );
 
-  const refreshFavourites = useCallback(async () => {
-    if (!isLoggedIn || !auth?.currentUser || !hasCapability('favourites')) {
-      setFavourites([]);
-      return;
-    }
-    setFavouritesLoading(true);
-    try {
-      const res = await apiFetchFavourites();
-      if (res.ok && res.data) {
-        setFavourites(res.data.favourites || []);
+  const refreshFavourites = useCallback(
+    async (options?: { silent?: boolean }) => {
+      if (!isLoggedIn || !auth?.currentUser || !hasCapability('favourites')) {
+        setFavourites([]);
+        return;
       }
-    } finally {
-      setFavouritesLoading(false);
-    }
-  }, [hasCapability, isLoggedIn]);
+      const showSpinner = !options?.silent && favouritesRef.current.length === 0;
+      if (showSpinner) {
+        setFavouritesLoading(true);
+      }
+      try {
+        const res = await apiFetchFavourites();
+        if (res.ok && res.data) {
+          setFavourites(res.data.favourites || []);
+        }
+      } finally {
+        if (showSpinner) {
+          setFavouritesLoading(false);
+        }
+      }
+    },
+    [hasCapability, isLoggedIn]
+  );
 
   const removeFavourite = useCallback(
     async (questionId: string): Promise<{ success: boolean; error?: string }> => {
@@ -3464,11 +3501,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       setFavourites(prev => prev.filter(item => item.questionId !== questionId));
       return { success: true };
     },
-    [hasCapability, isLoggedIn, isProSubscribed, language, openAuthGateModal, packages]
+    [hasCapability, isLoggedIn, isProSubscribed, language, openAuthGateModal, openSubscriptionModal, packages]
   );
 
   const toggleFavourite = useCallback(
-    async (questionId: string): Promise<{ success: boolean; isFavourited?: boolean; error?: string }> => {
+    async (
+      questionId: string,
+      questionHint?: Question
+    ): Promise<{ success: boolean; isFavourited?: boolean; error?: string }> => {
       if (!isLoggedIn || !auth?.currentUser) {
         openAuthGateModal('পছন্দের প্রশ্ন সংরক্ষণ করতে অনুগ্রহ করে প্রথমে লগইন করুন অথবা নতুন অ্যাকাউন্ট তৈরি করুন।');
         return { success: false, error: 'অনুগ্রহ করে প্রথমে লগইন করুন।' };
@@ -3493,7 +3533,35 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         }
         return { success: false, error: res.message || 'প্রিয় প্রশ্নে সংরক্ষণ করা যায়নি।' };
       }
-      await refreshFavourites();
+
+      const localQuestion = questionHint || questions.find(q => q.id === questionId);
+      if (localQuestion) {
+        const optimisticItem: FavouriteQuestionItem = {
+          questionId,
+          subjectId: res.data.subjectId || localQuestion.subjectId,
+          createdAt: res.data.favouritedAt || new Date().toISOString(),
+          bankType:
+            localQuestion.bankType === 'previous_year'
+              ? 'previous_year'
+              : res.data.bankType || 'general',
+          ...(localQuestion.examYear ? { examYear: localQuestion.examYear } : {}),
+          question: {
+            ...localQuestion,
+            correctOptionIndex:
+              typeof localQuestion.correctOptionIndex === 'number'
+                ? localQuestion.correctOptionIndex
+                : 0,
+            explanationBn: localQuestion.explanationBn || '',
+            explanationEn: localQuestion.explanationEn || ''
+          }
+        };
+        setFavourites(prev =>
+          prev.some(item => item.questionId === questionId) ? prev : [optimisticItem, ...prev]
+        );
+        void refreshFavourites({ silent: true });
+      } else {
+        await refreshFavourites({ silent: true });
+      }
       return { success: true, isFavourited: true };
     },
     [
@@ -3503,7 +3571,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       isProSubscribed,
       language,
       openAuthGateModal,
+      openSubscriptionModal,
       packages,
+      questions,
       refreshFavourites,
       removeFavourite
     ]

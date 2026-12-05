@@ -8,7 +8,9 @@ import { isSafeRefreshAllowedDuringExam } from '../lib/pwaHelpers';
 export const PWAStatusAndUpdateBanner: React.FC = () => {
   const { t, activeAttempt } = useApp();
   const isOnline = useOnlineStatus();
-  const { needRefresh, isUpdating, applyUpdate, dismissUpdate } = usePWAUpdate(activeAttempt?.status);
+  const { needRefresh, isUpdating, updateError, applyUpdate, dismissUpdate } = usePWAUpdate(
+    activeAttempt?.status
+  );
 
   const examInProgress = !isSafeRefreshAllowedDuringExam(activeAttempt?.status);
 
@@ -76,6 +78,12 @@ export const PWAStatusAndUpdateBanner: React.FC = () => {
                   'An exam attempt is currently in progress. Wait until you submit your exam before refreshing.'
                 )}
               </span>
+            </div>
+          )}
+
+          {updateError && (
+            <div className="p-2.5 rounded-xl bg-rose-950/70 border border-rose-400/50 text-rose-200 text-[11px] font-semibold">
+              {updateError}
             </div>
           )}
 

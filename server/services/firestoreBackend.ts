@@ -391,6 +391,22 @@ export interface MemoryMirror {
     >
   >;
   favourites: Record<string, Array<{ questionId: string; subjectId: string; createdAt: string }>>;
+  examQuestionSnapshots: Record<
+    string,
+    Array<Question & { examYear?: number | null; bankType?: 'general' | 'previous_year' }>
+  >;
+  examQuestionKeySnapshots: Record<
+    string,
+    Record<
+      string,
+      {
+        correctOptionIndex: number;
+        explanationBn: string;
+        explanationEn: string;
+        legalReference: string;
+      }
+    >
+  >;
 }
 
 export function createMemoryMirror(): MemoryMirror {
@@ -438,7 +454,9 @@ export function createMemoryMirror(): MemoryMirror {
     pushTokens: [],
     practiceProgress: {},
     practiceCycles: {},
-    favourites: {}
+    favourites: {},
+    examQuestionSnapshots: {},
+    examQuestionKeySnapshots: {}
   };
 }
 
@@ -2311,36 +2329,122 @@ export async function listFavouriteQuestionsExpress(params: {
 
   if (favDocs.length === 0) return [];
 
-  const allFull = await getAllQuestionsAuthoritative(
-    params.mirror,
-    db,
-    params.allowMemoryFallback,
-    params.useFirestoreDb,
-    { ttlMs: params.ttlMs }
-  );
-  const fullMap = new Map(allFull.map(q => [q.id, q]));
+  const [allFull, pyqPool] = await Promise.all([
+    getAllQuestionsAuthoritative(
+      params.mirror,
+      db,
+      params.allowMemoryFallback,
+      params.useFirestoreDb,
+      { ttlMs: params.ttlMs }
+    ),
+    params.useFirestoreDb
+      ? Promise.all([
+          db.collection('previousYearQuestions').get(),
+          db.collection('previousYearQuestionKeys').get()
+        ]).then(([qSnap, kSnap]) => {
+          const kMap = new Map<string, Record<string, unknown>>();
+          for (const d of kSnap.docs) kMap.set(d.id, d.data() as Record<string, unknown>);
+          return qSnap.docs.map(d => {
+            const raw = d.data() as Record<string, unknown>;
+            const k = kMap.get(d.id);
+            return {
+              ...raw,
+              id: d.id,
+              bankType: 'previous_year' as const,
+              sourceType: 'previous_year' as const,
+              examYear: Number(raw.examYear || 2012),
+              isDemoSample: false,
+              correctOptionIndex: Number(k?.correctOptionIndex ?? raw.correctOptionIndex ?? 0),
+              explanationBn: String(k?.explanationBn ?? raw.explanationBn ?? ''),
+              explanationEn: String(k?.explanationEn ?? raw.explanationEn ?? ''),
+              legalReference: String(k?.legalReference ?? raw.legalReference ?? '')
+            } as unknown as ServerQuestion;
+          });
+        }).catch(() => [] as ServerQuestion[])
+      : Promise.resolve(
+          (params.mirror.previousYearQuestions || []).map(p => ({
+            ...p,
+            bankType: 'previous_year' as const,
+            sourceType: 'previous_year' as const,
+            isDemoSample: false,
+            correctOptionIndex: p.correctOptionIndex ?? 0,
+            explanationBn: p.explanationBn || '',
+            explanationEn: p.explanationEn || p.explanationBn || ''
+          })) as unknown as ServerQuestion[]
+        )
+  ]);
+
+  const fullMap = new Map<string, ServerQuestion>();
+  for (const q of allFull) fullMap.set(q.id, q);
+  for (const p of pyqPool) {
+    if (!fullMap.has(p.id)) fullMap.set(p.id, p);
+  }
 
   const hasSubjectFilter = Boolean(params.subjectId && params.subjectId !== 'all');
   const out: FavouriteQuestionItem[] = [];
   for (const fav of favDocs) {
-    const q = fullMap.get(fav.questionId);
+    let q = fullMap.get(fav.questionId);
+    if (!q && params.useFirestoreDb) {
+      // Fallback: check examQuestionSnapshots + examQuestionKeySnapshots if question came from a snapshot exam
+      try {
+        const snapDocs = await db
+          .collection('examQuestionSnapshots')
+          .where('questionId', '==', fav.questionId)
+          .limit(1)
+          .get();
+        if (!snapDocs.empty) {
+          const sDoc = snapDocs.docs[0];
+          const sData = sDoc.data() as Record<string, unknown>;
+          const keySnap = await db.collection('examQuestionKeySnapshots').doc(sDoc.id).get();
+          const kData = keySnap.exists ? (keySnap.data() as Record<string, unknown>) : undefined;
+          q = {
+            id: fav.questionId,
+            subjectId: String(sData.subjectId || fav.subjectId || ''),
+            bankType: (sData.examYear ? 'previous_year' : 'general'),
+            examYear: typeof sData.examYear === 'number' ? sData.examYear : undefined,
+            questionBn: String(sData.questionBn || ''),
+            questionEn: String(sData.questionEn || sData.questionBn || ''),
+            optionsBn: Array.isArray(sData.optionsBn) ? sData.optionsBn.map(String) : [],
+            optionsEn: Array.isArray(sData.optionsEn) ? sData.optionsEn.map(String) : [],
+            legalReference: String(kData?.legalReference ?? sData.legalReference ?? ''),
+            difficulty: (sData.difficulty === 'easy' || sData.difficulty === 'hard' ? sData.difficulty : 'medium'),
+            status: 'published',
+            isDemoSample: false,
+            createdAt: String(sData.createdAt || fav.createdAt || ''),
+            updatedAt: String(sData.updatedAt || fav.createdAt || ''),
+            correctOptionIndex: Number(kData?.correctOptionIndex ?? 0),
+            explanationBn: String(kData?.explanationBn ?? ''),
+            explanationEn: String(kData?.explanationEn ?? kData?.explanationBn ?? '')
+          };
+        }
+      } catch {
+        // Ignore snapshot lookup failures
+      }
+    }
     if (!q || !isPublishedStatus(q.status)) continue;
     if (hasSubjectFilter && q.subjectId !== params.subjectId) continue;
+    const sanitized = sanitizeQuestionForClient(q);
     out.push({
-      ...sanitizeQuestionForClient(q),
-      status: 'published',
-      correctOptionIndex: q.correctOptionIndex,
-      explanationBn: q.explanationBn || '',
-      explanationEn: q.explanationEn || q.explanationBn || '',
-      legalReference: q.legalReference || '',
-      favouritedAt: fav.createdAt
+      questionId: q.id,
+      subjectId: q.subjectId,
+      createdAt: fav.createdAt,
+      bankType: q.bankType || (q.examYear ? 'previous_year' : 'general'),
+      examYear: q.examYear,
+      question: {
+        ...sanitized,
+        status: 'published',
+        correctOptionIndex: q.correctOptionIndex,
+        explanationBn: q.explanationBn || '',
+        explanationEn: q.explanationEn || q.explanationBn || '',
+        legalReference: q.legalReference || ''
+      }
     });
   }
 
   out.sort(
     (a, b) =>
-      String(b.favouritedAt || '').localeCompare(String(a.favouritedAt || '')) ||
-      a.id.localeCompare(b.id)
+      String(b.createdAt || '').localeCompare(String(a.createdAt || '')) ||
+      a.questionId.localeCompare(b.questionId)
   );
   return out;
 }
@@ -2402,5 +2506,245 @@ export async function removeFavouriteQuestionExpress(params: {
   params.mirror.favourites[params.uid] = next;
   return removed;
 }
+
+export async function saveExamSnapshotsExpress(params: {
+  examId: string;
+  items: Array<
+    ServerQuestion & {
+      examYear?: number | null;
+      bankType?: 'general' | 'previous_year';
+    }
+  >;
+  mirror: MemoryMirror;
+  db?: Firestore;
+  useFirestoreDb: boolean;
+  allowMemoryFallback: boolean;
+}): Promise<void> {
+  const db = params.db || adminDb;
+  if (params.useFirestoreDb) {
+    const writes: Array<{
+      col: string;
+      docId: string;
+      data: Record<string, unknown>;
+    }> = [];
+    for (let idx = 0; idx < params.items.length; idx++) {
+      const q = params.items[idx];
+      const snapshotId = `${params.examId}__${q.id}`;
+      const resolvedBankType: 'general' | 'previous_year' =
+        q.bankType || (typeof q.examYear === 'number' ? 'previous_year' : 'general');
+      writes.push(
+        {
+          col: 'examQuestionSnapshots',
+          docId: snapshotId,
+          data: {
+            examId: params.examId,
+            questionId: q.id,
+            bankType: resolvedBankType,
+            examYear: typeof q.examYear === 'number' ? q.examYear : null,
+            subjectId: q.subjectId,
+            topicId: q.topicId ?? null,
+            sortOrder: idx,
+            questionBn: q.questionBn,
+            questionEn: q.questionEn || q.questionBn,
+            optionsBn: [...q.optionsBn],
+            optionsEn: [...(q.optionsEn?.length === 4 ? q.optionsEn : q.optionsBn)],
+            legalReference: q.legalReference ?? '',
+            difficulty: q.difficulty,
+            status: q.status,
+            createdAt: q.createdAt,
+            updatedAt: q.updatedAt
+          }
+        },
+        {
+          col: 'examQuestionKeySnapshots',
+          docId: snapshotId,
+          data: {
+            examId: params.examId,
+            questionId: q.id,
+            bankType: resolvedBankType,
+            examYear: typeof q.examYear === 'number' ? q.examYear : null,
+            subjectId: q.subjectId,
+            correctOptionIndex: q.correctOptionIndex,
+            explanationBn: q.explanationBn ?? '',
+            explanationEn: q.explanationEn ?? q.explanationBn ?? '',
+            legalReference: q.legalReference ?? ''
+          }
+        }
+      );
+    }
+
+    for (let i = 0; i < writes.length; i += 400) {
+      const batch = db.batch();
+      for (const w of writes.slice(i, i + 400)) {
+        batch.set(db.collection(w.col).doc(w.docId), w.data);
+      }
+      await batch.commit();
+    }
+    return;
+  }
+
+  if (!params.allowMemoryFallback) {
+    throw new Error('FIRESTORE_UNAVAILABLE');
+  }
+
+  params.mirror.examQuestionSnapshots[params.examId] = params.items.map(q => {
+    const sanitized = sanitizeQuestionForClient(q);
+    const resolvedBankType: 'general' | 'previous_year' =
+      q.bankType || (typeof q.examYear === 'number' ? 'previous_year' : 'general');
+    return {
+      ...sanitized,
+      bankType: resolvedBankType,
+      sourceType: resolvedBankType,
+      ...(typeof q.examYear === 'number' ? { examYear: q.examYear } : {})
+    };
+  });
+  const keyRecs: Record<
+    string,
+    {
+      correctOptionIndex: number;
+      explanationBn: string;
+      explanationEn: string;
+      legalReference: string;
+    }
+  > = {};
+  for (const q of params.items) {
+    keyRecs[q.id] = {
+      correctOptionIndex: q.correctOptionIndex,
+      explanationBn: q.explanationBn ?? '',
+      explanationEn: q.explanationEn ?? q.explanationBn ?? '',
+      legalReference: q.legalReference ?? ''
+    };
+  }
+  params.mirror.examQuestionKeySnapshots[params.examId] = keyRecs;
+}
+
+export async function loadExamSnapshotQuestionsExpress(params: {
+  examId: string;
+  expectedQuestionIds?: string[];
+  mirror: MemoryMirror;
+  db?: Firestore;
+  useFirestoreDb: boolean;
+  allowMemoryFallback: boolean;
+}): Promise<Question[]> {
+  const db = params.db || adminDb;
+  if (params.useFirestoreDb) {
+    const snap = await db
+      .collection('examQuestionSnapshots')
+      .where('examId', '==', params.examId)
+      .get();
+    const docs = snap.docs
+      .map(d => ({ id: d.id, ...(d.data() as Record<string, unknown>) }))
+      .sort((a, b) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0));
+
+    return docs.map(raw => {
+      const qId = String(raw.questionId ?? '').trim() || raw.id.replace(`${params.examId}__`, '');
+      const parsedYear =
+        typeof raw.examYear === 'number' && Number.isInteger(raw.examYear)
+          ? raw.examYear
+          : undefined;
+      const bankType: 'general' | 'previous_year' =
+        raw.bankType === 'previous_year' || parsedYear !== undefined ? 'previous_year' : 'general';
+      return sanitizeQuestionForClient({
+        id: qId,
+        subjectId: String(raw.subjectId ?? ''),
+        ...(typeof raw.topicId === 'string' && raw.topicId.trim()
+          ? { topicId: raw.topicId.trim() }
+          : {}),
+        bankType,
+        sourceType: bankType,
+        ...(parsedYear !== undefined ? { examYear: parsedYear } : {}),
+        questionBn: String(raw.questionBn ?? ''),
+        questionEn: String(raw.questionEn ?? raw.questionBn ?? ''),
+        optionsBn: Array.isArray(raw.optionsBn) ? raw.optionsBn.map(String) : [],
+        optionsEn: Array.isArray(raw.optionsEn) ? raw.optionsEn.map(String) : [],
+        legalReference: String(raw.legalReference ?? ''),
+        difficulty:
+          raw.difficulty === 'easy' || raw.difficulty === 'hard' ? raw.difficulty : 'medium',
+        status:
+          raw.status === 'draft' || raw.status === 'reviewed' ? raw.status : 'published',
+        isDemoSample: false,
+        createdAt: String(raw.createdAt ?? ''),
+        updatedAt: String(raw.updatedAt ?? '')
+      });
+    });
+  }
+
+  if (!params.allowMemoryFallback) {
+    return [];
+  }
+
+  const stored = params.mirror.examQuestionSnapshots[params.examId] || [];
+  if (stored.length > 0) {
+    return stored.map(sanitizeQuestionForClient);
+  }
+  return [];
+}
+
+export async function loadExamSnapshotQuestionsAndKeysExpress(params: {
+  examId: string;
+  expectedQuestionIds?: string[];
+  mirror: MemoryMirror;
+  db?: Firestore;
+  useFirestoreDb: boolean;
+  allowMemoryFallback: boolean;
+}): Promise<ServerQuestion[]> {
+  const db = params.db || adminDb;
+  const sanitized = await loadExamSnapshotQuestionsExpress(params);
+  if (sanitized.length === 0) return [];
+
+  const keyMap = new Map<
+    string,
+    {
+      correctOptionIndex: number;
+      explanationBn: string;
+      explanationEn: string;
+      legalReference: string;
+    }
+  >();
+
+  if (params.useFirestoreDb) {
+    const keySnap = await db
+      .collection('examQuestionKeySnapshots')
+      .where('examId', '==', params.examId)
+      .get();
+    for (const d of keySnap.docs) {
+      const k = d.data() as Record<string, unknown>;
+      const qId = String(k.questionId ?? '').trim() || d.id.replace(`${params.examId}__`, '');
+      if (
+        typeof k.correctOptionIndex === 'number' &&
+        Number.isInteger(k.correctOptionIndex) &&
+        k.correctOptionIndex >= 0 &&
+        k.correctOptionIndex <= 3
+      ) {
+        keyMap.set(qId, {
+          correctOptionIndex: k.correctOptionIndex,
+          explanationBn: String(k.explanationBn ?? ''),
+          explanationEn: String(k.explanationEn ?? k.explanationBn ?? ''),
+          legalReference: String(k.legalReference ?? '')
+        });
+      }
+    }
+  } else if (params.allowMemoryFallback) {
+    const memKeys = params.mirror.examQuestionKeySnapshots[params.examId] || {};
+    for (const [qId, k] of Object.entries(memKeys)) {
+      keyMap.set(qId, k);
+    }
+  }
+
+  return sanitized.map(q => {
+    const kRec = keyMap.get(q.id);
+    if (!kRec) {
+      throw new Error('QUESTION_KEYS_UNAVAILABLE: Authoritative snapshot answer keys unavailable.');
+    }
+    return {
+      ...q,
+      correctOptionIndex: kRec.correctOptionIndex,
+      explanationBn: kRec.explanationBn,
+      explanationEn: kRec.explanationEn,
+      legalReference: kRec.legalReference || q.legalReference || ''
+    };
+  });
+}
+
 
 

@@ -307,7 +307,10 @@ export async function handleExamsAndResultsRoutes(
     }
 
     let examQuestions: SanitizedQuestion[];
-    if (exam.questionSource === 'previous_year_snapshot') {
+    if (
+      exam.questionSource === 'previous_year_snapshot' ||
+      exam.questionSource === 'unified_snapshot'
+    ) {
       examQuestions = await loadExamSnapshotQuestions(
         db,
         userClient,
@@ -548,7 +551,10 @@ export async function handleExamsAndResultsRoutes(
       : exam.questionIds || [];
 
     let authoritativeQuestions: ServerQuestion[] = [];
-    if (exam.questionSource === 'previous_year_snapshot') {
+    if (
+      exam.questionSource === 'previous_year_snapshot' ||
+      exam.questionSource === 'unified_snapshot'
+    ) {
       authoritativeQuestions = await loadExamSnapshotQuestionsAndKeys(
         db,
         userClient,

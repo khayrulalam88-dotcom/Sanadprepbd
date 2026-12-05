@@ -46,8 +46,8 @@ import {
 import { Question, QuestionDifficulty, QuestionStatus, Exam, SubscriptionPackage, ExamDateConfig } from '../types';
 import { BulkImportModal } from './BulkImportModal';
 import { EditUserModal, EditableUserData } from './EditUserModal';
-import { AdminCreateExamModal } from './AdminCreateExamModal';
-import { PreviousYearQuestionBankAdmin } from './PreviousYearQuestionBankAdmin';
+import { AdminCreateExamModal, type AdminCreateExamModalContext } from './AdminCreateExamModal';
+import { UnifiedQuestionBankAdmin, type UnifiedQuestionBankCreatorContext } from './UnifiedQuestionBankAdmin';
 import { AdminDiscountsTab } from './AdminDiscountsTab';
 import { AdminNoticesTab } from './AdminNoticesTab';
 import { auth, OWNER_ADMIN_EMAIL, isVerifiedOwnerAccount, resolveFrontendOwnerAdminUid } from '../lib/firebase';
@@ -324,6 +324,7 @@ export const AdminPanel: React.FC = () => {
   // Admin Question Bank Exam Creator states
   const [showAdminCreateExamModal, setShowAdminCreateExamModal] = useState<boolean>(false);
   const [adminSelectedQuestionIds, setAdminSelectedQuestionIds] = useState<string[]>([]);
+  const [adminCreateExamContext, setAdminCreateExamContext] = useState<AdminCreateExamModalContext | undefined>(undefined);
   const [adminCheckedQuestions, setAdminCheckedQuestions] = useState<Set<string>>(new Set());
 
   // Rejection modal
@@ -984,19 +985,7 @@ export const AdminPanel: React.FC = () => {
             }`}
           >
             <FileQuestion className="w-4 h-4" />
-            <span>{t('প্রশ্ন সম্ভার (Bank)', 'Question Bank')}</span>
-          </button>
-        )}
-
-        {isAdmin && (
-          <button
-            onClick={() => setActiveTab('previous_year_bank')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'previous_year_bank' ? 'bg-[#102A43] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <History className="w-4 h-4" />
-            <span>{t('বিগত বছরের ব্যাংক (২০১২+)', 'Previous Year Bank (2012+)')}</span>
+            <span>{t('সমন্বিত প্রশ্ন সম্ভার (Bank)', 'Unified Question Bank')}</span>
           </button>
         )}
 
@@ -2181,8 +2170,19 @@ export const AdminPanel: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 6: Questions Bank */}
-      {activeTab === 'questions' && (
+      {/* TAB 6: Questions Bank (Unified for Owner Admin, scoped fallback for question_manager) */}
+      {activeTab === 'questions' && isAdmin && (
+        <UnifiedQuestionBankAdmin
+          initialSource="all"
+          onOpenModelTestCreator={(selectedIds: string[], ctx?: UnifiedQuestionBankCreatorContext) => {
+            setAdminSelectedQuestionIds(selectedIds);
+            setAdminCreateExamContext(ctx);
+            setShowAdminCreateExamModal(true);
+          }}
+        />
+      )}
+
+      {activeTab === 'questions' && !isAdmin && (
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3 flex-1">
@@ -2528,9 +2528,16 @@ export const AdminPanel: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 6B: Previous Year Question Bank (2012 Onward, Owner Admin Only) */}
+      {/* TAB 6B: Legacy Previous Year Tab alias -> Unified Bank filtered to Previous Year */}
       {activeTab === 'previous_year_bank' && isAdmin && (
-        <PreviousYearQuestionBankAdmin />
+        <UnifiedQuestionBankAdmin
+          initialSource="previous_year"
+          onOpenModelTestCreator={(selectedIds: string[], ctx?: UnifiedQuestionBankCreatorContext) => {
+            setAdminSelectedQuestionIds(selectedIds);
+            setAdminCreateExamContext(ctx);
+            setShowAdminCreateExamModal(true);
+          }}
+        />
       )}
 
       {/* TAB 7: Exams */}
@@ -2569,6 +2576,7 @@ export const AdminPanel: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setAdminSelectedQuestionIds([]);
+                  setAdminCreateExamContext(undefined);
                   setShowAdminCreateExamModal(true);
                 }}
                 className="px-5 py-3 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-black text-xs sm:text-sm transition flex items-center gap-2 cursor-pointer shadow-sm"
@@ -2598,6 +2606,7 @@ export const AdminPanel: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setAdminSelectedQuestionIds([]);
+                  setAdminCreateExamContext(undefined);
                   setShowAdminCreateExamModal(true);
                 }}
                 className="px-4 py-2.5 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] text-xs font-bold transition flex items-center gap-1.5 shrink-0 cursor-pointer shadow-xs"
@@ -3181,8 +3190,12 @@ export const AdminPanel: React.FC = () => {
       {/* Admin Question Bank Model Test Creator Modal */}
       <AdminCreateExamModal
         isOpen={showAdminCreateExamModal}
-        onClose={() => setShowAdminCreateExamModal(false)}
+        onClose={() => {
+          setShowAdminCreateExamModal(false);
+          setAdminCreateExamContext(undefined);
+        }}
         preSelectedQuestionIds={adminSelectedQuestionIds}
+        initialContext={adminCreateExamContext}
       />
 
       {/* Full Package Details Editor Modal */}

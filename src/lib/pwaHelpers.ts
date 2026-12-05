@@ -122,3 +122,88 @@ export async function clearStaleStaticCachesOnly(
     return [];
   }
 }
+
+export interface SafeSwUpdateRegistrationLike {
+  waiting?: { postMessage: (msg: unknown) => void } | null;
+  update?: () => Promise<unknown>;
+}
+
+export interface SafeSwUpdateParams {
+  activeAttemptStatus?: string | null;
+  isOffline?: boolean;
+  registration?: SafeSwUpdateRegistrationLike | null;
+  updateSW?: ((reloadPage?: boolean) => Promise<void>) | null;
+  hasTriggeredReload: () => boolean;
+  triggerReload: () => void;
+  fallbackDelayMs?: number;
+  scheduleTimer?: (cb: () => void, ms: number) => ReturnType<typeof setTimeout>;
+}
+
+export interface SafeSwUpdateResult {
+  started: boolean;
+  reason?: 'exam_in_progress' | 'offline' | 'error';
+  message?: string;
+}
+
+/**
+ * Coordinates PWA updates safely without pre-purging active precache buckets
+ * before SKIP_WAITING + controllerchange completes.
+ */
+export async function executeSafeServiceWorkerUpdate(
+  params: SafeSwUpdateParams
+): Promise<SafeSwUpdateResult> {
+  if (!isSafeRefreshAllowedDuringExam(params.activeAttemptStatus)) {
+    return {
+      started: false,
+      reason: 'exam_in_progress',
+      message: 'চলমান পরীক্ষা শেষ না হওয়া পর্যন্ত অ্যাপ রিলোড করা যাবে না।'
+    };
+  }
+
+  if (params.isOffline) {
+    return {
+      started: false,
+      reason: 'offline',
+      message: buildOfflineActionMessage('general')
+    };
+  }
+
+  const schedule = params.scheduleTimer || setTimeout;
+  const fallbackMs = params.fallbackDelayMs ?? 1600;
+
+  try {
+    let postedSkipWaiting = false;
+
+    if (params.registration?.waiting) {
+      params.registration.waiting.postMessage({ type: 'SKIP_WAITING' });
+      postedSkipWaiting = true;
+    }
+
+    if (params.updateSW) {
+      await params.updateSW(true);
+      postedSkipWaiting = true;
+    } else if (!postedSkipWaiting && params.registration?.update) {
+      await params.registration.update();
+      if (params.registration.waiting) {
+        params.registration.waiting.postMessage({ type: 'SKIP_WAITING' });
+        postedSkipWaiting = true;
+      }
+    }
+
+    // Guarded fallback in case controllerchange is delayed or suppressed in standalone PWA shells
+    schedule(() => {
+      if (!params.hasTriggeredReload() && isSafeRefreshAllowedDuringExam(params.activeAttemptStatus)) {
+        params.triggerReload();
+      }
+    }, fallbackMs);
+
+    return { started: true };
+  } catch {
+    return {
+      started: false,
+      reason: 'error',
+      message: 'আপডেট চালু করা যায়নি। অনুগ্রহ করে পেজটি ম্যানুয়ালি রিফ্রেশ করুন।'
+    };
+  }
+}
+

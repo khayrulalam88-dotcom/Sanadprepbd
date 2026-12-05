@@ -19,6 +19,7 @@ import {
   type AuditLog,
   type D1Database,
   type D1PreparedStatement,
+  type D1Result,
   type DecodedAuthUser,
   type StudentSession,
   type UserSubscription,
@@ -1304,7 +1305,7 @@ interface PracticeQuestionRow {
   updated_at: string;
 }
 
-function rowToPracticeSanitizedQuestion(row: PracticeQuestionRow): PublicSanitizedQuestion {
+function rowToPracticeSanitizedQuestion(row: PracticeQuestionRow): SubjectPracticeQueueItem {
   let optionsBn: string[] = [];
   let optionsEn: string[] = [];
   try {
@@ -1320,6 +1321,8 @@ function rowToPracticeSanitizedQuestion(row: PracticeQuestionRow): PublicSanitiz
   return {
     id: row.id,
     subjectId: row.subject_id,
+    bankType: 'general',
+    sourceType: 'general',
     questionBn: row.question_bn,
     questionEn: row.question_en || row.question_bn,
     optionsBn,
@@ -1343,6 +1346,63 @@ function parseJsonStringArray(raw: string | null | undefined): string[] {
   } catch {
     return [];
   }
+}
+
+function isMissingD1SchemaError(err: unknown): boolean {
+  const msg = String((err as { message?: string })?.message || err || '');
+  return /no such table|no such column/i.test(msg);
+}
+
+const ensuredPhase2Dbs = new WeakSet<D1Database>();
+
+export async function ensurePhase2TablesD1(db: D1Database): Promise<void> {
+  if (ensuredPhase2Dbs.has(db)) return;
+  const statements = [
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS edge_subject_practice_progress (
+         user_id TEXT NOT NULL,
+         subject_id TEXT NOT NULL,
+         question_id TEXT NOT NULL,
+         last_selected_option INTEGER NOT NULL,
+         is_correct INTEGER NOT NULL,
+         first_answered_at TEXT NOT NULL,
+         last_answered_at TEXT NOT NULL,
+         attempt_count INTEGER NOT NULL DEFAULT 1,
+         PRIMARY KEY (user_id, question_id)
+       )`
+    ),
+    db.prepare(
+      `CREATE INDEX IF NOT EXISTS idx_practice_progress_user_sub
+         ON edge_subject_practice_progress (user_id, subject_id, last_answered_at DESC)`
+    ),
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS edge_subject_practice_cycles (
+         user_id TEXT NOT NULL,
+         subject_id TEXT NOT NULL,
+         cycle_number INTEGER NOT NULL DEFAULT 1,
+         answered_ids_json TEXT NOT NULL DEFAULT '[]',
+         updated_at TEXT NOT NULL,
+         PRIMARY KEY (user_id, subject_id)
+       )`
+    ),
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS edge_favourite_questions (
+         user_id TEXT NOT NULL,
+         question_id TEXT NOT NULL,
+         subject_id TEXT NOT NULL DEFAULT '',
+         created_at TEXT NOT NULL,
+         PRIMARY KEY (user_id, question_id)
+       )`
+    ),
+    db.prepare(
+      `CREATE INDEX IF NOT EXISTS idx_favourites_user_sub
+         ON edge_favourite_questions (user_id, subject_id, created_at DESC)`
+    )
+  ];
+  for (const stmt of statements) {
+    await stmt.run();
+  }
+  ensuredPhase2Dbs.add(db);
 }
 
 export async function getSubjectPracticeProgressSummaryD1(
@@ -1371,13 +1431,13 @@ export async function getSubjectPracticeProgressSummaryD1(
   const uniqueMap = new Map<string, { uniqueAnswered: number; correctCount: number }>();
   const cycleMap = new Map<string, { cycleNumber: number; answeredIds: string[] }>();
 
-  try {
+  const readUserStats = async () => {
     const [progressRes, cycleRes] = await Promise.all([
       db
         .prepare(
           `SELECT q.subject_id AS subject_id,
                   COUNT(DISTINCT p.question_id) AS unique_cnt,
-                  COALESCE(SUM(CASE WHEN p.last_is_correct = 1 THEN 1 ELSE 0 END), 0) AS correct_cnt
+                  COALESCE(SUM(CASE WHEN p.is_correct = 1 THEN 1 ELSE 0 END), 0) AS correct_cnt
            FROM edge_subject_practice_progress p
            INNER JOIN question_bank_cache q
              ON q.id = p.question_id AND q.status = 'published'
@@ -1395,21 +1455,33 @@ export async function getSubjectPracticeProgressSummaryD1(
         .bind(userId)
         .all<{ subject_id: string; cycle_number: number; answered_ids_json: string }>()
     ]);
+    return { progressRes, cycleRes };
+  };
 
-    for (const row of progressRes.results) {
+  try {
+    let stats;
+    try {
+      stats = await readUserStats();
+    } catch (err) {
+      if (!isMissingD1SchemaError(err)) throw err;
+      await ensurePhase2TablesD1(db);
+      stats = await readUserStats();
+    }
+
+    for (const row of stats.progressRes.results) {
       uniqueMap.set(row.subject_id, {
         uniqueAnswered: Number(row.unique_cnt ?? 0),
         correctCount: Number(row.correct_cnt ?? 0)
       });
     }
-    for (const row of cycleRes.results) {
+    for (const row of stats.cycleRes.results) {
       cycleMap.set(row.subject_id, {
         cycleNumber: Math.max(1, Number(row.cycle_number ?? 1)),
         answeredIds: parseJsonStringArray(row.answered_ids_json)
       });
     }
   } catch {
-    // Gracefully return zero progress if 0006 migration has not run in legacy test harnesses
+    // Gracefully return zero progress if a legacy read-only test harness blocks DDL
   }
 
   const subjects: SubjectPracticeProgressSummary[] = [];
@@ -1471,37 +1543,49 @@ export async function getSubjectPracticeQueueD1(
   cycleRemainingCount: number;
   isCycleComplete: boolean;
 }> {
-  const [allRows, uniqueRows, cycleRow] = await Promise.all([
-    db
-      .prepare(
-        `SELECT id, subject_id, question_bn, question_en,
-                options_bn_json, options_en_json, legal_reference,
-                difficulty, status, is_demo_sample, created_at, updated_at
-         FROM question_bank_cache
-         WHERE subject_id = ?1 AND status = 'published'
-         ORDER BY id ASC`
-      )
-      .bind(subjectId)
-      .all<PracticeQuestionRow>(),
-    db
-      .prepare(
-        `SELECT p.question_id
-         FROM edge_subject_practice_progress p
-         INNER JOIN question_bank_cache q
-           ON q.id = p.question_id AND q.status = 'published'
-         WHERE p.user_id = ?1 AND q.subject_id = ?2`
-      )
-      .bind(userId, subjectId)
-      .all<{ question_id: string }>(),
-    db
-      .prepare(
-        `SELECT cycle_number, answered_ids_json
-         FROM edge_subject_practice_cycles
-         WHERE user_id = ?1 AND subject_id = ?2`
-      )
-      .bind(userId, subjectId)
-      .first<{ cycle_number: number; answered_ids_json: string }>()
-  ]);
+  const allRows = await db
+    .prepare(
+      `SELECT id, subject_id, question_bn, question_en,
+              options_bn_json, options_en_json, legal_reference,
+              difficulty, status, is_demo_sample, created_at, updated_at
+       FROM question_bank_cache
+       WHERE subject_id = ?1 AND status = 'published'
+       ORDER BY id ASC`
+    )
+    .bind(subjectId)
+    .all<PracticeQuestionRow>();
+
+  const readUserQueueMeta = async () =>
+    Promise.all([
+      db
+        .prepare(
+          `SELECT p.question_id
+           FROM edge_subject_practice_progress p
+           INNER JOIN question_bank_cache q
+             ON q.id = p.question_id AND q.status = 'published'
+           WHERE p.user_id = ?1 AND q.subject_id = ?2`
+        )
+        .bind(userId, subjectId)
+        .all<{ question_id: string }>(),
+      db
+        .prepare(
+          `SELECT cycle_number, answered_ids_json
+           FROM edge_subject_practice_cycles
+           WHERE user_id = ?1 AND subject_id = ?2`
+        )
+        .bind(userId, subjectId)
+        .first<{ cycle_number: number; answered_ids_json: string }>()
+    ]);
+
+  let uniqueRows: D1Result<{ question_id: string }> = { results: [], success: true, meta: {} };
+  let cycleRow: { cycle_number: number; answered_ids_json: string } | null = null;
+  try {
+    [uniqueRows, cycleRow] = await readUserQueueMeta();
+  } catch (err) {
+    if (!isMissingD1SchemaError(err)) throw err;
+    await ensurePhase2TablesD1(db);
+    [uniqueRows, cycleRow] = await readUserQueueMeta();
+  }
 
   const publishedIds = new Set(allRows.results.map(r => r.id));
   const rawCycleIds = parseJsonStringArray(cycleRow?.answered_ids_json);
@@ -1539,47 +1623,58 @@ export async function recordSubjectPracticeAnswerD1(
   }
 ): Promise<SubjectPracticeProgressSummary | undefined> {
   const { userId, subjectId, questionId, selectedOption, isCorrect, nowIso } = params;
-  const existingCycle = await db
-    .prepare(
-      `SELECT cycle_number, answered_ids_json
-       FROM edge_subject_practice_cycles
-       WHERE user_id = ?1 AND subject_id = ?2`
-    )
-    .bind(userId, subjectId)
-    .first<{ cycle_number: number; answered_ids_json: string }>();
 
-  const nextCycleNumber = Math.max(1, Number(existingCycle?.cycle_number ?? 1));
-  const cycleIds = parseJsonStringArray(existingCycle?.answered_ids_json);
-  if (!cycleIds.includes(questionId)) {
-    cycleIds.push(questionId);
+  const executeWrite = async () => {
+    const existingCycle = await db
+      .prepare(
+        `SELECT cycle_number, answered_ids_json
+         FROM edge_subject_practice_cycles
+         WHERE user_id = ?1 AND subject_id = ?2`
+      )
+      .bind(userId, subjectId)
+      .first<{ cycle_number: number; answered_ids_json: string }>();
+
+    const nextCycleNumber = Math.max(1, Number(existingCycle?.cycle_number ?? 1));
+    const cycleIds = parseJsonStringArray(existingCycle?.answered_ids_json);
+    if (!cycleIds.includes(questionId)) {
+      cycleIds.push(questionId);
+    }
+
+    await db.batch([
+      db
+        .prepare(
+          `INSERT INTO edge_subject_practice_progress (
+             user_id, subject_id, question_id, last_selected_option, is_correct,
+             first_answered_at, last_answered_at, attempt_count
+           ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, 1)
+           ON CONFLICT(user_id, question_id) DO UPDATE SET
+             subject_id = excluded.subject_id,
+             last_answered_at = excluded.last_answered_at,
+             attempt_count = edge_subject_practice_progress.attempt_count + 1,
+             last_selected_option = excluded.last_selected_option,
+             is_correct = excluded.is_correct`
+        )
+        .bind(userId, subjectId, questionId, selectedOption, isCorrect ? 1 : 0, nowIso),
+      db
+        .prepare(
+          `INSERT INTO edge_subject_practice_cycles (
+             user_id, subject_id, cycle_number, answered_ids_json, updated_at
+           ) VALUES (?1, ?2, ?3, ?4, ?5)
+           ON CONFLICT(user_id, subject_id) DO UPDATE SET
+             answered_ids_json = excluded.answered_ids_json,
+             updated_at = excluded.updated_at`
+        )
+        .bind(userId, subjectId, nextCycleNumber, JSON.stringify(cycleIds), nowIso)
+    ]);
+  };
+
+  try {
+    await executeWrite();
+  } catch (err) {
+    if (!isMissingD1SchemaError(err)) throw err;
+    await ensurePhase2TablesD1(db);
+    await executeWrite();
   }
-
-  await db.batch([
-    db
-      .prepare(
-        `INSERT INTO edge_subject_practice_progress (
-           user_id, question_id, subject_id, first_answered_at, last_answered_at,
-           attempts_count, last_selected_option, last_is_correct
-         ) VALUES (?1, ?2, ?3, ?4, ?4, 1, ?5, ?6)
-         ON CONFLICT(user_id, question_id) DO UPDATE SET
-           subject_id = excluded.subject_id,
-           last_answered_at = excluded.last_answered_at,
-           attempts_count = edge_subject_practice_progress.attempts_count + 1,
-           last_selected_option = excluded.last_selected_option,
-           last_is_correct = excluded.last_is_correct`
-      )
-      .bind(userId, questionId, subjectId, nowIso, selectedOption, isCorrect ? 1 : 0),
-    db
-      .prepare(
-        `INSERT INTO edge_subject_practice_cycles (
-           user_id, subject_id, cycle_number, answered_ids_json, updated_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5)
-         ON CONFLICT(user_id, subject_id) DO UPDATE SET
-           answered_ids_json = excluded.answered_ids_json,
-           updated_at = excluded.updated_at`
-      )
-      .bind(userId, subjectId, nextCycleNumber, JSON.stringify(cycleIds), nowIso)
-  ]);
 
   const summary = await getSubjectPracticeProgressSummaryD1(db, userId);
   return summary.subjects.find(s => s.subjectId === subjectId);
@@ -1589,37 +1684,136 @@ export async function restartSubjectPracticeCycleD1(
   db: D1Database,
   params: { userId: string; subjectId: string; nowIso: string }
 ): Promise<{ cycleNumber: number }> {
-  const existing = await db
-    .prepare(
-      `SELECT cycle_number FROM edge_subject_practice_cycles
-       WHERE user_id = ?1 AND subject_id = ?2`
-    )
-    .bind(params.userId, params.subjectId)
-    .first<{ cycle_number: number }>();
+  const executeRestart = async () => {
+    const existing = await db
+      .prepare(
+        `SELECT cycle_number FROM edge_subject_practice_cycles
+         WHERE user_id = ?1 AND subject_id = ?2`
+      )
+      .bind(params.userId, params.subjectId)
+      .first<{ cycle_number: number }>();
 
-  const nextCycle = Math.max(1, Number(existing?.cycle_number ?? 1)) + 1;
-  await db
-    .prepare(
-      `INSERT INTO edge_subject_practice_cycles (
-         user_id, subject_id, cycle_number, answered_ids_json, updated_at
-       ) VALUES (?1, ?2, ?3, '[]', ?4)
-       ON CONFLICT(user_id, subject_id) DO UPDATE SET
-         cycle_number = excluded.cycle_number,
-         answered_ids_json = '[]',
-         updated_at = excluded.updated_at`
-    )
-    .bind(params.userId, params.subjectId, nextCycle, params.nowIso)
-    .run();
+    const nextCycle = Math.max(1, Number(existing?.cycle_number ?? 1)) + 1;
+    await db
+      .prepare(
+        `INSERT INTO edge_subject_practice_cycles (
+           user_id, subject_id, cycle_number, answered_ids_json, updated_at
+         ) VALUES (?1, ?2, ?3, '[]', ?4)
+         ON CONFLICT(user_id, subject_id) DO UPDATE SET
+           cycle_number = excluded.cycle_number,
+           answered_ids_json = '[]',
+           updated_at = excluded.updated_at`
+      )
+      .bind(params.userId, params.subjectId, nextCycle, params.nowIso)
+      .run();
 
-  return { cycleNumber: nextCycle };
+    return { cycleNumber: nextCycle };
+  };
+
+  try {
+    return await executeRestart();
+  } catch (err) {
+    if (!isMissingD1SchemaError(err)) throw err;
+    await ensurePhase2TablesD1(db);
+    return executeRestart();
+  }
 }
 
-interface JoinedFavouriteRow extends PracticeQuestionRow {
-  favourited_at: string;
+interface FavBaseRow {
+  question_id: string;
+  subject_id: string;
+  created_at: string;
+}
+
+interface JoinedGeneralFavRow extends PracticeQuestionRow {
   correct_option_index: number | null;
   explanation_bn: string | null;
   explanation_en: string | null;
   key_legal_reference: string | null;
+}
+
+interface JoinedPyqFavRow {
+  id: string;
+  exam_year: number;
+  subject_id: string;
+  question_bn: string;
+  question_en: string;
+  options_bn_json: string;
+  options_en_json: string;
+  legal_reference: string;
+  difficulty: 'easy' | 'medium' | 'hard';
+  status: 'draft' | 'reviewed' | 'published';
+  created_at: string;
+  updated_at: string;
+  correct_option_index: number | null;
+  explanation_bn: string | null;
+  explanation_en: string | null;
+  key_legal_reference: string | null;
+}
+
+interface JoinedSnapshotFavRow {
+  question_id: string;
+  exam_year: number | null;
+  subject_id: string;
+  payload_json: string;
+  created_at: string;
+  correct_option_index: number | null;
+  explanation_bn: string | null;
+  explanation_en: string | null;
+  key_legal_reference: string | null;
+}
+
+export async function resolveQuestionForFavouriteD1(
+  db: D1Database,
+  questionId: string
+): Promise<{ id: string; subjectId: string; status: string; bankType: 'general' | 'previous_year' | 'snapshot'; examYear?: number } | null> {
+  const gen = await db
+    .prepare(`SELECT id, subject_id, status FROM question_bank_cache WHERE id = ?1`)
+    .bind(questionId)
+    .first<{ id: string; subject_id: string; status: string }>();
+  if (gen) {
+    return { id: gen.id, subjectId: gen.subject_id, status: gen.status, bankType: 'general' };
+  }
+
+  try {
+    const pyq = await db
+      .prepare(`SELECT id, subject_id, status, exam_year FROM previous_year_questions_cache WHERE id = ?1`)
+      .bind(questionId)
+      .first<{ id: string; subject_id: string; status: string; exam_year: number }>();
+    if (pyq) {
+      return {
+        id: pyq.id,
+        subjectId: pyq.subject_id,
+        status: pyq.status,
+        bankType: 'previous_year',
+        examYear: Number(pyq.exam_year)
+      };
+    }
+  } catch {
+    // Table may not exist in minimal pre-0004 harnesses
+  }
+
+  try {
+    const snap = await db
+      .prepare(
+        `SELECT question_id, subject_id, exam_year FROM edge_exam_question_snapshots WHERE question_id = ?1 LIMIT 1`
+      )
+      .bind(questionId)
+      .first<{ question_id: string; subject_id: string; exam_year: number | null }>();
+    if (snap) {
+      return {
+        id: snap.question_id,
+        subjectId: snap.subject_id,
+        status: 'published',
+        bankType: 'snapshot',
+        ...(snap.exam_year ? { examYear: Number(snap.exam_year) } : {})
+      };
+    }
+  } catch {
+    // Table may not exist in minimal harnesses
+  }
+
+  return null;
 }
 
 export async function listFavouriteQuestionsD1(
@@ -1628,71 +1822,259 @@ export async function listFavouriteQuestionsD1(
   subjectId?: string
 ): Promise<FavouriteQuestionItem[]> {
   const hasSubject = Boolean(subjectId && subjectId !== 'all');
-  const query = `
-    SELECT q.id, q.subject_id, q.question_bn, q.question_en,
-           q.options_bn_json, q.options_en_json, q.legal_reference,
-           q.difficulty, q.status, q.is_demo_sample, q.created_at, q.updated_at,
-           f.created_at AS favourited_at,
-           k.correct_option_index, k.explanation_bn, k.explanation_en,
-           k.legal_reference AS key_legal_reference
-    FROM edge_favourite_questions f
-    INNER JOIN question_bank_cache q
-      ON q.id = f.question_id AND q.status = 'published'
-    LEFT JOIN question_keys_cache k
-      ON k.question_id = q.id
-    WHERE f.user_id = ?1 ${hasSubject ? 'AND q.subject_id = ?2' : ''}
-    ORDER BY f.created_at DESC, q.id ASC
-  `;
-  const stmt = hasSubject
-    ? db.prepare(query).bind(userId, subjectId!)
-    : db.prepare(query).bind(userId);
-  const res = await stmt.all<JoinedFavouriteRow>();
 
-  return res.results.map(row => {
-    const base = rowToPracticeSanitizedQuestion(row);
-    const rawCorrect = row.correct_option_index;
-    const correctOptionIndex =
-      typeof rawCorrect === 'number' && Number.isInteger(rawCorrect) && rawCorrect >= 0 && rawCorrect <= 3
-        ? rawCorrect
-        : 0;
-    return {
-      ...base,
-      legalReference: base.legalReference || row.key_legal_reference || '',
-      correctOptionIndex,
-      explanationBn: row.explanation_bn || '',
-      explanationEn: row.explanation_en || row.explanation_bn || '',
-      favouritedAt: row.favourited_at
-    };
-  });
+  const fetchFavRows = async () =>
+    db
+      .prepare(
+        `SELECT question_id, subject_id, created_at
+         FROM edge_favourite_questions
+         WHERE user_id = ?1
+         ORDER BY created_at DESC, question_id ASC`
+      )
+      .bind(userId)
+      .all<FavBaseRow>();
+
+  let favRes: D1Result<FavBaseRow>;
+  try {
+    favRes = await fetchFavRows();
+  } catch (err) {
+    if (!isMissingD1SchemaError(err)) throw err;
+    await ensurePhase2TablesD1(db);
+    favRes = await fetchFavRows();
+  }
+
+  if (favRes.results.length === 0) return [];
+  const favIds = Array.from(new Set(favRes.results.map(r => r.question_id)));
+
+  // Hydrate from all 3 sources: General QB, PYQ QB (2012+), and Exam Snapshots
+  const hydratedMap = new Map<
+    string,
+    {
+      bankType: 'general' | 'previous_year' | 'snapshot';
+      examYear?: number;
+      question: FavouriteQuestionItem['question'];
+    }
+  >();
+
+  for (let i = 0; i < favIds.length; i += 80) {
+    const chunk = favIds.slice(i, i + 80);
+    const placeholders = chunk.map((_, idx) => `?${idx + 1}`).join(', ');
+
+    // 1. General Question Bank
+    const genRes = await db
+      .prepare(
+        `SELECT q.id, q.subject_id, q.question_bn, q.question_en,
+                q.options_bn_json, q.options_en_json, q.legal_reference,
+                q.difficulty, q.status, q.is_demo_sample, q.created_at, q.updated_at,
+                k.correct_option_index, k.explanation_bn, k.explanation_en,
+                k.legal_reference AS key_legal_reference
+         FROM question_bank_cache q
+         LEFT JOIN question_keys_cache k ON k.question_id = q.id
+         WHERE q.id IN (${placeholders}) AND q.status = 'published'`
+      )
+      .bind(...chunk)
+      .all<JoinedGeneralFavRow>();
+
+    for (const row of genRes.results) {
+      const base = rowToPracticeSanitizedQuestion(row);
+      const rawCorrect = row.correct_option_index;
+      const correctOptionIndex =
+        typeof rawCorrect === 'number' && Number.isInteger(rawCorrect) && rawCorrect >= 0 && rawCorrect <= 3
+          ? rawCorrect
+          : 0;
+      hydratedMap.set(row.id, {
+        bankType: 'general',
+        question: {
+          ...base,
+          legalReference: base.legalReference || row.key_legal_reference || '',
+          correctOptionIndex,
+          explanationBn: row.explanation_bn || '',
+          explanationEn: row.explanation_en || row.explanation_bn || ''
+        }
+      });
+    }
+
+    // 2. Previous Year Question Bank (for IDs not found in General QB)
+    const missingForPyq = chunk.filter(id => !hydratedMap.has(id));
+    if (missingForPyq.length > 0) {
+      try {
+        const pyqPlaceholders = missingForPyq.map((_, idx) => `?${idx + 1}`).join(', ');
+        const pyqRes = await db
+          .prepare(
+            `SELECT p.id, p.exam_year, p.subject_id, p.question_bn, p.question_en,
+                    p.options_bn_json, p.options_en_json, p.legal_reference,
+                    p.difficulty, p.status, p.created_at, p.updated_at,
+                    k.correct_option_index, k.explanation_bn, k.explanation_en,
+                    k.legal_reference AS key_legal_reference
+             FROM previous_year_questions_cache p
+             LEFT JOIN previous_year_question_keys_cache k ON k.question_id = p.id
+             WHERE p.id IN (${pyqPlaceholders}) AND p.status = 'published'`
+          )
+          .bind(...missingForPyq)
+          .all<JoinedPyqFavRow>();
+
+        for (const row of pyqRes.results) {
+          const optionsBn = parseJsonStringArray(row.options_bn_json);
+          const optionsEnRaw = parseJsonStringArray(row.options_en_json);
+          const optionsEn = optionsEnRaw.length === 4 ? optionsEnRaw : optionsBn;
+          const rawCorrect = row.correct_option_index;
+          const correctOptionIndex =
+            typeof rawCorrect === 'number' && Number.isInteger(rawCorrect) && rawCorrect >= 0 && rawCorrect <= 3
+              ? rawCorrect
+              : 0;
+          hydratedMap.set(row.id, {
+            bankType: 'previous_year',
+            examYear: Number(row.exam_year),
+            question: {
+              id: row.id,
+              subjectId: row.subject_id,
+              bankType: 'previous_year',
+              sourceType: 'previous_year',
+              examYear: Number(row.exam_year),
+              questionBn: row.question_bn,
+              questionEn: row.question_en || row.question_bn,
+              optionsBn,
+              optionsEn,
+              legalReference: row.legal_reference || row.key_legal_reference || '',
+              difficulty: row.difficulty,
+              status: 'published',
+              isDemoSample: false,
+              createdAt: row.created_at,
+              updatedAt: row.updated_at,
+              correctOptionIndex,
+              explanationBn: row.explanation_bn || '',
+              explanationEn: row.explanation_en || row.explanation_bn || ''
+            }
+          });
+        }
+      } catch {
+        // Ignore if PYQ tables unavailable
+      }
+    }
+
+    // 3. Immutable Exam Question Snapshots (for any snapshot-only IDs)
+    const missingForSnap = chunk.filter(id => !hydratedMap.has(id));
+    if (missingForSnap.length > 0) {
+      try {
+        const snapPlaceholders = missingForSnap.map((_, idx) => `?${idx + 1}`).join(', ');
+        const snapRes = await db
+          .prepare(
+            `SELECT s.question_id, s.exam_year, s.subject_id, s.payload_json, s.created_at,
+                    k.correct_option_index, k.explanation_bn, k.explanation_en,
+                    k.legal_reference AS key_legal_reference
+             FROM edge_exam_question_snapshots s
+             LEFT JOIN edge_exam_question_key_snapshots k ON k.snapshot_id = s.snapshot_id
+             WHERE s.question_id IN (${snapPlaceholders})`
+          )
+          .bind(...missingForSnap)
+          .all<JoinedSnapshotFavRow>();
+
+        for (const row of snapRes.results) {
+          if (hydratedMap.has(row.question_id)) continue;
+          const payload = safeJsonParse<Record<string, unknown>>(row.payload_json) || {};
+          const optionsBn = Array.isArray(payload.optionsBn) ? payload.optionsBn.map(String) : [];
+          const optionsEnRaw = Array.isArray(payload.optionsEn) ? payload.optionsEn.map(String) : [];
+          const rawCorrect = row.correct_option_index;
+          const correctOptionIndex =
+            typeof rawCorrect === 'number' && Number.isInteger(rawCorrect) && rawCorrect >= 0 && rawCorrect <= 3
+              ? rawCorrect
+              : 0;
+          const examYear = row.exam_year ? Number(row.exam_year) : undefined;
+          hydratedMap.set(row.question_id, {
+            bankType: examYear ? 'previous_year' : 'snapshot',
+            ...(examYear ? { examYear } : {}),
+            question: {
+              id: row.question_id,
+              subjectId: row.subject_id || String(payload.subjectId || ''),
+              bankType: examYear ? 'previous_year' : 'general',
+              sourceType: examYear ? 'previous_year' : 'general',
+              ...(examYear ? { examYear } : {}),
+              questionBn: String(payload.questionBn || ''),
+              questionEn: String(payload.questionEn || payload.questionBn || ''),
+              optionsBn,
+              optionsEn: optionsEnRaw.length === 4 ? optionsEnRaw : optionsBn,
+              legalReference: String(payload.legalReference || row.key_legal_reference || ''),
+              difficulty:
+                payload.difficulty === 'easy' || payload.difficulty === 'hard' ? payload.difficulty : 'medium',
+              status: 'published',
+              isDemoSample: false,
+              createdAt: String(payload.createdAt || row.created_at),
+              updatedAt: String(payload.updatedAt || row.created_at),
+              correctOptionIndex,
+              explanationBn: row.explanation_bn || '',
+              explanationEn: row.explanation_en || row.explanation_bn || ''
+            }
+          });
+        }
+      } catch {
+        // Ignore if snapshot tables unavailable
+      }
+    }
+  }
+
+  const out: FavouriteQuestionItem[] = [];
+  for (const fav of favRes.results) {
+    const resolved = hydratedMap.get(fav.question_id);
+    if (!resolved) continue;
+    if (hasSubject && resolved.question.subjectId !== subjectId) continue;
+    out.push({
+      questionId: fav.question_id,
+      subjectId: resolved.question.subjectId,
+      createdAt: fav.created_at,
+      bankType: resolved.bankType,
+      ...(resolved.examYear ? { examYear: resolved.examYear } : {}),
+      question: resolved.question
+    });
+  }
+  return out;
 }
 
 export async function addFavouriteQuestionD1(
   db: D1Database,
   params: { userId: string; questionId: string; subjectId: string; nowIso: string }
 ): Promise<void> {
-  await db
-    .prepare(
-      `INSERT INTO edge_favourite_questions (user_id, question_id, subject_id, created_at)
-       VALUES (?1, ?2, ?3, ?4)
-       ON CONFLICT(user_id, question_id) DO UPDATE SET
-         subject_id = excluded.subject_id`
-    )
-    .bind(params.userId, params.questionId, params.subjectId, params.nowIso)
-    .run();
+  const execInsert = async () => {
+    await db
+      .prepare(
+        `INSERT INTO edge_favourite_questions (user_id, question_id, subject_id, created_at)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(user_id, question_id) DO UPDATE SET
+           subject_id = excluded.subject_id`
+      )
+      .bind(params.userId, params.questionId, params.subjectId, params.nowIso)
+      .run();
+  };
+  try {
+    await execInsert();
+  } catch (err) {
+    if (!isMissingD1SchemaError(err)) throw err;
+    await ensurePhase2TablesD1(db);
+    await execInsert();
+  }
 }
 
 export async function removeFavouriteQuestionD1(
   db: D1Database,
   params: { userId: string; questionId: string }
 ): Promise<boolean> {
-  const res = await db
-    .prepare(
-      `DELETE FROM edge_favourite_questions
-       WHERE user_id = ?1 AND question_id = ?2`
-    )
-    .bind(params.userId, params.questionId)
-    .run();
-  return Number(res.meta?.changes ?? 0) > 0;
+  const execDelete = async () => {
+    const res = await db
+      .prepare(
+        `DELETE FROM edge_favourite_questions
+         WHERE user_id = ?1 AND question_id = ?2`
+      )
+      .bind(params.userId, params.questionId)
+      .run();
+    return Number(res.meta?.changes ?? 0) > 0;
+  };
+  try {
+    return await execDelete();
+  } catch (err) {
+    if (!isMissingD1SchemaError(err)) throw err;
+    await ensurePhase2TablesD1(db);
+    return execDelete();
+  }
 }
+
 
 

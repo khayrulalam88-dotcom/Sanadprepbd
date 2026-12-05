@@ -27,6 +27,7 @@ import {
   listPackagesCacheD1,
   recordSubjectPracticeAnswerD1,
   removeFavouriteQuestionD1,
+  resolveQuestionForFavouriteD1,
   resolveUserPackageAccessKeyless,
   restartSubjectPracticeCycleD1,
   upsertExamsBatchD1,
@@ -644,7 +645,10 @@ export async function handlePhase2Routes(
       }
 
       let examQuestions: SanitizedQuestion[];
-      if (targetExam.questionSource === 'previous_year_snapshot') {
+      if (
+        targetExam.questionSource === 'previous_year_snapshot' ||
+        targetExam.questionSource === 'unified_snapshot'
+      ) {
         const allSnapshots = await loadExamSnapshotQuestions(
           db,
           userClient,
@@ -696,7 +700,8 @@ export async function handlePhase2Routes(
       return { status: 200, payload: { questions: examQuestions, total } };
     }
 
-    if (!isOwner) {
+    const paidOnly = url.searchParams.get('paidOnly') === 'true' || url.searchParams.get('paidOnly') === '1';
+    if (paidOnly && !isOwner) {
       const { access, subCheck } = await resolveUserPackageAccessKeyless(
         db,
         userClient,
@@ -897,7 +902,12 @@ export async function handlePhase2Routes(
       );
     }
 
-    await ensureSanitizedQuestionsSyncedD1(db, userClient, { ttlMs, nowMs, isOwner });
+    await ensureSanitizedQuestionsSyncedD1(db, userClient, {
+      ttlMs,
+      nowMs,
+      isOwner,
+      allowEmptyOnForbidden: true
+    });
     const queue = await getSubjectPracticeQueueD1(db, authUser.uid, subjectId, requestedLimit);
 
     return {
@@ -954,8 +964,8 @@ export async function handlePhase2Routes(
       status: 200,
       payload: {
         success: true,
-        cycleNumber: restarted.cycleNumber,
-        ...queue
+        ...queue,
+        cycleNumber: restarted.cycleNumber
       }
     };
   }
@@ -1177,15 +1187,53 @@ export async function handlePhase2Routes(
       throw new WorkerHttpError(400, 'INVALID_REQUEST', 'Valid questionId is required.');
     }
 
+    let resolvedMeta: {
+      id: string;
+      subjectId: string;
+      status: string;
+      bankType: 'general' | 'previous_year' | 'snapshot';
+      examYear?: number;
+    } | null = null;
+
     const qMeta = await getSanitizedQuestionMeta(db, userClient, questionId);
-    if (!qMeta || qMeta.status !== 'published') {
+    if (qMeta) {
+      resolvedMeta = {
+        id: qMeta.id,
+        subjectId: qMeta.subjectId,
+        status: qMeta.status,
+        bankType: 'general'
+      };
+    }
+
+    if (!resolvedMeta) {
+      resolvedMeta = await resolveQuestionForFavouriteD1(db, questionId);
+    }
+
+    if (!resolvedMeta) {
+      try {
+        const pyqDoc = await userClient.getDocument<Record<string, unknown>>('previousYearQuestions', questionId);
+        if (pyqDoc) {
+          resolvedMeta = {
+            id: pyqDoc.id || questionId,
+            subjectId: String(pyqDoc.subjectId || ''),
+            status: pyqDoc.status === 'draft' || pyqDoc.status === 'reviewed' ? pyqDoc.status : 'published',
+            bankType: 'previous_year',
+            ...(typeof pyqDoc.examYear === 'number' ? { examYear: pyqDoc.examYear } : {})
+          };
+        }
+      } catch {
+        // Ignore Firestore read denials or missing docs
+      }
+    }
+
+    if (!resolvedMeta || resolvedMeta.status !== 'published') {
       throw new WorkerHttpError(404, 'QUESTION_NOT_FOUND', 'Question not found.');
     }
 
     await addFavouriteQuestionD1(db, {
       userId: authUser.uid,
-      questionId: qMeta.id,
-      subjectId: qMeta.subjectId,
+      questionId: resolvedMeta.id,
+      subjectId: resolvedMeta.subjectId,
       nowIso
     });
 
@@ -1193,8 +1241,10 @@ export async function handlePhase2Routes(
       status: 200,
       payload: {
         success: true,
-        questionId: qMeta.id,
-        subjectId: qMeta.subjectId,
+        questionId: resolvedMeta.id,
+        subjectId: resolvedMeta.subjectId,
+        bankType: resolvedMeta.bankType,
+        ...(resolvedMeta.examYear ? { examYear: resolvedMeta.examYear } : {}),
         favouritedAt: nowIso
       }
     };

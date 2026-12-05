@@ -1,6 +1,12 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { apiFetchPracticeQueue } from '../lib/api';
+import {
+  QUESTIONS_PER_PAGE,
+  paginateQuestions,
+  readPersistedPracticePage,
+  writePersistedPracticePage
+} from '../lib/questionPagination';
 import { getPackageAccessDenialMessage } from '../utils/packageAccess';
 import type { Question, SubjectPracticeQueueResponse } from '../types';
 import {
@@ -8,6 +14,8 @@ import {
   ArrowRight,
   BookOpen,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Crown,
   Heart,
   HelpCircle,
@@ -34,6 +42,7 @@ export const PracticeScreen: React.FC = () => {
     language,
     t,
     subjects,
+    currentUser,
     selectedSubjectForPractice,
     setActiveScreen,
     isLoggedIn,
@@ -53,14 +62,20 @@ export const PracticeScreen: React.FC = () => {
     selectedSubjectForPractice?.id || subjects[0]?.id || 'sub_cpc'
   );
   const [queueData, setQueueData] = useState<SubjectPracticeQueueResponse | null>(null);
-  const [queueIndex, setQueueIndex] = useState<number>(0);
+  const [pageIndex, setPageIndex] = useState<number>(0);
+  const [questionInPageIndex, setQuestionInPageIndex] = useState<number>(0);
   const [loadingQueue, setLoadingQueue] = useState<boolean>(false);
   const [queueError, setQueueError] = useState<string | null>(null);
   const [checkingOption, setCheckingOption] = useState<number | null>(null);
-  const [feedback, setFeedback] = useState<CheckedFeedback | null>(null);
+  const [checkedById, setCheckedById] = useState<Record<string, CheckedFeedback>>({});
   const [actionError, setActionError] = useState<string | null>(null);
   const [restartingCycle, setRestartingCycle] = useState<boolean>(false);
   const [togglingFavId, setTogglingFavId] = useState<string | null>(null);
+
+  const tRef = useRef(t);
+  tRef.current = t;
+  const userIdRef = useRef(currentUser?.uid);
+  userIdRef.current = currentUser?.uid;
 
   useEffect(() => {
     if (selectedSubjectForPractice?.id) {
@@ -74,29 +89,38 @@ export const PracticeScreen: React.FC = () => {
   const canPracticeSubjects = hasCapability('subjectPractice');
 
   const loadSubjectQueue = useCallback(
-    async (subjectId: string) => {
-      if (!isLoggedIn || !hasCapability('subjectPractice')) {
+    async (subjectId: string, options?: { preserveChecked?: boolean; resetPage?: boolean }) => {
+      if (!isLoggedIn || !canPracticeSubjects) {
         setQueueData(null);
         setLoadingQueue(false);
         return;
       }
       setLoadingQueue(true);
       setQueueError(null);
-      setFeedback(null);
       setActionError(null);
-      setQueueIndex(0);
+      if (!options?.preserveChecked) {
+        setCheckedById({});
+      }
 
-      const res = await apiFetchPracticeQueue(subjectId, 25);
+      const res = await apiFetchPracticeQueue(subjectId, 500);
       if (res.ok && res.data) {
+        const fetchedList = res.data.questions || [];
+        const savedPage = options?.resetPage
+          ? 0
+          : readPersistedPracticePage(subjectId, userIdRef.current);
+        const clampedSlice = paginateQuestions(fetchedList, savedPage, QUESTIONS_PER_PAGE);
         setQueueData(res.data);
+        setPageIndex(clampedSlice.pageIndex);
+        setQuestionInPageIndex(0);
       } else {
         setQueueError(
-          res.message || t('অনুশীলনের প্রশ্ন লোড করা যায়নি।', 'Failed to load practice queue.')
+          res.message ||
+            tRef.current('অনুশীলনের প্রশ্ন লোড করা যায়নি।', 'Failed to load practice queue.')
         );
       }
       setLoadingQueue(false);
     },
-    [hasCapability, isLoggedIn, t]
+    [canPracticeSubjects, isLoggedIn]
   );
 
   useEffect(() => {
@@ -104,6 +128,35 @@ export const PracticeScreen: React.FC = () => {
       void loadSubjectQueue(activeSubject.id);
     }
   }, [activeSubject?.id, loadSubjectQueue]);
+
+  const currentQuestions = queueData?.questions || [];
+  const pageSlice = useMemo(
+    () => paginateQuestions(currentQuestions, pageIndex, QUESTIONS_PER_PAGE),
+    [currentQuestions, pageIndex]
+  );
+  const safeQuestionInPageIndex =
+    pageSlice.items.length > 0
+      ? Math.min(Math.max(0, questionInPageIndex), pageSlice.items.length - 1)
+      : 0;
+  const currentQuestion: Question | undefined = pageSlice.items[safeQuestionInPageIndex];
+  const globalQuestionNumber = pageSlice.startNumber + safeQuestionInPageIndex;
+
+  const goToPage = useCallback(
+    (targetPageIndex: number, targetQuestionIndexInPage = 0) => {
+      const nextSlice = paginateQuestions(currentQuestions, targetPageIndex, QUESTIONS_PER_PAGE);
+      setPageIndex(nextSlice.pageIndex);
+      setQuestionInPageIndex(
+        nextSlice.items.length > 0
+          ? Math.min(Math.max(0, targetQuestionIndexInPage), nextSlice.items.length - 1)
+          : 0
+      );
+      setActionError(null);
+      if (activeSubject?.id) {
+        writePersistedPracticePage(activeSubject.id, nextSlice.pageIndex, currentUser?.uid);
+      }
+    },
+    [activeSubject?.id, currentQuestions, currentUser?.uid]
+  );
 
   if (!isLoggedIn) {
     return (
@@ -181,8 +234,7 @@ export const PracticeScreen: React.FC = () => {
   }
 
   const subjectProgress = activeSubject ? getSubjectProgress(activeSubject.id) : null;
-  const currentQuestions = queueData?.questions || [];
-  const currentQuestion: Question | undefined = currentQuestions[queueIndex];
+  const feedback = currentQuestion ? checkedById[currentQuestion.id] || null : null;
   const isCycleDone =
     !loadingQueue &&
     Boolean(queueData) &&
@@ -196,7 +248,8 @@ export const PracticeScreen: React.FC = () => {
     setCheckingOption(optIdx);
     setActionError(null);
 
-    const res = await checkPracticeAnswer(currentQuestion.id, optIdx);
+    const targetId = currentQuestion.id;
+    const res = await checkPracticeAnswer(targetId, optIdx);
     setCheckingOption(null);
 
     if (!res.success || res.correctOptionIndex === undefined) {
@@ -204,14 +257,17 @@ export const PracticeScreen: React.FC = () => {
       return;
     }
 
-    setFeedback({
-      selectedOption: optIdx,
-      isCorrect: Boolean(res.isCorrect),
-      correctOptionIndex: res.correctOptionIndex,
-      explanationBn: res.explanationBn || '',
-      explanationEn: res.explanationEn || '',
-      legalReference: res.legalReference || currentQuestion.legalReference || ''
-    });
+    setCheckedById(prev => ({
+      ...prev,
+      [targetId]: {
+        selectedOption: optIdx,
+        isCorrect: Boolean(res.isCorrect),
+        correctOptionIndex: res.correctOptionIndex!,
+        explanationBn: res.explanationBn || '',
+        explanationEn: res.explanationEn || '',
+        legalReference: res.legalReference || currentQuestion.legalReference || ''
+      }
+    }));
 
     if (res.subjectProgress) {
       setQueueData(prev =>
@@ -229,16 +285,29 @@ export const PracticeScreen: React.FC = () => {
     }
   };
 
-  const handleNextQuestion = async () => {
+  const handlePrevQuestion = () => {
     setActionError(null);
-    if (queueIndex + 1 < currentQuestions.length) {
-      setFeedback(null);
-      setQueueIndex(prev => prev + 1);
+    if (safeQuestionInPageIndex > 0) {
+      setQuestionInPageIndex(prev => Math.max(0, prev - 1));
       return;
     }
+    if (pageSlice.hasPrevPage) {
+      goToPage(pageSlice.pageIndex - 1, QUESTIONS_PER_PAGE - 1);
+    }
+  };
 
+  const handleNextQuestion = async () => {
+    setActionError(null);
+    if (safeQuestionInPageIndex + 1 < pageSlice.items.length) {
+      setQuestionInPageIndex(prev => prev + 1);
+      return;
+    }
+    if (pageSlice.hasNextPage) {
+      goToPage(pageSlice.pageIndex + 1, 0);
+      return;
+    }
     if (activeSubject) {
-      await loadSubjectQueue(activeSubject.id);
+      await loadSubjectQueue(activeSubject.id, { resetPage: true });
     }
   };
 
@@ -254,15 +323,16 @@ export const PracticeScreen: React.FC = () => {
       setRestartingCycle(false);
       return;
     }
-    await loadSubjectQueue(activeSubject.id);
+    writePersistedPracticePage(activeSubject.id, 0, currentUser?.uid);
+    await loadSubjectQueue(activeSubject.id, { resetPage: true });
     setRestartingCycle(false);
   };
 
-  const handleToggleFavourite = async (questionId: string) => {
+  const handleToggleFavourite = async (question: Question) => {
     if (togglingFavId) return;
-    setTogglingFavId(questionId);
+    setTogglingFavId(question.id);
     setActionError(null);
-    const res = await toggleFavourite(questionId);
+    const res = await toggleFavourite(question.id, question);
     if (!res.success && res.error) {
       setActionError(res.error);
     }
@@ -394,12 +464,12 @@ export const PracticeScreen: React.FC = () => {
         </div>
       )}
 
-      {/* Main Single-Question Practice Card */}
+      {/* Main Practice Workspace with 25-Per-Page Pagination */}
       {loadingQueue ? (
         <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center shadow-xs space-y-3">
           <Loader2 className="w-8 h-8 animate-spin text-[#102A43] mx-auto" />
           <p className="text-sm font-semibold text-slate-600">
-            {t('অনুশীলনের প্রশ্ন প্রস্তুত হচ্ছে...', 'Loading next unanswered question...')}
+            {t('অনুশীলনের প্রশ্ন প্রস্তুত হচ্ছে...', 'Loading unanswered practice questions...')}
           </p>
         </div>
       ) : isCycleDone ? (
@@ -460,184 +530,263 @@ export const PracticeScreen: React.FC = () => {
           )}
         </div>
       ) : currentQuestion ? (
-        <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-6">
-          {/* Question Card Top Row */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="px-3 py-1 rounded-lg bg-[#102A43] text-[#D4AF37] text-xs font-mono font-bold">
-                {activeSubject?.code}
-              </span>
-              {currentQuestion.isDemoSample && (
-                <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-bold">
-                  DEMO
-                </span>
-              )}
-              <span className="text-xs font-semibold text-slate-500">
+        <div className="space-y-4">
+          {/* 25-Per-Page Pagination & Numbered Grid */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-bold text-[#102A43]">
                 {t(
-                  `বাকি প্রশ্ন: ${Math.max(1, (queueData?.cycleRemainingCount ?? currentQuestions.length) - (feedback ? 0 : queueIndex))}`,
-                  `Remaining: ${Math.max(1, (queueData?.cycleRemainingCount ?? currentQuestions.length) - (feedback ? 0 : queueIndex))}`
+                  `পাতা ${pageSlice.pageNumber} / ${Math.max(1, pageSlice.totalPages)} • প্রশ্ন ${pageSlice.startNumber}–${pageSlice.endNumber} (মোট ${pageSlice.totalItems})`,
+                  `Page ${pageSlice.pageNumber} / ${Math.max(1, pageSlice.totalPages)} • Questions ${pageSlice.startNumber}–${pageSlice.endNumber} of ${pageSlice.totalItems}`
                 )}
-              </span>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={!pageSlice.hasPrevPage}
+                  onClick={() => goToPage(pageSlice.pageIndex - 1, 0)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span>{t('আগের পাতা', 'Prev Page')}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!pageSlice.hasNextPage}
+                  onClick={() => goToPage(pageSlice.pageIndex + 1, 0)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                >
+                  <span>{t('পরের পাতা', 'Next Page')}</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
 
-            <button
-              type="button"
-              disabled={togglingFavId === currentQuestion.id}
-              onClick={() => handleToggleFavourite(currentQuestion.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 cursor-pointer disabled:opacity-60 ${
-                isFavourited
-                  ? 'bg-rose-50 text-rose-700 border-rose-300 hover:bg-rose-100'
-                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-              }`}
-              title={
-                isFavourited
-                  ? t('প্রিয় তালিকা থেকে সরান', 'Remove from Favourites')
-                  : t('প্রিয় প্রশ্নে সংরক্ষণ করুন', 'Save to Favourites')
-              }
-            >
-              <Heart className={`w-3.5 h-3.5 ${isFavourited ? 'fill-current text-rose-600' : ''}`} />
-              <span>
-                {isFavourited
-                  ? t('প্রিয়তে সংরক্ষিত', 'Saved')
-                  : t('প্রিয় প্রশ্নে রাখুন', 'Save Favourite')}
-              </span>
-            </button>
-          </div>
-
-          {/* Question Stem */}
-          <div className="space-y-2">
-            <h2 className="text-base sm:text-xl font-bold text-[#102A43] leading-relaxed">
-              {language === 'bn'
-                ? currentQuestion.questionBn
-                : currentQuestion.questionEn || currentQuestion.questionBn}
-            </h2>
-            {language === 'bn' &&
-              currentQuestion.questionEn &&
-              currentQuestion.questionEn !== currentQuestion.questionBn && (
-                <p className="text-xs text-slate-500">{currentQuestion.questionEn}</p>
-              )}
-          </div>
-
-          {/* Options Grid */}
-          <div className="space-y-3">
-            {(language === 'bn'
-              ? currentQuestion.optionsBn
-              : currentQuestion.optionsEn?.length
-              ? currentQuestion.optionsEn
-              : currentQuestion.optionsBn
-            ).map((optText, idx) => {
-              const prefix =
-                language === 'bn' ? optionPrefixesBn[idx] : optionPrefixesEn[idx];
-              const isSelected = feedback?.selectedOption === idx;
-              const isCorrectOption = feedback?.correctOptionIndex === idx;
-              const isCheckingThis = checkingOption === idx;
-
-              let btnClasses =
-                'border-slate-200 bg-white hover:border-[#102A43] hover:bg-slate-50 text-slate-800';
-              let badgeClasses = 'bg-slate-100 text-slate-700';
-
-              if (feedback) {
-                if (isCorrectOption) {
-                  btnClasses =
-                    'border-emerald-500 bg-emerald-50 text-emerald-950 ring-1 ring-emerald-500 font-bold';
-                  badgeClasses = 'bg-emerald-600 text-white';
-                } else if (isSelected && !feedback.isCorrect) {
-                  btnClasses = 'border-rose-400 bg-rose-50 text-rose-950 font-semibold';
-                  badgeClasses = 'bg-rose-600 text-white';
-                } else {
-                  btnClasses = 'border-slate-200 bg-slate-50/70 text-slate-500';
+            {/* Numbered Question Navigator (25 per page) */}
+            <div className="flex flex-wrap gap-1.5">
+              {pageSlice.items.map((item, idxOnPage) => {
+                const displayNumber = pageSlice.startNumber + idxOnPage;
+                const isSelected = idxOnPage === safeQuestionInPageIndex;
+                const itemFeedback = checkedById[item.id];
+                let cellStyle =
+                  'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200';
+                if (itemFeedback) {
+                  cellStyle = itemFeedback.isCorrect
+                    ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                    : 'bg-rose-100 text-rose-800 border-rose-300';
                 }
-              }
+                if (isSelected) {
+                  cellStyle =
+                    'bg-[#102A43] text-[#D4AF37] border-[#102A43] ring-2 ring-[#D4AF37]/50';
+                }
 
-              return (
-                <button
-                  key={idx}
-                  type="button"
-                  disabled={Boolean(feedback) || checkingOption !== null}
-                  onClick={() => handleSelectOption(idx)}
-                  className={`w-full p-4 rounded-2xl border text-left transition flex items-start gap-3 cursor-pointer disabled:cursor-default ${btnClasses}`}
-                >
-                  <span
-                    className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 mt-0.5 ${badgeClasses}`}
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setQuestionInPageIndex(idxOnPage)}
+                    className={`w-8 h-8 rounded-lg border text-xs font-bold transition cursor-pointer flex items-center justify-center ${cellStyle}`}
                   >
-                    {prefix}
-                  </span>
-
-                  <span className="flex-1 text-sm sm:text-base leading-snug">{optText}</span>
-
-                  {isCheckingThis && (
-                    <Loader2 className="w-4 h-4 animate-spin text-[#102A43] shrink-0 mt-1" />
-                  )}
-                  {feedback && isCorrectOption && (
-                    <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-                  )}
-                  {feedback && isSelected && !feedback.isCorrect && (
-                    <XCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-                  )}
-                </button>
-              );
-            })}
+                    {displayNumber}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          {/* Instant Feedback + Explanation + Next Button */}
-          {feedback && (
-            <div className="space-y-4 pt-2 animate-in fade-in duration-200">
-              <div
-                className={`p-4 sm:p-5 rounded-2xl border space-y-2 ${
-                  feedback.isCorrect
-                    ? 'bg-emerald-50/80 border-emerald-200 text-emerald-950'
-                    : 'bg-rose-50/70 border-rose-200 text-rose-950'
+          {/* Question Card */}
+          <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-6">
+            {/* Question Card Top Row */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-[#102A43] text-xs font-black">
+                  #{globalQuestionNumber}
+                </span>
+                <span className="px-3 py-1 rounded-lg bg-[#102A43] text-[#D4AF37] text-xs font-mono font-bold">
+                  {activeSubject?.code}
+                </span>
+                {currentQuestion.isDemoSample && (
+                  <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-bold">
+                    DEMO
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                disabled={togglingFavId === currentQuestion.id}
+                onClick={() => handleToggleFavourite(currentQuestion)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 cursor-pointer disabled:opacity-60 ${
+                  isFavourited
+                    ? 'bg-rose-50 text-rose-700 border-rose-300 hover:bg-rose-100'
+                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
                 }`}
+                title={
+                  isFavourited
+                    ? t('প্রিয় তালিকা থেকে সরান', 'Remove from Favourites')
+                    : t('প্রিয় প্রশ্নে সংরক্ষণ করুন', 'Save to Favourites')
+                }
               >
-                <div className="flex items-center gap-2 font-black text-sm">
-                  {feedback.isCorrect ? (
-                    <>
-                      <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                      <span>{t('সঠিক উত্তর!', 'Correct Answer!')}</span>
-                    </>
-                  ) : (
-                    <>
-                      <XCircle className="w-5 h-5 text-rose-600" />
+                <Heart className={`w-3.5 h-3.5 ${isFavourited ? 'fill-current text-rose-600' : ''}`} />
+                <span>
+                  {isFavourited
+                    ? t('প্রিয়তে সংরক্ষিত', 'Saved')
+                    : t('প্রিয় প্রশ্নে রাখুন', 'Save Favourite')}
+                </span>
+              </button>
+            </div>
+
+            {/* Question Stem */}
+            <div className="space-y-2">
+              <h2 className="text-base sm:text-xl font-bold text-[#102A43] leading-relaxed">
+                {language === 'bn'
+                  ? currentQuestion.questionBn
+                  : currentQuestion.questionEn || currentQuestion.questionBn}
+              </h2>
+              {language === 'bn' &&
+                currentQuestion.questionEn &&
+                currentQuestion.questionEn !== currentQuestion.questionBn && (
+                  <p className="text-xs text-slate-500">{currentQuestion.questionEn}</p>
+                )}
+            </div>
+
+            {/* Options Grid */}
+            <div className="space-y-3">
+              {(language === 'bn'
+                ? currentQuestion.optionsBn
+                : currentQuestion.optionsEn?.length
+                ? currentQuestion.optionsEn
+                : currentQuestion.optionsBn
+              ).map((optText, idx) => {
+                const prefix =
+                  language === 'bn' ? optionPrefixesBn[idx] : optionPrefixesEn[idx];
+                const isSelected = feedback?.selectedOption === idx;
+                const isCorrectOption = feedback?.correctOptionIndex === idx;
+                const isCheckingThis = checkingOption === idx;
+
+                let btnClasses =
+                  'border-slate-200 bg-white hover:border-[#102A43] hover:bg-slate-50 text-slate-800';
+                let badgeClasses = 'bg-slate-100 text-slate-700';
+
+                if (feedback) {
+                  if (isCorrectOption) {
+                    btnClasses =
+                      'border-emerald-500 bg-emerald-50 text-emerald-950 ring-1 ring-emerald-500 font-bold';
+                    badgeClasses = 'bg-emerald-600 text-white';
+                  } else if (isSelected && !feedback.isCorrect) {
+                    btnClasses = 'border-rose-400 bg-rose-50 text-rose-950 font-semibold';
+                    badgeClasses = 'bg-rose-600 text-white';
+                  } else {
+                    btnClasses = 'border-slate-200 bg-slate-50/70 text-slate-500';
+                  }
+                }
+
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    disabled={Boolean(feedback) || checkingOption !== null}
+                    onClick={() => handleSelectOption(idx)}
+                    className={`w-full p-4 rounded-2xl border text-left transition flex items-start gap-3 cursor-pointer disabled:cursor-default ${btnClasses}`}
+                  >
+                    <span
+                      className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 mt-0.5 ${badgeClasses}`}
+                    >
+                      {prefix}
+                    </span>
+
+                    <span className="flex-1 text-sm sm:text-base leading-snug">{optText}</span>
+
+                    {isCheckingThis && (
+                      <Loader2 className="w-4 h-4 animate-spin text-[#102A43] shrink-0 mt-1" />
+                    )}
+                    {feedback && isCorrectOption && (
+                      <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                    )}
+                    {feedback && isSelected && !feedback.isCorrect && (
+                      <XCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Instant Feedback + Explanation */}
+            {feedback && (
+              <div className="space-y-4 pt-2 animate-in fade-in duration-200">
+                <div
+                  className={`p-4 sm:p-5 rounded-2xl border space-y-2 ${
+                    feedback.isCorrect
+                      ? 'bg-emerald-50/80 border-emerald-200 text-emerald-950'
+                      : 'bg-rose-50/70 border-rose-200 text-rose-950'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 font-black text-sm">
+                    {feedback.isCorrect ? (
+                      <>
+                        <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+                        <span>{t('সঠিক উত্তর!', 'Correct Answer!')}</span>
+                      </>
+                    ) : (
+                      <>
+                        <XCircle className="w-5 h-5 text-rose-600" />
+                        <span>
+                          {t(
+                            `ভুল উত্তর! সঠিক উত্তর: ${optionPrefixesBn[feedback.correctOptionIndex] || ''}`,
+                            `Incorrect! Correct option: ${optionPrefixesEn[feedback.correctOptionIndex] || ''}`
+                          )}
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  {(feedback.explanationBn || feedback.explanationEn) && (
+                    <p className="text-xs sm:text-sm text-slate-800 leading-relaxed pt-1">
+                      {language === 'bn'
+                        ? feedback.explanationBn || feedback.explanationEn
+                        : feedback.explanationEn || feedback.explanationBn}
+                    </p>
+                  )}
+
+                  {feedback.legalReference && (
+                    <p className="text-xs font-mono text-slate-600 pt-1.5 border-t border-black/10 flex items-center gap-1.5">
+                      <HelpCircle className="w-3.5 h-3.5 shrink-0" />
                       <span>
-                        {t(
-                          `ভুল উত্তর! সঠিক উত্তর: ${optionPrefixesBn[feedback.correctOptionIndex] || ''}`,
-                          `Incorrect! Correct option: ${optionPrefixesEn[feedback.correctOptionIndex] || ''}`
-                        )}
+                        {t('আইনগত সূত্র:', 'Legal Reference:')} {feedback.legalReference}
                       </span>
-                    </>
+                    </p>
                   )}
                 </div>
-
-                {(feedback.explanationBn || feedback.explanationEn) && (
-                  <p className="text-xs sm:text-sm text-slate-800 leading-relaxed pt-1">
-                    {language === 'bn'
-                      ? feedback.explanationBn || feedback.explanationEn
-                      : feedback.explanationEn || feedback.explanationBn}
-                  </p>
-                )}
-
-                {feedback.legalReference && (
-                  <p className="text-xs font-mono text-slate-600 pt-1.5 border-t border-black/10 flex items-center gap-1.5">
-                    <HelpCircle className="w-3.5 h-3.5 shrink-0" />
-                    <span>
-                      {t('আইনগত সূত্র:', 'Legal Reference:')} {feedback.legalReference}
-                    </span>
-                  </p>
-                )}
               </div>
+            )}
 
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={handleNextQuestion}
-                  className="px-6 py-3 rounded-xl bg-[#102A43] hover:bg-[#1B3A5C] text-[#D4AF37] border border-[#D4AF37] font-black text-sm flex items-center gap-2 shadow-sm cursor-pointer transition"
-                >
-                  <span>পরবর্তী প্রশ্ন</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
+            {/* Question Prev / Next Footer */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={safeQuestionInPageIndex === 0 && !pageSlice.hasPrevPage}
+                onClick={handlePrevQuestion}
+                className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs sm:text-sm flex items-center gap-1.5 disabled:opacity-40 cursor-pointer disabled:cursor-default"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>{t('আগের প্রশ্ন', 'Previous')}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleNextQuestion}
+                className="px-6 py-2.5 rounded-xl bg-[#102A43] hover:bg-[#1B3A5C] text-[#D4AF37] border border-[#D4AF37] font-black text-xs sm:text-sm flex items-center gap-2 shadow-sm cursor-pointer transition"
+              >
+                <span>
+                  {safeQuestionInPageIndex + 1 === pageSlice.items.length && !pageSlice.hasNextPage
+                    ? t('পরবর্তী ব্যাচ / সম্পন্ন করুন', 'Next Batch / Finish')
+                    : t('পরবর্তী প্রশ্ন', 'Next Question')}
+                </span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
             </div>
-          )}
+          </div>
         </div>
       ) : null}
     </div>

@@ -468,6 +468,11 @@ export const ExamScreen: React.FC = () => {
                     >
                       {isQuestionAnswered ? t('উত্তর সম্পন্ন', 'Answered') : t('বাকি', 'Remaining')}
                     </span>
+                    {q.examYear && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200">
+                        {t(`বার কাউন্সিল ${q.examYear}`, `Bar Council ${q.examYear}`)}
+                      </span>
+                    )}
                     {q.isDemoSample && (
                       <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-200">
                         DEMO

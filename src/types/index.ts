@@ -151,6 +151,8 @@ export interface FavouriteQuestionItem {
   questionId: string;
   subjectId: string;
   createdAt: string;
+  bankType?: 'general' | 'previous_year' | 'snapshot';
+  examYear?: number;
   question: ServerQuestion;
 }
 
@@ -161,6 +163,9 @@ export interface Question {
   id: string;
   subjectId: string;
   topicId?: string;
+  bankType?: 'general' | 'previous_year';
+  sourceType?: 'general' | 'previous_year';
+  examYear?: number;
   questionBn: string;
   questionEn: string;
   optionsBn: string[];
@@ -176,6 +181,9 @@ export interface Question {
   updatedAt: string;
   createdBy?: string;
 }
+
+export type SanitizedQuestion = Omit<Question, 'correctOptionIndex' | 'explanationBn' | 'explanationEn'>;
+export type SubjectPracticeQueueItem = SanitizedQuestion;
 
 export interface ServerQuestion extends Question {
   correctOptionIndex: number;
@@ -281,13 +289,15 @@ export interface Exam {
   negativeMarkRatio: number; // 0.25
   positiveMarkRatio: number; // 1.0
   createdAt: string;
+  updatedAt?: string;
   isActive?: boolean; // Admin can toggle active on whichever day
   scheduledDate?: string; // Optional designated launch date (YYYY-MM-DD)
   liveDate?: string; // Authoritative ISO timestamp set once when first activated/published
   isDeleted?: boolean; // Soft-delete flag preserving examAttempts/examResults/leaderboard
   deletedAt?: string;
   deletedBy?: string;
-  questionSource?: 'standard' | 'previous_year_snapshot';
+  questionSource?: 'standard' | 'previous_year_snapshot' | 'unified_snapshot';
+  sourceTypes?: Array<'general' | 'previous_year'>;
   sourceYears?: number[];
   sourceSubjectIds?: string[];
 }

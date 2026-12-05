@@ -24,6 +24,7 @@ import type {
   PublicLeaderboardEntry,
   Question,
   QuestionDifficulty,
+  QuestionStatus,
   StudentSession,
   Subject,
   SubjectPracticeProgressSummary,
@@ -376,6 +377,8 @@ export async function apiAddFavourite(questionId: string) {
     success: boolean;
     questionId: string;
     subjectId: string;
+    bankType?: 'general' | 'previous_year' | 'snapshot';
+    examYear?: number;
     favouritedAt: string;
   }>('/api/favourites', {
     method: 'POST',
@@ -1051,4 +1054,122 @@ export async function apiRegisterNotificationToken(token: string, platform = 'we
     requireAuth: true
   });
 }
+
+// =========================================================================
+// UNIFIED QUESTION BANK & UNIFIED MODEL TEST CREATOR API
+// =========================================================================
+export type UnifiedQuestionSourceFilter = 'all' | 'general' | 'previous_year';
+
+export interface UnifiedQuestionItem extends Question {
+  bankType: 'general' | 'previous_year';
+  sourceType: 'general' | 'previous_year';
+  examYear?: number;
+}
+
+export interface UnifiedQuestionBankQueryResponse {
+  questions: UnifiedQuestionItem[];
+  total: number;
+  totalAll: number;
+  generalTotal: number;
+  previousYearTotal: number;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
+  subjectCounts: Record<string, number>;
+  filteredSubjectCounts: Record<string, number>;
+  yearCounts: Record<string, number>;
+  yearsAvailable: number[];
+  topics: string[];
+  source: 'd1' | 'firestore';
+}
+
+export interface UnifiedModelTestCreateInput {
+  titleBn: string;
+  titleEn: string;
+  descriptionBn?: string;
+  descriptionEn?: string;
+  examType?: 'full_mock' | 'subject_test' | 'practice_quiz' | 'custom_test';
+  durationMinutes: number;
+  negativeMarkRatio?: number;
+  positiveMarkRatio?: number;
+  passThresholdPercentage?: number;
+  isPaid: boolean;
+  isActive: boolean;
+  scheduledDate?: string;
+  questionSourceMode: 'general' | 'previous_year' | 'combined';
+  selectionMode: 'manual' | 'filtered' | 'random';
+  questionIds?: string[];
+  years?: number[];
+  subjectIds?: string[];
+  topic?: string;
+  difficulty?: QuestionDifficulty | 'all';
+  status?: QuestionStatus | 'all';
+  search?: string;
+  randomCount?: number;
+  generalCount?: number;
+  pyqCount?: number;
+}
+
+export interface UnifiedModelTestCreateResponse {
+  success: boolean;
+  exam: Exam;
+  selectedCount: number;
+  subjectBreakdown: Record<string, number>;
+  yearBreakdown: Record<string, number>;
+  sourceBreakdown: {
+    general: number;
+    previous_year: number;
+  };
+}
+
+export async function apiAdminFetchUnifiedQuestions(params?: {
+  source?: UnifiedQuestionSourceFilter;
+  years?: number[];
+  subjectIds?: string[];
+  topic?: string;
+  difficulty?: QuestionDifficulty | 'all';
+  status?: QuestionStatus | 'all';
+  search?: string;
+  limit?: number;
+  offset?: number;
+}) {
+  const sp = new URLSearchParams();
+  if (params?.source) sp.set('source', params.source);
+  if (params?.years && params.years.length > 0) sp.set('years', params.years.join(','));
+  if (params?.subjectIds && params.subjectIds.length > 0) {
+    sp.set('subjectIds', params.subjectIds.join(','));
+  }
+  if (params?.topic) sp.set('topic', params.topic);
+  if (params?.difficulty && params.difficulty !== 'all') sp.set('difficulty', params.difficulty);
+  if (params?.status && params.status !== 'all') sp.set('status', params.status);
+  if (params?.search) sp.set('search', params.search);
+  if (params?.limit !== undefined) sp.set('limit', String(params.limit));
+  if (params?.offset !== undefined) sp.set('offset', String(params.offset));
+  const qs = sp.toString() ? `?${sp.toString()}` : '';
+  return apiRequest<UnifiedQuestionBankQueryResponse>(`/api/admin/question-bank/unified${qs}`, {
+    requireAuth: true
+  });
+}
+
+export async function apiAdminSyncUnifiedQuestionBank() {
+  return apiRequest<{
+    success: boolean;
+    generalCount: number;
+    previousYearCount: number;
+    totalCount: number;
+    synced: boolean;
+  }>('/api/admin/question-bank/unified/sync-cache', {
+    method: 'POST',
+    requireAuth: true
+  });
+}
+
+export async function apiAdminCreateUnifiedModelTest(payload: UnifiedModelTestCreateInput) {
+  return apiRequest<UnifiedModelTestCreateResponse>('/api/admin/model-tests/unified', {
+    method: 'POST',
+    body: payload,
+    requireAuth: true
+  });
+}
+
 

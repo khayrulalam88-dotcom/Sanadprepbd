@@ -390,6 +390,7 @@ export async function handlePyqPracticeAndNoticeRoutes(
       );
     }
 
+
     const aggRows = await db
       .prepare(
         `SELECT subject_id, exam_year, COUNT(*) AS cnt
@@ -615,6 +616,22 @@ export async function handlePyqPracticeAndNoticeRoutes(
       uid: authUser.uid,
       nowIso
     });
+
+    const userClient = firestoreClient.withToken(authUser.idToken);
+    const { access, subCheck } = await resolveUserPackageAccessKeyless(
+      db,
+      userClient,
+      authUser,
+      env,
+      nowMs
+    );
+    if (!hasPackageCapability(access, 'pyqPractice')) {
+      throw new WorkerHttpError(
+        403,
+        'SUBSCRIPTION_REQUIRED',
+        getPackageAccessDenialMessage('pyqPractice', 'bn', subCheck.active)
+      );
+    }
 
     const body = await parseJsonBody(ctx.request, 262_144, { rejectDuplicateKeys: true });
     let validatedPayload: ReturnType<typeof validatePyqAttemptPayload>;
@@ -857,6 +874,22 @@ export async function handlePyqPracticeAndNoticeRoutes(
       nowIso
     });
 
+    const userClient = firestoreClient.withToken(authUser.idToken);
+    const { access, subCheck } = await resolveUserPackageAccessKeyless(
+      db,
+      userClient,
+      authUser,
+      env,
+      nowMs
+    );
+    if (!hasPackageCapability(access, 'pyqPractice')) {
+      throw new WorkerHttpError(
+        403,
+        'SUBSCRIPTION_REQUIRED',
+        getPackageAccessDenialMessage('pyqPractice', 'bn', subCheck.active)
+      );
+    }
+
     const subjectFilter = (url.searchParams.get('subjectId') || '').trim();
     const res =
       subjectFilter && subjectFilter !== 'all'
@@ -903,6 +936,22 @@ export async function handlePyqPracticeAndNoticeRoutes(
       uid: authUser.uid,
       nowIso
     });
+
+    const userClient = firestoreClient.withToken(authUser.idToken);
+    const { access, subCheck } = await resolveUserPackageAccessKeyless(
+      db,
+      userClient,
+      authUser,
+      env,
+      nowMs
+    );
+    if (!hasPackageCapability(access, 'pyqPractice')) {
+      throw new WorkerHttpError(
+        403,
+        'SUBSCRIPTION_REQUIRED',
+        getPackageAccessDenialMessage('pyqPractice', 'bn', subCheck.active)
+      );
+    }
 
     const attemptId = decodeURIComponent(pyqHistMatch[1]).trim();
     const row = await db
@@ -1299,7 +1348,6 @@ export async function handlePyqPracticeAndNoticeRoutes(
       uid: authUser.uid,
       nowIso
     });
-
 
     const userClient = firestoreClient.withToken(authUser.idToken);
     const subCheck = await checkUserHasActiveSubscriptionKeyless(db, userClient, authUser.uid, nowMs);

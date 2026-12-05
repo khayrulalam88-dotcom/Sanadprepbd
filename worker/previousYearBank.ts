@@ -503,13 +503,20 @@ export async function syncPreviousYearBankToD1(
     const snapshotId = snap.id || (examId && questionId ? `${examId}__${questionId}` : '');
     if (!snapshotId || !examId || !questionId) continue;
 
-    const parsedYear = parseValidExamYear(snap.examYear) ?? MIN_PREVIOUS_EXAM_YEAR;
+    const parsedYear =
+      snap.examYear !== null && snap.examYear !== undefined
+        ? parseValidExamYear(snap.examYear)
+        : null;
     const subjectId = String(snap.subjectId ?? '').trim();
     const sortOrder = Number.isFinite(Number(snap.sortOrder)) ? Number(snap.sortOrder) : 0;
+    const bankType: 'general' | 'previous_year' = parsedYear ? 'previous_year' : 'general';
     const payload = sanitizeQuestion({
       id: questionId,
       subjectId,
       ...(typeof snap.topicId === 'string' && snap.topicId.trim() ? { topicId: snap.topicId.trim() } : {}),
+      bankType,
+      sourceType: bankType,
+      ...(parsedYear !== null ? { examYear: parsedYear } : {}),
       questionBn: String(snap.questionBn ?? ''),
       questionEn: String(snap.questionEn ?? snap.questionBn ?? ''),
       optionsBn: Array.isArray(snap.optionsBn) ? snap.optionsBn.map(o => String(o ?? '')) : [],
@@ -540,7 +547,7 @@ export async function syncPreviousYearBankToD1(
           parsedYear,
           subjectId,
           sortOrder,
-          JSON.stringify({ ...payload, examYear: parsedYear }),
+          JSON.stringify(payload),
           String(snap.createdAt ?? nowIso)
         )
     );
@@ -893,7 +900,12 @@ function shuffleFisherYates<T>(items: T[]): T[] {
 export async function saveExamSnapshotsD1(
   db: D1Database,
   examId: string,
-  items: ServerPreviousYearQuestion[],
+  items: Array<
+    ServerQuestion & {
+      examYear?: number | null;
+      bankType?: 'general' | 'previous_year';
+    }
+  >,
   nowIso: string
 ): Promise<void> {
   if (items.length === 0) return;
@@ -902,10 +914,22 @@ export async function saveExamSnapshotsD1(
   for (let idx = 0; idx < items.length; idx++) {
     const item = items[idx];
     const snapshotId = `${examId}__${item.id}`;
-    const sanitizedPayload: SanitizedQuestion & { examYear?: number } = {
+    const resolvedExamYear =
+      typeof item.examYear === 'number' && Number.isInteger(item.examYear)
+        ? item.examYear
+        : null;
+    const resolvedBankType: 'general' | 'previous_year' =
+      item.bankType || (resolvedExamYear !== null ? 'previous_year' : 'general');
+    const sanitizedPayload: SanitizedQuestion & {
+      examYear?: number;
+      bankType?: 'general' | 'previous_year';
+    } = {
       id: item.id,
       subjectId: item.subjectId,
       ...(item.topicId ? { topicId: item.topicId } : {}),
+      bankType: resolvedBankType,
+      sourceType: resolvedBankType,
+      ...(resolvedExamYear !== null ? { examYear: resolvedExamYear } : {}),
       questionBn: item.questionBn,
       questionEn: item.questionEn || item.questionBn,
       optionsBn: [...item.optionsBn],
@@ -916,8 +940,7 @@ export async function saveExamSnapshotsD1(
       isDemoSample: false,
       createdAt: item.createdAt,
       updatedAt: item.updatedAt,
-      ...(item.createdBy ? { createdBy: item.createdBy } : {}),
-      examYear: item.examYear
+      ...(item.createdBy ? { createdBy: item.createdBy } : {})
     };
 
     stmts.push(
@@ -934,7 +957,7 @@ export async function saveExamSnapshotsD1(
           snapshotId,
           examId,
           item.id,
-          item.examYear,
+          resolvedExamYear,
           item.subjectId,
           idx,
           JSON.stringify(sanitizedPayload),
@@ -1031,10 +1054,19 @@ export async function loadExamSnapshotQuestions(
   const out: SanitizedQuestion[] = [];
   for (const raw of fsDocs) {
     const qId = String(raw.questionId ?? '').trim() || raw.id.replace(`${examId}__`, '');
+    const parsedYear =
+      raw.examYear !== null && raw.examYear !== undefined
+        ? parseValidExamYear(raw.examYear)
+        : null;
+    const bankType: 'general' | 'previous_year' =
+      raw.bankType === 'previous_year' || parsedYear !== null ? 'previous_year' : 'general';
     const q: SanitizedQuestion = sanitizeQuestion({
       id: qId,
       subjectId: String(raw.subjectId ?? ''),
       ...(typeof raw.topicId === 'string' && raw.topicId.trim() ? { topicId: raw.topicId.trim() } : {}),
+      bankType,
+      sourceType: bankType,
+      ...(parsedYear !== null ? { examYear: parsedYear } : {}),
       questionBn: String(raw.questionBn ?? ''),
       questionEn: String(raw.questionEn ?? raw.questionBn ?? ''),
       optionsBn: Array.isArray(raw.optionsBn) ? raw.optionsBn.map(o => String(o ?? '')) : [],

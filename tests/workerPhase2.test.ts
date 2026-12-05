@@ -445,6 +445,8 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & 
       durationMinutes: 60,
       totalMarks: 5,
       isPaid: true,
+      isActive: true,
+      published: true,
       questionIds: ['q_06', 'q_07', 'q_08', 'q_09', 'q_10']
     });
 

@@ -358,6 +358,11 @@ export const ResultsScreen: React.FC = () => {
                       </span>
                     </span>
 
+                    {q.examYear && (
+                      <span className="text-[10px] font-bold text-amber-900 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded">
+                        {t(`বিগত বছর ${q.examYear}`, `PYQ ${q.examYear}`)}
+                      </span>
+                    )}
                     {q.legalReference && (
                       <span className="text-[10px] font-mono font-medium text-slate-500 bg-white border border-slate-200 px-2 py-0.5 rounded hidden sm:inline">
                         {q.legalReference}

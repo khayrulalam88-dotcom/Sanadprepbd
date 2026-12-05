@@ -39,6 +39,7 @@ import {
 } from './paymentsAndAdmin.ts';
 import { handleExamsAndResultsRoutes } from './examsAndResults.ts';
 import { handlePreviousYearBankRoutes } from './previousYearBank.ts';
+import { handleUnifiedBankRoutes } from './unifiedBank.ts';
 import { handlePyqPracticeAndNoticeRoutes } from './pyqPracticeAndNotices.ts';
 
 export { assertOwnerAdmin, isOwnerUser };
@@ -740,6 +741,31 @@ export function createWorkerHandler(deps?: WorkerDependencies) {
           jsonResponse(pyqPracticeAndNoticeResult.status, pyqPracticeAndNoticeResult.payload, {
             ...rateLimitHeaders,
             ...(pyqPracticeAndNoticeResult.headers || {})
+          }),
+          request,
+          pathname,
+          isProduction,
+          corsOrigin
+        );
+      }
+
+      const unifiedBankResult = await handleUnifiedBankRoutes({
+        request,
+        url,
+        pathname,
+        method,
+        env,
+        projectId,
+        nowMs,
+        firestoreClient,
+        jwksFetcher: deps?.jwksFetcher,
+        tokenVerifier: deps?.tokenVerifier
+      });
+      if (unifiedBankResult) {
+        return withStandardHeaders(
+          jsonResponse(unifiedBankResult.status, unifiedBankResult.payload, {
+            ...rateLimitHeaders,
+            ...(unifiedBankResult.headers || {})
           }),
           request,
           pathname,

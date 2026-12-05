@@ -18,6 +18,8 @@ import { createWorkerHandler } from '../worker/index.ts';
 import {
   EXPECTED_FIREBASE_DATABASE_ID,
   EXPECTED_FIREBASE_PROJECT_ID,
+  OWNER_ADMIN_EMAIL,
+  OWNER_ADMIN_UID,
   type D1Database,
   type D1ExecResult,
   type D1PreparedStatement,
@@ -218,6 +220,31 @@ class InMemoryFirestoreRestStub {
     }
     const subPath = parsedUrl.pathname.slice(idx + docBase.length);
 
+    if (subPath === ':commit' && method === 'POST') {
+      const body = JSON.parse(String(init?.body || '{}')) as {
+        writes?: Array<{
+          update?: { name: string; fields?: Record<string, any> };
+          delete?: string;
+        }>;
+      };
+      for (const w of body.writes || []) {
+        if (w.delete) {
+          const rel = w.delete.split('/documents/')[1] || '';
+          const [col, docId] = rel.split('/');
+          if (col && docId) this.ensureCol(col).delete(decodeURIComponent(docId));
+          continue;
+        }
+        if (w.update?.name) {
+          const rel = w.update.name.split('/documents/')[1] || '';
+          const [col, docId] = rel.split('/');
+          if (col && docId) {
+            this.setDoc(col, decodeURIComponent(docId), this.fromFsFields(w.update.fields || {}));
+          }
+        }
+      }
+      return new Response(JSON.stringify({ writeResults: [] }), { status: 200 });
+    }
+
     if (subPath.endsWith(':runQuery') && method === 'POST') {
       const body = JSON.parse(String(init?.body || '{}'));
       const colName = body?.structuredQuery?.from?.[0]?.collectionId;
@@ -305,6 +332,7 @@ function makeQuestion(id: string, subjectId: string, status: 'published' | 'draf
     legalReference: 'CPC Sec 9',
     difficulty: 'medium',
     status,
+    isDemoSample: false,
     createdAt: '2026-12-01T00:00:00.000Z',
     updatedAt: '2026-12-01T00:00:00.000Z',
     correctOptionIndex,
@@ -313,48 +341,43 @@ function makeQuestion(id: string, subjectId: string, status: 'published' | 'draf
   };
 }
 
-const OWNER_UID = 'owner_uid_test';
-const OWNER_EMAIL = 'khayrulalam88@gmail.com';
+const OWNER_UID = OWNER_ADMIN_UID;
+const OWNER_EMAIL = OWNER_ADMIN_EMAIL;
 const TOKENS: Record<string, WorkerDecodedAuthUser> = {
   'tok-owner': {
     uid: OWNER_UID,
     email: OWNER_EMAIL,
     emailVerified: true,
     signInProvider: 'google.com',
-    idToken: 'tok-owner',
-    claims: { iss: 'test', aud: EXPECTED_FIREBASE_PROJECT_ID, sub: OWNER_UID, iat: 1, exp: 9999999999 }
+    idToken: 'tok-owner'
   },
   'tok-monthly': {
     uid: 'stu_monthly',
     email: 'monthly@student.bd',
     emailVerified: true,
     signInProvider: 'password',
-    idToken: 'tok-monthly',
-    claims: { iss: 'test', aud: EXPECTED_FIREBASE_PROJECT_ID, sub: 'stu_monthly', iat: 1, exp: 9999999999 }
+    idToken: 'tok-monthly'
   },
   'tok-promock': {
     uid: 'stu_promock',
     email: 'promock@student.bd',
     emailVerified: true,
     signInProvider: 'password',
-    idToken: 'tok-promock',
-    claims: { iss: 'test', aud: EXPECTED_FIREBASE_PROJECT_ID, sub: 'stu_promock', iat: 1, exp: 9999999999 }
+    idToken: 'tok-promock'
   },
   'tok-exampass': {
     uid: 'stu_exampass',
     email: 'exampass@student.bd',
     emailVerified: true,
     signInProvider: 'password',
-    idToken: 'tok-exampass',
-    claims: { iss: 'test', aud: EXPECTED_FIREBASE_PROJECT_ID, sub: 'stu_exampass', iat: 1, exp: 9999999999 }
+    idToken: 'tok-exampass'
   },
   'tok-free': {
     uid: 'stu_free',
     email: 'free@student.bd',
     emailVerified: true,
     signInProvider: 'password',
-    idToken: 'tok-free',
-    claims: { iss: 'test', aud: EXPECTED_FIREBASE_PROJECT_ID, sub: 'stu_free', iat: 1, exp: 9999999999 }
+    idToken: 'tok-free'
   }
 };
 
@@ -466,6 +489,7 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
       isPaid: true,
       isActive: false,
       published: true,
+      releaseExplanationsImmediately: true,
       createdAt: '2026-12-01T00:00:00.000Z'
     };
     fsStub.setDoc('exams', exam.id, exam as unknown as Record<string, unknown>);
@@ -473,14 +497,12 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
     const worker = createWorkerHandler({
       fetchImpl: fsStub.stubFetch,
       tokenVerifier: async t => TOKENS[t],
-      now: () => fixedNow
+      nowMsFn: () => fixedNow
     });
     const env: WorkerEnv = {
       DB: db,
       ENVIRONMENT: 'test',
-      FIREBASE_PROJECT_ID: EXPECTED_FIREBASE_PROJECT_ID,
-      OWNER_ADMIN_UID: OWNER_UID,
-      OWNER_ADMIN_EMAIL: OWNER_EMAIL
+      FIREBASE_PROJECT_ID: EXPECTED_FIREBASE_PROJECT_ID
     };
 
     const call = async (method: string, route: string, token?: string, body?: unknown) => {
@@ -492,11 +514,11 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
         },
         ...(body ? { body: JSON.stringify(body) } : {})
       });
-      return worker.fetch(req, env);
+      return worker(req, env);
     };
 
     // Sync D1 question cache + activate exam first time -> stamps liveDate
-    assert.equal((await call('POST', '/api/admin/sync-question-cache', 'tok-owner')).status, 200);
+    assert.equal((await call('POST', '/api/admin/questions/sync-cache', 'tok-owner')).status, 200);
 
     const activateRes1 = await call('POST', '/api/admin/exams/save', 'tok-owner', {
       exam: { ...exam, isActive: true }
@@ -561,8 +583,8 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
     assert.equal(resultsJson.results.some(r => r.examId === exam.id), true, 'Student examResults history MUST stay intact');
 
     const lbRes = await call('GET', `/api/leaderboard?examId=${exam.id}`);
-    const lbJson = (await lbRes.json()) as { leaderboard: Array<{ examId: string }> };
-    assert.equal(lbJson.leaderboard.some(e => e.examId === exam.id), true, 'Leaderboard entry MUST stay intact after soft delete');
+    const lbJson = (await lbRes.json()) as { leaderboard: Array<{ examTitleEn: string }> };
+    assert.equal(lbJson.leaderboard.some(e => e.examTitleEn === exam.titleEn), true, 'Leaderboard entry MUST stay intact after soft delete');
   });
 
   test('3. Subject Practice progress uses published-only denominators, persists per-student, resets cycle cleanly, and mock submission never inflates it', async () => {
@@ -600,6 +622,7 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
       isPaid: false,
       isActive: true,
       published: true,
+      releaseExplanationsImmediately: true,
       createdAt: '2026-12-01T00:00:00.000Z'
     };
     fsStub.setDoc('exams', mockExam.id, mockExam as unknown as Record<string, unknown>);
@@ -607,14 +630,12 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
     const worker = createWorkerHandler({
       fetchImpl: fsStub.stubFetch,
       tokenVerifier: async t => TOKENS[t],
-      now: () => fixedNow
+      nowMsFn: () => fixedNow
     });
     const env: WorkerEnv = {
       DB: db,
       ENVIRONMENT: 'test',
-      FIREBASE_PROJECT_ID: EXPECTED_FIREBASE_PROJECT_ID,
-      OWNER_ADMIN_UID: OWNER_UID,
-      OWNER_ADMIN_EMAIL: OWNER_EMAIL
+      FIREBASE_PROJECT_ID: EXPECTED_FIREBASE_PROJECT_ID
     };
 
     const syncRes = await fetchOrCall(worker, env, 'POST', '/api/admin/sync-question-cache', 'tok-owner');
@@ -713,14 +734,12 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
     const worker = createWorkerHandler({
       fetchImpl: fsStub.stubFetch,
       tokenVerifier: async t => TOKENS[t],
-      now: () => fixedNow
+      nowMsFn: () => fixedNow
     });
     const env: WorkerEnv = {
       DB: db,
       ENVIRONMENT: 'test',
-      FIREBASE_PROJECT_ID: EXPECTED_FIREBASE_PROJECT_ID,
-      OWNER_ADMIN_UID: OWNER_UID,
-      OWNER_ADMIN_EMAIL: OWNER_EMAIL
+      FIREBASE_PROJECT_ID: EXPECTED_FIREBASE_PROJECT_ID
     };
 
     await fetchOrCall(worker, env, 'POST', '/api/admin/sync-question-cache', 'tok-owner');
@@ -815,7 +834,7 @@ async function fetchOrCall(
   if (token) headers.Authorization = `Bearer ${token}`;
   if (sessionId) headers['x-session-id'] = sessionId;
   if (body) headers['Content-Type'] = 'application/json';
-  return worker.fetch(
+  return worker(
     new Request(`https://sanadprep.test${route}`, {
       method,
       headers,

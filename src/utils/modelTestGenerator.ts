@@ -154,13 +154,7 @@ export function getQuestionsForExam(exam: Exam, allQuestions: Question[]): Quest
 
   const targetCount = exam.totalMarks || (exam.type === 'full_mock' ? 100 : 20);
 
-  // 1. If subject test, filter by subject
-  if (exam.type === 'subject_test' && exam.subjectId) {
-    const subList = allQuestions.filter(q => q.subjectId === exam.subjectId);
-    if (subList.length > 0) return subList.slice(0, targetCount);
-  }
-
-  // 2. Check explicitly assigned questionIds
+  // 1. Check explicitly assigned questionIds first so curated/PYQ/unified subject_tests are never overwritten
   if (exam.questionIds && exam.questionIds.length > 0) {
     const qMap = new Map(allQuestions.map(q => [q.id, q]));
     const matched: Question[] = [];
@@ -171,6 +165,12 @@ export function getQuestionsForExam(exam: Exam, allQuestions: Question[]): Quest
     if (matched.length > 0) {
       return matched.slice(0, targetCount || matched.length);
     }
+  }
+
+  // 2. If subject test without explicit questionIds (or none matched), filter by subject
+  if (exam.type === 'subject_test' && exam.subjectId) {
+    const subList = allQuestions.filter(q => q.subjectId === exam.subjectId);
+    if (subList.length > 0) return subList.slice(0, targetCount);
   }
 
   // 3. Fallback: derive index from exam.id (e.g. exam_model_test_05 -> 5)

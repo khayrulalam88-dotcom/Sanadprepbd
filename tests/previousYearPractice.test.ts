@@ -503,6 +503,12 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
     const ownerToken = await signJwt(authKeys.privateKey, authKeys.kid, makeJwtClaims(OWNER_ADMIN_UID, OWNER_ADMIN_EMAIL, fixedNowMs));
     const studentAToken = await signJwt(authKeys.privateKey, authKeys.kid, makeJwtClaims('student_pyq_a', 'pyqa@example.com', fixedNowMs));
     const studentBToken = await signJwt(authKeys.privateKey, authKeys.kid, makeJwtClaims('student_pyq_b', 'pyqb@example.com', fixedNowMs));
+    const monthlyStudentToken = await signJwt(authKeys.privateKey, authKeys.kid, makeJwtClaims('student_pyq_monthly', 'pyqmonthly@example.com', fixedNowMs));
+
+    const futureExp = new Date(fixedNowMs + 86_400_000 * 30).toISOString();
+    stub.seedDoc('subscriptions', 'sub_pyq_a', { userId: 'student_pyq_a', packageId: 'pkg_long_course', status: 'active', expiresAt: futureExp });
+    stub.seedDoc('subscriptions', 'sub_pyq_b', { userId: 'student_pyq_b', packageId: 'pkg_exam_pass', status: 'active', expiresAt: futureExp });
+    stub.seedDoc('subscriptions', 'sub_pyq_m', { userId: 'student_pyq_monthly', packageId: 'pkg_monthly', status: 'active', expiresAt: futureExp });
 
     // Student cannot access admin PYQ bank routes
     const adminCheckRes = await handler(
@@ -512,6 +518,28 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
       env
     );
     assert.equal(adminCheckRes.status, 403);
+
+    // Monthly student without PYQ entitlement is blocked 403 on PYQ practice routes
+    const sessMRes = await handler(
+      new Request('https://api.example.com/api/auth/session', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${monthlyStudentToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceInfo: 'Monthly/1.0' })
+      }),
+      env
+    );
+    const { sessionId: sessionM } = (await sessMRes.json()) as { sessionId: string };
+    assert.equal(
+      (
+        await handler(
+          new Request('https://api.example.com/api/previous-year-practice/meta', {
+            headers: { Authorization: `Bearer ${monthlyStudentToken}`, 'x-session-id': sessionM }
+          }),
+          env
+        )
+      ).status,
+      403
+    );
 
     // Owner Admin seeds published + draft PYQs
     const seedQuestions = [
@@ -827,6 +855,10 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
       updatedAt: '2026-11-01T00:00:00.000Z'
     });
 
+    const futureExp = new Date(Date.now() + 86_400_000 * 30).toISOString();
+    fakeDb.rawSet('subscriptions/sub_exp_a', { userId: STUDENT_A, packageId: 'pkg_long_course', status: 'active', expiresAt: futureExp });
+    fakeDb.rawSet('subscriptions/sub_exp_b', { userId: STUDENT_B, packageId: 'pkg_exam_pass', status: 'active', expiresAt: futureExp });
+
     const tokens: Record<string, DecodedAuthUser> = {
       tok_a: { uid: STUDENT_A, email: 'a@test.com', emailVerified: true, name: 'Student A' },
       tok_b: { uid: STUDENT_B, email: 'b@test.com', emailVerified: true, name: 'Student B' }
@@ -938,6 +970,12 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
       authKeys.kid,
       makeJwtClaims('student_pyq_sec_w', 'secw@example.com', fixedNowMs)
     );
+    stub.seedDoc('subscriptions', 'sub_sec_w', {
+      userId: 'student_pyq_sec_w',
+      packageId: 'pkg_long_course',
+      status: 'active',
+      expiresAt: new Date(fixedNowMs + 86_400_000 * 30).toISOString()
+    });
 
     const seed = [
       {
@@ -1232,6 +1270,13 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
       correctOptionIndex: 1,
       explanationBn: 'ব্যাখ্যা সিপিসি',
       legalReference: 'CPC Sec 9'
+    });
+
+    fakeDb.rawSet('subscriptions/sub_sec_exp', {
+      userId: STUDENT_ID,
+      packageId: 'pkg_long_course',
+      status: 'active',
+      expiresAt: new Date(Date.now() + 86_400_000 * 30).toISOString()
     });
 
     const { app } = createSanadPrepApp({

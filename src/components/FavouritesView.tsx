@@ -43,7 +43,7 @@ export const FavouritesView: React.FC = () => {
 
   useEffect(() => {
     if (isLoggedIn && canUseFavourites) {
-      void refreshFavourites();
+      void refreshFavourites({ silent: favourites.length > 0 });
     }
   }, [isLoggedIn, canUseFavourites, refreshFavourites]);
 
@@ -222,7 +222,7 @@ export const FavouritesView: React.FC = () => {
         </div>
       )}
 
-      {favouritesLoading ? (
+      {favouritesLoading && favourites.length === 0 ? (
         <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center shadow-xs space-y-3">
           <Loader2 className="w-7 h-7 animate-spin text-[#102A43] mx-auto" />
           <p className="text-xs sm:text-sm text-slate-500">
@@ -258,6 +258,7 @@ export const FavouritesView: React.FC = () => {
             const sub = subjectLookup.get(item.subjectId);
             const selectedOpt = selectedChoices[item.questionId];
             const isRevealed = Boolean(revealedIds[item.questionId]) || selectedOpt !== undefined;
+            const resolvedYear = item.examYear || q.examYear;
 
             return (
               <div
@@ -265,13 +266,26 @@ export const FavouritesView: React.FC = () => {
                 className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="w-7 h-7 rounded-lg bg-slate-100 text-[#102A43] font-bold text-xs flex items-center justify-center">
                       {idx + 1}
                     </span>
                     <span className="px-2.5 py-0.5 rounded-md bg-[#102A43] text-[#D4AF37] font-mono font-bold text-xs">
                       {sub?.code || item.subjectId}
                     </span>
+                    {item.bankType === 'previous_year' ? (
+                      <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-bold">
+                        PYQ {resolvedYear || ''}
+                      </span>
+                    ) : item.bankType === 'snapshot' ? (
+                      <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 border border-indigo-200 text-[11px] font-bold">
+                        {t('মডেল টেস্ট', 'Model Test')}
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-semibold">
+                        {t('সাধারণ ব্যাংক', 'General QB')}
+                      </span>
+                    )}
                     <span className="text-xs font-semibold text-slate-600">
                       {sub ? (language === 'bn' ? sub.nameBn : sub.nameEn) : ''}
                     </span>
