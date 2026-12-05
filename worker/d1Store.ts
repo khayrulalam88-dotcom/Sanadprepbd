@@ -251,10 +251,31 @@ export async function validateAndTouchSessionD1(
 
   const nowIso = options.nowIso || new Date().toISOString();
   const minInterval = options.touchMinIntervalMs ?? 0;
-  const prevMs = new Date(sessRow.last_active_at).getTime();
-  const nowMs = new Date(nowIso).getTime();
+  const createdMs = Date.parse(sessRow.created_at);
+  const prevMs = Date.parse(sessRow.last_active_at);
+  const nowMs = Date.parse(nowIso);
+  const maxIdleMs = 30 * 24 * 60 * 60 * 1000;
+  const maxAbsoluteMs = 90 * 24 * 60 * 60 * 1000;
+  const invalidClock = !Number.isFinite(nowMs) || !Number.isFinite(createdMs) ||
+    !Number.isFinite(prevMs) || createdMs > nowMs + 5 * 60 * 1000 ||
+    prevMs > nowMs + 5 * 60 * 1000 || prevMs < createdMs;
+  const expired = invalidClock || nowMs - prevMs > maxIdleMs || nowMs - createdMs > maxAbsoluteMs;
 
-  if (minInterval <= 0 || isNaN(prevMs) || nowMs - prevMs >= minInterval) {
+  if (expired) {
+    await db.batch([
+      db.prepare(`UPDATE sessions SET status = 'revoked', revoked_reason = ?1 WHERE session_id = ?2 AND status = 'active'`)
+        .bind('Session expired (30-day inactivity or 90-day absolute lifetime)', token),
+      db.prepare(`DELETE FROM user_sessions WHERE user_id = ?1 AND active_session_id = ?2`)
+        .bind(options.uid, token)
+    ]);
+    throw new WorkerHttpError(
+      401,
+      'SESSION_EXPIRED',
+      'নিরাপত্তার জন্য সেশনটির মেয়াদ শেষ হয়েছে। অনুগ্রহ করে আবার সাইন ইন করুন।'
+    );
+  }
+
+  if (minInterval <= 0 || nowMs - prevMs >= minInterval) {
     await db
       .prepare(`UPDATE sessions SET last_active_at = ?1 WHERE session_id = ?2`)
       .bind(nowIso, token)
