@@ -883,6 +883,7 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 1 Test Suite', async () => {
       email_verified: true,
       name: 'Alpha Student',
       iat: nowSec - 10,
+      auth_time: nowSec - 10,
       exp: nowSec + 3600
     });
 
