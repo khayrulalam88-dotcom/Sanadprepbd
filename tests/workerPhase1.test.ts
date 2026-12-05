@@ -515,6 +515,24 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 1 Test Suite', async () => {
     assert.equal(decoded.emailVerified, true);
     assert.equal(decoded.name, 'Rahim Uddin');
 
+    const missingAuthTimeToken = await signJwt(keyPrimary.privateKey, keyPrimary.kid, {
+      ...validClaims,
+      auth_time: undefined
+    });
+    await assert.rejects(
+      () => verifyFirebaseIdToken(missingAuthTimeToken, { jwksFetcher, nowMs: nowSec * 1000 }),
+      /auth_time is missing or invalid/
+    );
+
+    const futureAuthTimeToken = await signJwt(keyPrimary.privateKey, keyPrimary.kid, {
+      ...validClaims,
+      auth_time: nowSec + 600
+    });
+    await assert.rejects(
+      () => verifyFirebaseIdToken(futureAuthTimeToken, { jwksFetcher, nowMs: nowSec * 1000 }),
+      /auth_time is missing or invalid/
+    );
+
     // Second call uses cached JWKS (1 fetch total)
     await verifyFirebaseIdToken(validToken, {
       projectId: EXPECTED_FIREBASE_PROJECT_ID,
@@ -883,6 +901,7 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 1 Test Suite', async () => {
       email_verified: true,
       name: 'Alpha Student',
       iat: nowSec - 10,
+      auth_time: nowSec - 10,
       exp: nowSec + 3600
     });
 
@@ -1109,6 +1128,26 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 1 Test Suite', async () => {
     await assert.rejects(
       () => validateAndTouchSessionD1(db, { sessionId: 'sess_b', uid: 'u_1' }),
       (err: any) => err.code === 'SESSION_REVOKED'
+    );
+
+    const expiredAt = new Date(Date.now() - 91 * 24 * 60 * 60 * 1000).toISOString();
+    await createOrReplaceSessionD1(db, {
+      sessionId: 'sess_expired',
+      userId: 'u_expired',
+      userEmail: 'expired@example.com',
+      userName: 'Expired User',
+      deviceInfo: 'Old browser',
+      createdAt: expiredAt,
+      lastActiveAt: expiredAt,
+      status: 'active'
+    });
+    await assert.rejects(
+      () => validateAndTouchSessionD1(db, {
+        sessionId: 'sess_expired',
+        uid: 'u_expired',
+        nowIso: new Date().toISOString()
+      }),
+      (err: any) => err.code === 'SESSION_EXPIRED'
     );
   });
 

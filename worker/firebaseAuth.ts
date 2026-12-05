@@ -291,12 +291,13 @@ export async function verifyFirebaseIdToken(
     throw new WorkerHttpError(401, 'INVALID_TOKEN', 'Token issued-at timestamp is invalid.');
   }
   if (
-    claims.auth_time !== undefined &&
-    (typeof claims.auth_time !== 'number' ||
-      !Number.isFinite(claims.auth_time) ||
-      claims.auth_time > nowSec + Math.max(clockSkewSec, 300))
+    typeof claims.auth_time !== 'number' ||
+    !Number.isFinite(claims.auth_time) ||
+    claims.auth_time <= 0 ||
+    claims.auth_time > nowSec + Math.max(clockSkewSec, 300) ||
+    claims.auth_time > claims.iat
   ) {
-    throw new WorkerHttpError(401, 'INVALID_TOKEN', 'Token auth_time timestamp is invalid.');
+    throw new WorkerHttpError(401, 'INVALID_TOKEN', 'Token auth_time timestamp is missing or invalid.');
   }
 
   const email = typeof claims.email === 'string' ? claims.email.trim() : undefined;
