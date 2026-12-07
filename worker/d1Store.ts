@@ -831,14 +831,6 @@ export async function checkUserHasActiveSubscriptionKeyless(
   reason?: string;
 }> {
   const d1Sub = await getActiveSubscriptionD1(db, uid, nowMs);
-  if (d1Sub && new Date(d1Sub.expiresAt).getTime() > nowMs && d1Sub.status === 'active') {
-    return {
-      active: true,
-      activeSubscription: d1Sub,
-      activePackageId: d1Sub.packageId || null,
-      reason: 'D1_EDGE_CACHE'
-    };
-  }
 
   const restStatus = await checkUserHasActiveSubscriptionRest(userClient, uid, nowMs).catch(() => ({
     active: false,
@@ -870,6 +862,15 @@ export async function checkUserHasActiveSubscriptionKeyless(
       activeSubscription: null,
       activePackageId: null,
       reason: 'NO_ACTIVE_SUBSCRIPTION'
+    };
+  }
+
+  if (d1Sub && new Date(d1Sub.expiresAt).getTime() > nowMs && d1Sub.status === 'active') {
+    return {
+      active: true,
+      activeSubscription: d1Sub,
+      activePackageId: d1Sub.packageId || null,
+      reason: 'D1_EDGE_FALLBACK'
     };
   }
 

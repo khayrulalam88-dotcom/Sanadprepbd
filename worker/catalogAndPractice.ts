@@ -56,6 +56,7 @@ import {
   syncQuestionsAndKeysToD1,
   upsertSingleQuestionCacheD1
 } from './questionCache.ts';
+import { ensurePreviousYearBankSyncedD1 } from './previousYearBank.ts';
 import {
   WorkerHttpError,
   type AuditLog,
@@ -1131,14 +1132,13 @@ export async function handlePhase2Routes(
       );
     }
 
-    if (isOwner) {
-      await ensureSanitizedQuestionsSyncedD1(db, userClient, {
-        ttlMs,
-        nowMs,
-        isOwner: true,
-        allowEmptyOnForbidden: true
-      });
-    }
+    await ensureSanitizedQuestionsSyncedD1(db, userClient, {
+      ttlMs,
+      nowMs,
+      isOwner,
+      allowEmptyOnForbidden: true
+    });
+    await ensurePreviousYearBankSyncedD1(db, userClient, nowMs);
 
     const subjectId = url.searchParams.get('subjectId')?.trim() || undefined;
     const favourites = await listFavouriteQuestionsD1(db, authUser.uid, subjectId);

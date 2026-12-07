@@ -514,14 +514,14 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
           examYear: row.examYear!,
           subjectId: row.subjectId!,
           topicId: row.topic || undefined,
-          questionBn: row.questionBn,
-          questionEn: row.questionEn || row.questionBn,
-          optionsBn: row.optionsBn,
-          optionsEn: row.optionsBn,
+          questionBn: row.question,
+          questionEn: row.questionEn || row.question,
+          optionsBn: row.options,
+          optionsEn: row.options,
           correctOptionIndex: row.correctOptionIndex,
-          explanationBn: row.explanationBn || '',
-          explanationEn: row.explanationBn || '',
-          legalReference: row.source || `Bar Council Exam ${row.examYear}`,
+          explanationBn: row.explanation || '',
+          explanationEn: row.explanation || '',
+          legalReference: row.legalReference || `Bar Council Exam ${row.examYear}`,
           difficulty: row.difficulty
         }));
 

@@ -535,18 +535,12 @@ export async function ensureSanitizedQuestionsSyncedD1(
       .prepare(`SELECT COUNT(*) AS cnt FROM question_bank_cache`)
       .first<{ cnt: number }>();
     const existingCount = Number(countRow?.cnt ?? 0);
-    if (existingCount > 0 || options?.allowEmptyOnForbidden) {
+    if (existingCount > 0) {
       return {
         versionToken: localMeta?.version_token || '__cached__',
-        fromCache: true,
-        ...(existingCount === 0 ? { staleFallback: true } : {})
+        fromCache: true
       };
     }
-    throw new WorkerHttpError(
-      503,
-      'QUESTION_CACHE_WARMING_REQUIRED',
-      'প্রশ্নভাণ্ডার এজ ক্যাশ এখনো প্রস্তুত নয়। অনুগ্রহ করে অ্যাডমিন লগইন করে প্রশ্ন সিঙ্ক করুন।'
-    );
   }
 
   const inflight = inFlightSanitizedSync.get(db);
@@ -560,7 +554,10 @@ export async function ensureSanitizedQuestionsSyncedD1(
     let remote: { version: number; versionToken: string; updatedAt?: string };
     let docs: Array<Record<string, unknown> & { id: string }>;
     try {
-      remote = await getRemoteQuestionBankVersion(firestoreClient);
+      remote = await getRemoteQuestionBankVersion(firestoreClient).catch(() => ({
+        version: 0,
+        versionToken: '__auto__'
+      }));
       docs = await firestoreClient.listDocuments<Record<string, unknown>>('questions', {
         pageSize: 500,
         maxPages: 20,

@@ -327,7 +327,7 @@ describe('Subject Practice First Question Regression (All 7 Subjects)', () => {
 
     const practiceScreenSource = fs.readFileSync(path.resolve(process.cwd(), 'src/components/PracticeScreen.tsx'), 'utf-8');
     assert.ok(
-      practiceScreenSource.includes('currentQ.isDemoSample') && practiceScreenSource.includes('DEMO'),
+      practiceScreenSource.includes('currentQuestion.isDemoSample') && practiceScreenSource.includes('DEMO'),
       'PracticeScreen must preserve the DEMO badge rendering for real backend demo questions'
     );
 
@@ -444,7 +444,7 @@ describe('Subject Practice First Question Regression (All 7 Subjects)', () => {
       [PRO_UID]: {
         id: 'sub_all7_pro',
         userId: PRO_UID,
-        packageId: 'pkg_3m',
+        packageId: 'pkg_monthly',
         status: 'active',
         startsAt: new Date(fixedNowMs - 86_400_000).toISOString(),
         expiresAt: new Date(fixedNowMs + 30 * 86_400_000).toISOString()
@@ -645,7 +645,7 @@ describe('Subject Practice First Question Regression (All 7 Subjects)', () => {
     fakeDb.rawSet(`subscriptions/${PRO_UID}`, {
       id: 'sub_exp_all7',
       userId: PRO_UID,
-      packageId: 'pkg_3m',
+      packageId: 'pkg_monthly',
       status: 'active',
       startsAt: new Date(Date.now() - 86_400_000).toISOString(),
       expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString()

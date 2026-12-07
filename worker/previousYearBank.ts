@@ -1891,7 +1891,16 @@ export async function handlePreviousYearBankRoutes(
 
     await commitWritesChunked(ownerClient, writes, 360);
     await upsertExamCacheD1(db, exam, nowIso);
-    await saveExamSnapshotsD1(db, exam.id, selectedQuestions, nowIso);
+    await saveExamSnapshotsD1(
+      db,
+      exam.id,
+      selectedQuestions.map(q => ({
+        ...q,
+        isDemoSample: false,
+        bankType: 'previous_year' as const
+      })),
+      nowIso
+    );
     await writeAuditLogD1(db, auditEntry, true);
 
     return {

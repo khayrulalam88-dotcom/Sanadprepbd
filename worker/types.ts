@@ -143,6 +143,9 @@ export interface SanitizedQuestion {
   id: string;
   subjectId: string;
   topicId?: string;
+  bankType?: 'general' | 'previous_year';
+  sourceType?: 'general' | 'previous_year';
+  examYear?: number;
   questionBn: string;
   questionEn: string;
   optionsBn: string[];

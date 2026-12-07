@@ -920,7 +920,7 @@ describe('Dashboard Full Mock Selection & Practice Revisit Regression Tests', ()
       [PRO_UID]: {
         id: 'sub_revisit_pro',
         userId: PRO_UID,
-        packageId: 'pkg_3m',
+        packageId: 'pkg_monthly',
         status: 'active',
         startsAt: new Date(fixedNowMs - 86_400_000).toISOString(),
         expiresAt: new Date(fixedNowMs + 30 * 86_400_000).toISOString()
@@ -1075,7 +1075,7 @@ describe('Dashboard Full Mock Selection & Practice Revisit Regression Tests', ()
     fakeDb.rawSet(`subscriptions/${PRO_UID}`, {
       id: 'sub_exp_revisit',
       userId: PRO_UID,
-      packageId: 'pkg_3m',
+      packageId: 'pkg_monthly',
       status: 'active',
       startsAt: new Date(Date.now() - 86_400_000).toISOString(),
       expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString()

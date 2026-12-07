@@ -26,7 +26,7 @@ import type {
   SubjectPracticeQueueItem
 } from '../../src/types/index.ts';
 import { INITIAL_SUBJECTS } from '../../src/data/mockData.ts';
-import { INITIAL_EXAMS } from '../../src/data/initialExams.ts';
+import { INITIAL_EXAMS, SUBJECT_PRACTICE_TESTS } from '../../src/data/initialExams.ts';
 import { INITIAL_PACKAGES, INITIAL_EXAM_DATE_CONFIG } from '../../src/data/initialPackages.ts';
 import {
   evaluatePackageAccess,
@@ -1046,7 +1046,8 @@ export async function getAuthoritativeExam(
         };
       }
       if (!allowMemoryFallback) {
-        return null;
+        const defaultSubExam = SUBJECT_PRACTICE_TESTS.find(e => e.id === examId);
+        return defaultSubExam ? { ...defaultSubExam } : null;
       }
     } catch (err) {
       if (!allowMemoryFallback) {
@@ -1061,7 +1062,10 @@ export async function getAuthoritativeExam(
   if (!allowMemoryFallback) {
     throw new Error('FIRESTORE_UNAVAILABLE: Exam lookup requires Firestore in production.');
   }
-  return mirror.exams.find(e => e.id === examId) || null;
+  const foundMirror = mirror.exams.find(e => e.id === examId);
+  if (foundMirror) return foundMirror;
+  const defaultSubExam = SUBJECT_PRACTICE_TESTS.find(e => e.id === examId);
+  return defaultSubExam ? { ...defaultSubExam } : null;
 }
 
 export async function getAuthoritativeQuestionMap(
@@ -2633,8 +2637,11 @@ export async function loadExamSnapshotQuestionsExpress(params: {
       .where('examId', '==', params.examId)
       .get();
     const docs = snap.docs
-      .map(d => ({ id: d.id, ...(d.data() as Record<string, unknown>) }))
-      .sort((a, b) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0));
+      .map((d): Record<string, unknown> & { id: string } => ({
+        ...(d.data() as Record<string, unknown>),
+        id: d.id
+      }))
+      .sort((a, b) => Number(a['sortOrder'] ?? 0) - Number(b['sortOrder'] ?? 0));
 
     return docs.map(raw => {
       const qId = String(raw.questionId ?? '').trim() || raw.id.replace(`${params.examId}__`, '');
