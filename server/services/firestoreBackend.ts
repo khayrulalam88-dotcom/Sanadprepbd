@@ -2622,6 +2622,47 @@ export async function saveExamSnapshotsExpress(params: {
   params.mirror.examQuestionKeySnapshots[params.examId] = keyRecs;
 }
 
+export class ExamSnapshotValidationError extends Error {
+  readonly status = 503;
+  readonly code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = 'ExamSnapshotValidationError';
+    this.code = code;
+  }
+}
+
+function validateExamSnapshotQuestionIds(
+  questions: Array<{ id: string }>,
+  expectedQuestionIds?: string[]
+): void {
+  if (expectedQuestionIds === undefined) return;
+
+  const expected = expectedQuestionIds;
+  const actual = questions.map(q => String(q.id ?? '').trim());
+
+  if (
+    expected.some(id => typeof id !== 'string' || !id.trim()) ||
+    new Set(expected).size !== expected.length ||
+    actual.some(id => !id) ||
+    new Set(actual).size !== actual.length ||
+    actual.length !== expected.length ||
+    expected.some(id => !actual.includes(id))
+  ) {
+    throw new ExamSnapshotValidationError(
+      'QUESTIONS_UNAVAILABLE',
+      'The authoritative exam question snapshot is incomplete or invalid.'
+    );
+  }
+}
+
+function isValidSnapshotAnswerIndex(value: unknown): value is number {
+  return typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= 3;
+}
+
 export async function loadExamSnapshotQuestionsExpress(params: {
   examId: string;
   expectedQuestionIds?: string[];
@@ -2636,12 +2677,12 @@ export async function loadExamSnapshotQuestionsExpress(params: {
       .collection('examQuestionSnapshots')
       .where('examId', '==', params.examId)
       .get();
-    const docs = snap.docs
-      .map((d): Record<string, unknown> & { id: string } => ({
-        ...(d.data() as Record<string, unknown>),
-        id: d.id
-      }))
-      .sort((a, b) => Number(a['sortOrder'] ?? 0) - Number(b['sortOrder'] ?? 0));
+    const docs: Array<Record<string, unknown> & { id: string; sortOrder?: number }> = snap.docs
+      .map(d => ({
+        id: d.id,
+        ...(d.data() as Record<string, unknown>)
+      }) as Record<string, unknown> & { id: string; sortOrder?: number })
+      .sort((a, b) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0));
 
     return docs.map(raw => {
       const qId = String(raw.questionId ?? '').trim() || raw.id.replace(`${params.examId}__`, '');
@@ -2697,6 +2738,7 @@ export async function loadExamSnapshotQuestionsAndKeysExpress(params: {
 }): Promise<ServerQuestion[]> {
   const db = params.db || adminDb;
   const sanitized = await loadExamSnapshotQuestionsExpress(params);
+  validateExamSnapshotQuestionIds(sanitized, params.expectedQuestionIds);
   if (sanitized.length === 0) return [];
 
   const keyMap = new Map<
@@ -2717,12 +2759,7 @@ export async function loadExamSnapshotQuestionsAndKeysExpress(params: {
     for (const d of keySnap.docs) {
       const k = d.data() as Record<string, unknown>;
       const qId = String(k.questionId ?? '').trim() || d.id.replace(`${params.examId}__`, '');
-      if (
-        typeof k.correctOptionIndex === 'number' &&
-        Number.isInteger(k.correctOptionIndex) &&
-        k.correctOptionIndex >= 0 &&
-        k.correctOptionIndex <= 3
-      ) {
+      if (isValidSnapshotAnswerIndex(k.correctOptionIndex)) {
         keyMap.set(qId, {
           correctOptionIndex: k.correctOptionIndex,
           explanationBn: String(k.explanationBn ?? ''),
@@ -2734,14 +2771,16 @@ export async function loadExamSnapshotQuestionsAndKeysExpress(params: {
   } else if (params.allowMemoryFallback) {
     const memKeys = params.mirror.examQuestionKeySnapshots[params.examId] || {};
     for (const [qId, k] of Object.entries(memKeys)) {
-      keyMap.set(qId, k);
+      if (isValidSnapshotAnswerIndex(k?.correctOptionIndex)) {
+        keyMap.set(qId, k);
+      }
     }
   }
 
   return sanitized.map(q => {
     const kRec = keyMap.get(q.id);
     if (!kRec) {
-      throw new Error('QUESTION_KEYS_UNAVAILABLE: Authoritative snapshot answer keys unavailable.');
+      throw new ExamSnapshotValidationError('QUESTION_KEYS_UNAVAILABLE', 'Authoritative snapshot answer keys unavailable.');
     }
     return {
       ...q,

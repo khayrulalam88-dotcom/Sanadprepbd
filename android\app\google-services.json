@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "533350425747",
+    "project_id": "galvanic-aviary-tzp2g",
+    "storage_bucket": "galvanic-aviary-tzp2g.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:533350425747:android:barprepbd9a5aecc8",
+        "android_client_info": {
+          "package_name": "com.barprepbd.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCmdxrK6byrNHWdIR6tpAQ5AcSIEq0bDoE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,798 @@
+﻿
+  server\services\firestoreBackend.ts:564:}
+  server\services\firestoreBackend.ts:565:
+  server\services\firestoreBackend.ts:566:// Authoritative check whether a user currently holds an active non-expired 
+Pro subscription
+> server\services\firestoreBackend.ts:567:export async function checkUserHasActiveSubscription(
+  server\services\firestoreBackend.ts:568:  uid: string,
+  server\services\firestoreBackend.ts:569:  mirror: MemoryMirror,
+  server\services\firestoreBackend.ts:570:  db: Firestore = adminDb,
+  server\services\firestoreBackend.ts:571:  allowMemoryFallback = false,
+  server\services\firestoreBackend.ts:572:  useFirestoreDb = true
+  server\services\firestoreBackend.ts:573:): Promise<{
+> server\services\firestoreBackend.ts:574:  active: boolean;
+> server\services\firestoreBackend.ts:575:  activeSubscription: UserSubscription | null;
+> server\services\firestoreBackend.ts:576:  activePackageId?: string | null;
+  server\services\firestoreBackend.ts:577:  reason?: string;
+  server\services\firestoreBackend.ts:578:}> {
+  server\services\firestoreBackend.ts:579:  const nowMs = Date.now();
+  server\services\firestoreBackend.ts:580:
+  server\services\firestoreBackend.ts:581:  if (useFirestoreDb) {
+  server\services\firestoreBackend.ts:582:    try {
+  server\services\firestoreBackend.ts:600:        }
+  server\services\firestoreBackend.ts:601:      });
+  server\services\firestoreBackend.ts:602:
+> server\services\firestoreBackend.ts:603:      const userActivePackageId =
+> server\services\firestoreBackend.ts:604:        userSnap.exists && typeof userSnap.data()?.activePackageId === 
+'string'
+> server\services\firestoreBackend.ts:605:          ? (userSnap.data()?.activePackageId as string).trim() || null
+  server\services\firestoreBackend.ts:606:          : null;
+  server\services\firestoreBackend.ts:607:
+  server\services\firestoreBackend.ts:608:      if (matchedSub) {
+  server\services\firestoreBackend.ts:609:        return {
+> server\services\firestoreBackend.ts:610:          active: true,
+> server\services\firestoreBackend.ts:611:          activeSubscription: matchedSub,
+> server\services\firestoreBackend.ts:612:          activePackageId: (matchedSub as UserSubscription).packageId || 
+userActivePackageId
+  server\services\firestoreBackend.ts:613:        };
+  server\services\firestoreBackend.ts:614:      }
+  server\services\firestoreBackend.ts:615:
+  server\services\firestoreBackend.ts:616:      if (userSnap.exists) {
+  server\services\firestoreBackend.ts:617:        const uData = userSnap.data() || {};
+  server\services\firestoreBackend.ts:618:        const expiryIso = timestampToIso(uData.subscriptionExpiresAt);
+  server\services\firestoreBackend.ts:619:        if (uData.subscriptionStatus === 'pro' && expiryIso && new 
+Date(expiryIso).getTime() > nowMs) {
+  server\services\firestoreBackend.ts:620:          return {
+> server\services\firestoreBackend.ts:621:            active: true,
+> server\services\firestoreBackend.ts:622:            activeSubscription: null,
+> server\services\firestoreBackend.ts:623:            activePackageId: userActivePackageId
+  server\services\firestoreBackend.ts:624:          };
+  server\services\firestoreBackend.ts:625:        }
+  server\services\firestoreBackend.ts:626:      }
+  server\services\firestoreBackend.ts:627:
+> server\services\firestoreBackend.ts:628:      return { active: false, activeSubscription: null, activePackageId: 
+null, reason: 'NO_ACTIVE_SUBSCRIPTION' };
+  server\services\firestoreBackend.ts:629:    } catch (err) {
+  server\services\firestoreBackend.ts:630:      if (!allowMemoryFallback) {
+  server\services\firestoreBackend.ts:631:        throw err;
+  server\services\firestoreBackend.ts:632:      }
+  server\services\firestoreBackend.ts:633:      if (!isPermissionOrCredentialError(err)) {
+  server\services\firestoreBackend.ts:634:        console.warn('[SubscriptionCheck] Development fallback:', 
+getSafeDiagnosticError(err).message);
+  server\services\firestoreBackend.ts:653:        s => s.userId === uid && s.status === 'active' && new 
+Date(s.expiresAt).getTime() > nowMs
+  server\services\firestoreBackend.ts:654:      ) || null;
+  server\services\firestoreBackend.ts:655:    return {
+> server\services\firestoreBackend.ts:656:      active: true,
+> server\services\firestoreBackend.ts:657:      activeSubscription: matchedSub,
+> server\services\firestoreBackend.ts:658:      activePackageId: matchedSub?.packageId || memUser.activePackageId || 
+null
+  server\services\firestoreBackend.ts:659:    };
+  server\services\firestoreBackend.ts:660:  }
+  server\services\firestoreBackend.ts:661:
+  server\services\firestoreBackend.ts:662:  const activeSub =
+  server\services\firestoreBackend.ts:663:    mirror.subscriptions.find(
+  server\services\firestoreBackend.ts:664:      s => s.userId === uid && s.status === 'active' && new 
+Date(s.expiresAt).getTime() > nowMs
+  server\services\firestoreBackend.ts:665:    ) || null;
+  server\services\firestoreBackend.ts:666:  if (activeSub) {
+  server\services\firestoreBackend.ts:667:    return {
+> server\services\firestoreBackend.ts:668:      active: true,
+> server\services\firestoreBackend.ts:669:      activeSubscription: activeSub,
+> server\services\firestoreBackend.ts:670:      activePackageId: activeSub.packageId || null
+  server\services\firestoreBackend.ts:671:    };
+  server\services\firestoreBackend.ts:672:  }
+  server\services\firestoreBackend.ts:673:
+> server\services\firestoreBackend.ts:674:  return { active: false, activeSubscription: null, activePackageId: null, 
+reason: 'EXPIRED_OR_FREE' };
+  server\services\firestoreBackend.ts:675:}
+  server\services\firestoreBackend.ts:676:
+  server\services\firestoreBackend.ts:677:export async function resolveExpressPackageAccess(
+  server\services\firestoreBackend.ts:678:  uid: string,
+  server\services\firestoreBackend.ts:679:  isOwner: boolean,
+  server\services\firestoreBackend.ts:680:  mirror: MemoryMirror,
+  server\services\firestoreBackend.ts:684:): Promise<{
+  server\services\firestoreBackend.ts:685:  access: PackageAccessProfile;
+  server\services\firestoreBackend.ts:686:  subCheck: {
+> server\services\firestoreBackend.ts:687:    active: boolean;
+> server\services\firestoreBackend.ts:688:    activeSubscription: UserSubscription | null;
+> server\services\firestoreBackend.ts:689:    activePackageId?: string | null;
+  server\services\firestoreBackend.ts:690:    reason?: string;
+  server\services\firestoreBackend.ts:691:  };
+  server\services\firestoreBackend.ts:692:}> {
+  server\services\firestoreBackend.ts:693:  if (isOwner) {
+  server\services\firestoreBackend.ts:694:    return {
+  server\services\firestoreBackend.ts:695:      access: evaluatePackageAccess({ isOwner: true }),
+> server\services\firestoreBackend.ts:696:      subCheck: { active: true, activeSubscription: null, activePackageId: 
+'owner_admin' }
+  server\services\firestoreBackend.ts:697:    };
+  server\services\firestoreBackend.ts:698:  }
+  server\services\firestoreBackend.ts:699:
+> server\services\firestoreBackend.ts:700:  const subCheck = await checkUserHasActiveSubscription(
+  server\services\firestoreBackend.ts:701:    uid,
+  server\services\firestoreBackend.ts:702:    mirror,
+  server\services\firestoreBackend.ts:703:    db,
+  server\services\firestoreBackend.ts:704:    allowMemoryFallback,
+  server\services\firestoreBackend.ts:705:    useFirestoreDb
+  server\services\firestoreBackend.ts:706:  );
+> server\services\firestoreBackend.ts:707:  const resolvedPkgId = subCheck.activeSubscription?.packageId || 
+subCheck.activePackageId || null;
+  server\services\firestoreBackend.ts:708:  let packageObj: SubscriptionPackage | null = null;
+  server\services\firestoreBackend.ts:709:  if (resolvedPkgId) {
+  server\services\firestoreBackend.ts:710:    if (useFirestoreDb) {
+  server\services\firestoreBackend.ts:711:      const pkgSnap = await 
+db.collection('packages').doc(resolvedPkgId).get().catch(() => null);
+  server\services\firestoreBackend.ts:712:      if (pkgSnap?.exists) {
+  server\services\firestoreBackend.ts:713:        packageObj = { id: pkgSnap.id, ...(pkgSnap.data() as 
+Omit<SubscriptionPackage, 'id'>) };
+  server\services\firestoreBackend.ts:723:
+  server\services\firestoreBackend.ts:724:  const access = evaluatePackageAccess({
+  server\services\firestoreBackend.ts:725:    isOwner: false,
+> server\services\firestoreBackend.ts:726:    activeSubscription: subCheck.activeSubscription,
+> server\services\firestoreBackend.ts:727:    activePackageId: resolvedPkgId,
+  server\services\firestoreBackend.ts:728:    packageObj,
+  server\services\firestoreBackend.ts:729:    hasActiveFallback: subCheck.active
+  server\services\firestoreBackend.ts:730:  });
+  server\services\firestoreBackend.ts:731:
+  server\services\firestoreBackend.ts:732:  return { access, subCheck };
+  server\services\firestoreBackend.ts:733:}
+  server\services\firestoreBackend.ts:1039:        return {
+  server\services\firestoreBackend.ts:1040:          id: snap.id,
+  server\services\firestoreBackend.ts:1041:          ...data,
+> server\services\firestoreBackend.ts:1042:          isActive: data.isActive !== undefined ? data.isActive : 
+(!data.isPaid || snap.id === 'exam_model_test_01'),
+  server\services\firestoreBackend.ts:1043:          scheduledDate: data.scheduledDate || undefined,
+  server\services\firestoreBackend.ts:1044:          liveDate: typeof data.liveDate === 'string' && data.liveDate ? 
+data.liveDate : undefined,
+  server\services\firestoreBackend.ts:1045:          isDeleted: Boolean(data.isDeleted)
+  server\services\firestoreBackend.ts:1046:        };
+  server\services\firestoreBackend.ts:1047:      }
+  server\services\firestoreBackend.ts:1048:      if (!allowMemoryFallback) {
+  server\services\firestoreBackend.ts:1258:        passThresholdPercentage: exam.passThresholdPercentage || 50,
+  server\services\firestoreBackend.ts:1259:        isPaid: Boolean(exam.isPaid),
+  server\services\firestoreBackend.ts:1260:        published: Boolean(exam.published),
+> server\services\firestoreBackend.ts:1261:        isActive: exam.isActive !== undefined ? Boolean(exam.isActive) : 
+!exam.isPaid,
+  server\services\firestoreBackend.ts:1262:        scheduledDate: exam.scheduledDate ?? null,
+  server\services\firestoreBackend.ts:1263:        releaseExplanationsImmediately: exam.releaseExplanationsImmediately 
+?? true,
+  server\services\firestoreBackend.ts:1264:        subjectId: exam.subjectId ?? null,
+  server\services\firestoreBackend.ts:1265:        negativeMarkRatio: exam.negativeMarkRatio ?? 0.25,
+  server\services\firestoreBackend.ts:1266:        positiveMarkRatio: exam.positiveMarkRatio ?? 1.0,
+  server\services\firestoreBackend.ts:1267:        questionIds: exam.questionIds || [],
+  server\services\firestoreBackend.ts:1795:          passThresholdPercentage: exam.passThresholdPercentage || 50,
+  server\services\firestoreBackend.ts:1796:          isPaid: Boolean(exam.isPaid),
+  server\services\firestoreBackend.ts:1797:          published: Boolean(exam.published),
+> server\services\firestoreBackend.ts:1798:          isActive: exam.isActive !== undefined ? Boolean(exam.isActive) : 
+!exam.isPaid,
+  server\services\firestoreBackend.ts:1799:          scheduledDate: exam.scheduledDate ?? null,
+  server\services\firestoreBackend.ts:1800:          releaseExplanationsImmediately: 
+exam.releaseExplanationsImmediately ?? true,
+  server\services\firestoreBackend.ts:1801:          subjectId: exam.subjectId ?? null,
+  server\services\firestoreBackend.ts:1802:          negativeMarkRatio: exam.negativeMarkRatio ?? 0.25,
+  server\services\firestoreBackend.ts:1803:          positiveMarkRatio: exam.positiveMarkRatio ?? 1.0,
+  server\services\firestoreBackend.ts:1804:          questionIds: exam.questionIds || [],
+  worker\catalogAndPractice.ts:152:  return {
+  worker\catalogAndPractice.ts:153:    ...(d as unknown as Omit<Exam, 'id'>),
+  worker\catalogAndPractice.ts:154:    id: d.id,
+> worker\catalogAndPractice.ts:155:    isActive: d.isActive !== undefined ? Boolean(d.isActive) : !d.isPaid || d.id 
+=== 'exam_model_test_01',
+  worker\catalogAndPractice.ts:156:    scheduledDate: typeof d.scheduledDate === 'string' && d.scheduledDate ? 
+d.scheduledDate : undefined
+  worker\catalogAndPractice.ts:157:  };
+  worker\catalogAndPractice.ts:158:}
+  worker\catalogAndPractice.ts:159:
+  worker\catalogAndPractice.ts:160:function isTransientFirestoreReadError(err: unknown): boolean {
+  worker\catalogAndPractice.ts:161:  return (
+  worker\catalogAndPractice.ts:826:        limit: requestedLimit,
+  worker\catalogAndPractice.ts:827:        offset: safeOffset,
+  worker\catalogAndPractice.ts:828:        hasMore: safeOffset + sanitized.length < total,
+> worker\catalogAndPractice.ts:829:        subscriptionActive: hasSubjectPractice,
+  worker\catalogAndPractice.ts:830:        demoOnlyApplied
+  worker\catalogAndPractice.ts:831:      }
+  worker\catalogAndPractice.ts:832:    };
+  worker\catalogAndPractice.ts:833:  }
+  worker\catalogAndPractice.ts:834:
+  worker\catalogAndPractice.ts:835:  if (pathname === '/api/practice/progress' && method === 'GET') {
+  worker\d1Store.ts:26:  type WorkerEnv
+  worker\d1Store.ts:27:} from './types.ts';
+  worker\d1Store.ts:28:import {
+> worker\d1Store.ts:29:  checkUserHasActiveSubscriptionRest,
+  worker\d1Store.ts:30:  timestampToIso,
+  worker\d1Store.ts:31:  type FirestoreRestClient
+  worker\d1Store.ts:32:} from './firestoreRest.ts';
+  worker\d1Store.ts:33:
+  worker\d1Store.ts:34:export interface RateLimitResult {
+  worker\d1Store.ts:35:  allowed: boolean;
+  worker\d1Store.ts:558:    isDeleted: true,
+  worker\d1Store.ts:559:    deletedAt,
+  worker\d1Store.ts:560:    deletedBy,
+> worker\d1Store.ts:561:    isActive: false,
+  worker\d1Store.ts:562:    published: false,
+  worker\d1Store.ts:563:    updatedAt: deletedAt
+  worker\d1Store.ts:564:  };
+  worker\d1Store.ts:565:  await upsertExamCacheD1(db, softDeleted, deletedAt);
+  worker\d1Store.ts:566:  return softDeleted;
+  worker\d1Store.ts:567:}
+  worker\d1Store.ts:780:  return row ? safeJsonParse<UserSubscription>(row.payload_json) : null;
+  worker\d1Store.ts:781:}
+  worker\d1Store.ts:782:
+> worker\d1Store.ts:783:export async function getActiveSubscriptionD1(
+  worker\d1Store.ts:784:  db: D1Database,
+  worker\d1Store.ts:785:  userId: string,
+  worker\d1Store.ts:786:  nowMs: number = Date.now()
+  worker\d1Store.ts:787:): Promise<UserSubscription | null> {
+  worker\d1Store.ts:788:  const nowIso = new Date(nowMs).toISOString();
+  worker\d1Store.ts:789:  const row = await db
+  worker\d1Store.ts:840:  }
+  worker\d1Store.ts:841:}
+  worker\d1Store.ts:842:
+> worker\d1Store.ts:843:export async function checkUserHasActiveSubscriptionKeyless(
+  worker\d1Store.ts:844:  db: D1Database,
+  worker\d1Store.ts:845:  userClient: FirestoreRestClient,
+  worker\d1Store.ts:846:  uid: string,
+  worker\d1Store.ts:847:  nowMs: number = Date.now()
+  worker\d1Store.ts:848:): Promise<{
+> worker\d1Store.ts:849:  active: boolean;
+> worker\d1Store.ts:850:  activeSubscription: UserSubscription | null;
+> worker\d1Store.ts:851:  activePackageId?: string | null;
+  worker\d1Store.ts:852:  reason?: string;
+  worker\d1Store.ts:853:}> {
+  worker\d1Store.ts:854:  // Firestore is authoritative when reachable. Do not let a stale D1 active row
+  worker\d1Store.ts:855:  // bypass a revocation or a free-user status recorded in Firestore.
+> worker\d1Store.ts:856:  const d1Sub = await getActiveSubscriptionD1(db, uid, nowMs);
+  worker\d1Store.ts:857:
+> worker\d1Store.ts:858:  const restStatus = await checkUserHasActiveSubscriptionRest(userClient, uid, nowMs).catch(() 
+=> ({
+> worker\d1Store.ts:859:    active: false,
+> worker\d1Store.ts:860:    activeSubscription: null as UserSubscription | null,
+> worker\d1Store.ts:861:    activePackageId: null as string | null,
+  worker\d1Store.ts:862:    reason: 'FIRESTORE_UNAVAILABLE',
+  worker\d1Store.ts:863:    firestoreReachable: false
+  worker\d1Store.ts:864:  }));
+  worker\d1Store.ts:865:
+  worker\d1Store.ts:866:  if (restStatus.active) {
+> worker\d1Store.ts:867:    if (restStatus.activeSubscription) {
+> worker\d1Store.ts:868:      await upsertSubscriptionD1(db, restStatus.activeSubscription, true).catch(() => 
+undefined);
+  worker\d1Store.ts:869:    }
+> worker\d1Store.ts:870:    const activeSubscription = restStatus.activeSubscription || d1Sub;
+  worker\d1Store.ts:871:    return {
+> worker\d1Store.ts:872:      active: true,
+> worker\d1Store.ts:873:      activeSubscription,
+> worker\d1Store.ts:874:      activePackageId:
+> worker\d1Store.ts:875:        activeSubscription?.packageId || restStatus.activePackageId || null
+  worker\d1Store.ts:876:    };
+  worker\d1Store.ts:877:  }
+  worker\d1Store.ts:878:
+  worker\d1Store.ts:879:  if (restStatus.firestoreReachable !== false) {
+  worker\d1Store.ts:880:    if (d1Sub) {
+  worker\d1Store.ts:881:      await expireOrCancelUserSubscriptionsD1(db, uid, 'cancelled').catch(() => undefined);
+  worker\d1Store.ts:882:    }
+  worker\d1Store.ts:883:    return {
+> worker\d1Store.ts:884:      active: false,
+> worker\d1Store.ts:885:      activeSubscription: null,
+> worker\d1Store.ts:886:      activePackageId: null,
+  worker\d1Store.ts:887:      reason: 'NO_ACTIVE_SUBSCRIPTION'
+  worker\d1Store.ts:888:    };
+  worker\d1Store.ts:889:  }
+  worker\d1Store.ts:890:
+  worker\d1Store.ts:891:  // Firestore is unavailable: retain the D1 edge fallback only for a
+  worker\d1Store.ts:892:  // currently active, unexpired subscription. This preserves outage resilience
+  worker\d1Store.ts:893:  // without allowing D1 to override a healthy Firestore revocation.
+  worker\d1Store.ts:894:  if (d1Sub && d1Sub.status === 'active' && new Date(d1Sub.expiresAt).getTime() > nowMs) {
+  worker\d1Store.ts:895:    return {
+> worker\d1Store.ts:896:      active: true,
+> worker\d1Store.ts:897:      activeSubscription: d1Sub,
+> worker\d1Store.ts:898:      activePackageId: d1Sub.packageId || null,
+  worker\d1Store.ts:899:      reason: 'D1_EDGE_FALLBACK'
+  worker\d1Store.ts:900:    };
+  worker\d1Store.ts:901:  }
+  worker\d1Store.ts:902:
+  worker\d1Store.ts:903:  return {
+> worker\d1Store.ts:904:    active: false,
+> worker\d1Store.ts:905:    activeSubscription: null,
+> worker\d1Store.ts:906:    activePackageId: null,
+  worker\d1Store.ts:907:    reason: 'FIRESTORE_UNAVAILABLE'
+  worker\d1Store.ts:908:  };
+  worker\d1Store.ts:909:}
+  worker\d1Store.ts:910:
+  worker\d1Store.ts:911:export async function resolveUserPackageAccessKeyless(
+  worker\d1Store.ts:912:  db: D1Database,
+  worker\d1Store.ts:917:): Promise<{
+  worker\d1Store.ts:918:  access: PackageAccessProfile;
+  worker\d1Store.ts:919:  subCheck: {
+> worker\d1Store.ts:920:    active: boolean;
+> worker\d1Store.ts:921:    activeSubscription: UserSubscription | null;
+> worker\d1Store.ts:922:    activePackageId?: string | null;
+  worker\d1Store.ts:923:    reason?: string;
+  worker\d1Store.ts:924:  };
+  worker\d1Store.ts:925:}> {
+  worker\d1Store.ts:926:  if (isOwnerUser(authUser, env)) {
+  worker\d1Store.ts:927:    return {
+  worker\d1Store.ts:928:      access: evaluatePackageAccess({ isOwner: true, nowMs }),
+  worker\d1Store.ts:929:      subCheck: {
+> worker\d1Store.ts:930:        active: true,
+> worker\d1Store.ts:931:        activeSubscription: null,
+> worker\d1Store.ts:932:        activePackageId: 'owner_admin'
+  worker\d1Store.ts:933:      }
+  worker\d1Store.ts:934:    };
+  worker\d1Store.ts:935:  }
+  worker\d1Store.ts:936:
+  worker\d1Store.ts:937:  const [subCheck, cachedPackages] = await Promise.all([
+> worker\d1Store.ts:938:    checkUserHasActiveSubscriptionKeyless(db, userClient, authUser.uid, nowMs),
+  worker\d1Store.ts:939:    listPackagesCacheD1(db)
+  worker\d1Store.ts:940:  ]);
+  worker\d1Store.ts:941:
+  worker\d1Store.ts:942:  const resolvedPackageId =
+> worker\d1Store.ts:943:    subCheck.activeSubscription?.packageId || subCheck.activePackageId || null;
+  worker\d1Store.ts:944:  const packageObj = resolvedPackageId
+  worker\d1Store.ts:945:    ? cachedPackages.find(p => p.id === resolvedPackageId) ||
+  worker\d1Store.ts:946:      INITIAL_PACKAGES.find(p => p.id === resolvedPackageId) ||
+  worker\d1Store.ts:947:      null
+  worker\d1Store.ts:948:    : null;
+  worker\d1Store.ts:949:
+  worker\d1Store.ts:950:  const access = evaluatePackageAccess({
+  worker\d1Store.ts:951:    isOwner: false,
+> worker\d1Store.ts:952:    activeSubscription: subCheck.activeSubscription,
+> worker\d1Store.ts:953:    activePackageId: resolvedPackageId,
+  worker\d1Store.ts:954:    packageObj,
+  worker\d1Store.ts:955:    hasActiveFallback: subCheck.active,
+  worker\d1Store.ts:956:    nowMs
+  worker\d1Store.ts:957:  });
+  worker\d1Store.ts:958:
+  worker\d1Store.ts:959:  return { access, subCheck };
+  worker\examConversion.ts:125:  totalMarks: number;
+  worker\examConversion.ts:126:  passThresholdPercentage: number;
+  worker\examConversion.ts:127:  isPaid: boolean;
+> worker\examConversion.ts:128:  isActive: boolean;
+  worker\examConversion.ts:129:  published: boolean;
+  worker\examConversion.ts:130:  releaseExplanationsImmediately: boolean;
+  worker\examConversion.ts:131:  negativeMarkRatio: number;
+  worker\examConversion.ts:132:  positiveMarkRatio: number;
+  worker\examConversion.ts:133:  questionCount: number;
+  worker\examConversion.ts:134:  questionIds: string[];
+  worker\examConversion.ts:310:    passThresholdPercentage:
+  worker\examConversion.ts:311:      raw.passThresholdPercentage !== undefined ? Number(raw.passThresholdPercentage) : 
+50,
+  worker\examConversion.ts:312:    isPaid: Boolean(raw.isPaid),
+> worker\examConversion.ts:313:    isActive: raw.isActive !== undefined ? Boolean(raw.isActive) : !raw.isPaid,
+  worker\examConversion.ts:314:    published: Boolean(raw.published),
+  worker\examConversion.ts:315:    releaseExplanationsImmediately: Boolean(raw.releaseExplanationsImmediately),
+  worker\examConversion.ts:316:    negativeMarkRatio: Number(raw.negativeMarkRatio ?? 0.25),
+  worker\examConversion.ts:317:    positiveMarkRatio: Number(raw.positiveMarkRatio ?? 1),
+  worker\examConversion.ts:318:    questionCount: questionIds.length,
+  worker\examConversion.ts:319:    questionIds,
+  worker\examConversion.ts:645:    totalMarks: 100,
+  worker\examConversion.ts:646:    passThresholdPercentage: 50,
+  worker\examConversion.ts:647:    isPaid: true,
+> worker\examConversion.ts:648:    isActive: true,
+  worker\examConversion.ts:649:    published: true,
+  worker\examConversion.ts:650:    releaseExplanationsImmediately: currentExamState.releaseExplanationsImmediately,
+  worker\examConversion.ts:651:    negativeMarkRatio: 0.25,
+  worker\examConversion.ts:652:    positiveMarkRatio: 1,
+  worker\examConversion.ts:653:    questionCount: 100,
+  worker\examConversion.ts:654:    questionIds: [...targetQuestionIds],
+  worker\examConversion.ts:1216:            passThresholdPercentage: 50,
+  worker\examConversion.ts:1217:            isPaid: true,
+  worker\examConversion.ts:1218:            published: true,
+> worker\examConversion.ts:1219:            isActive: false,
+  worker\examConversion.ts:1220:            descriptionBn: CONVERTED_DESCRIPTION_BN,
+  worker\examConversion.ts:1221:            descriptionEn: CONVERTED_DESCRIPTION_EN,
+  worker\examConversion.ts:1222:            conversionState: pendingConversionState,
+  worker\examConversion.ts:1223:            updatedAt: nowIso
+  worker\examConversion.ts:1224:          },
+  worker\examConversion.ts:1225:          currentDocument: {
+  worker\examConversion.ts:1278:        db,
+  worker\examConversion.ts:1279:        {
+  worker\examConversion.ts:1280:          ...baseRawExam,
+> worker\examConversion.ts:1281:          isActive: false,
+  worker\examConversion.ts:1282:          conversionState: pendingConversionState,
+  worker\examConversion.ts:1283:          updatedAt: nowIso
+  worker\examConversion.ts:1284:        },
+  worker\examConversion.ts:1285:        nowIso
+  worker\examConversion.ts:1286:      );
+  worker\examConversion.ts:1287:    } catch (err) {
+  worker\examConversion.ts:1408:        collection: 'exams',
+  worker\examConversion.ts:1409:        docId: TARGET_MODEL_TEST_2_EXAM_ID,
+  worker\examConversion.ts:1410:        patch: {
+> worker\examConversion.ts:1411:          isActive: true,
+  worker\examConversion.ts:1412:          conversionState: completedConversionState,
+  worker\examConversion.ts:1413:          updatedAt: nowIso
+  worker\examConversion.ts:1414:        },
+  worker\examConversion.ts:1415:        currentDocument: {
+  worker\examConversion.ts:1416:          updateTime: activeCasUpdateTime
+  worker\examConversion.ts:1417:        }
+  worker\examConversion.ts:1462:  // Phase D: Atomic & idempotent D1 completion sync (edge_exams_cache + 
+edge_audit_logs)
+  worker\examConversion.ts:1463:  const completedExam: Exam & { updatedAt: string; conversionState: 
+ExamConversionStateRecord } = {
+  worker\examConversion.ts:1464:    ...baseRawExam,
+> worker\examConversion.ts:1465:    isActive: true,
+  worker\examConversion.ts:1466:    conversionState: completedConversionState,
+  worker\examConversion.ts:1467:    updatedAt: nowIso
+  worker\examConversion.ts:1468:  };
+  worker\examConversion.ts:1469:
+  worker\examConversion.ts:1470:  try {
+  worker\examConversion.ts:1471:    await commitExamConversionCompleteD1(db, completedExam, deterministicAuditEntry, 
+nowIso);
+  worker\examRepair.ts:123:  titleEn: string;
+  worker\examRepair.ts:124:  type: string;
+  worker\examRepair.ts:125:  isPaid: boolean;
+> worker\examRepair.ts:126:  isActive: boolean;
+  worker\examRepair.ts:127:  published: boolean;
+  worker\examRepair.ts:128:  durationMinutes: number;
+  worker\examRepair.ts:129:  totalMarks: number;
+  worker\examRepair.ts:130:  passThresholdPercentage?: number;
+  worker\examRepair.ts:131:  releaseExplanationsImmediately: boolean;
+  worker\examRepair.ts:132:  negativeMarkRatio: number;
+  worker\examRepair.ts:496:    titleEn: String(raw.titleEn ?? ''),
+  worker\examRepair.ts:497:    type: String(raw.type ?? ''),
+  worker\examRepair.ts:498:    isPaid: Boolean(raw.isPaid),
+> worker\examRepair.ts:499:    isActive: raw.isActive !== undefined ? Boolean(raw.isActive) : !raw.isPaid,
+  worker\examRepair.ts:500:    published: Boolean(raw.published),
+  worker\examRepair.ts:501:    durationMinutes: Number(raw.durationMinutes ?? 0),
+  worker\examRepair.ts:502:    totalMarks: Number(raw.totalMarks ?? 0),
+  worker\examRepair.ts:503:    ...(raw.passThresholdPercentage !== undefined
+  worker\examRepair.ts:504:      ? { passThresholdPercentage: Number(raw.passThresholdPercentage) }
+  worker\examRepair.ts:505:      : {}),
+  worker\firestoreRest.ts:909:  return undefined;
+  worker\firestoreRest.ts:910:}
+  worker\firestoreRest.ts:911:
+> worker\firestoreRest.ts:912:export async function checkUserHasActiveSubscriptionRest(
+  worker\firestoreRest.ts:913:  client: FirestoreRestClient,
+  worker\firestoreRest.ts:914:  uid: string,
+  worker\firestoreRest.ts:915:  nowMs: number = Date.now()
+  worker\firestoreRest.ts:916:): Promise<{
+> worker\firestoreRest.ts:917:  active: boolean;
+> worker\firestoreRest.ts:918:  activeSubscription: UserSubscription | null;
+> worker\firestoreRest.ts:919:  activePackageId?: string | null;
+  worker\firestoreRest.ts:920:  reason?: string;
+  worker\firestoreRest.ts:921:  firestoreReachable?: boolean;
+  worker\firestoreRest.ts:922:}> {
+  worker\firestoreRest.ts:923:  let userErr: unknown = null;
+  worker\firestoreRest.ts:924:  let subErr: unknown = null;
+  worker\firestoreRest.ts:925:  const [userDoc, subDocs] = await Promise.all([
+  worker\firestoreRest.ts:955:  }
+  worker\firestoreRest.ts:956:
+  worker\firestoreRest.ts:957:  const userActivePkgId =
+> worker\firestoreRest.ts:958:    typeof userDoc?.activePackageId === 'string' && userDoc.activePackageId.trim()
+> worker\firestoreRest.ts:959:      ? userDoc.activePackageId.trim()
+  worker\firestoreRest.ts:960:      : null;
+  worker\firestoreRest.ts:961:
+  worker\firestoreRest.ts:962:  if (matchedSub) {
+  worker\firestoreRest.ts:963:    return {
+> worker\firestoreRest.ts:964:      active: true,
+> worker\firestoreRest.ts:965:      activeSubscription: matchedSub,
+> worker\firestoreRest.ts:966:      activePackageId: matchedSub.packageId || userActivePkgId,
+  worker\firestoreRest.ts:967:      firestoreReachable
+  worker\firestoreRest.ts:968:    };
+  worker\firestoreRest.ts:969:  }
+  worker\firestoreRest.ts:970:
+  worker\firestoreRest.ts:971:  if (userDoc) {
+  worker\firestoreRest.ts:972:    const expiryIso = timestampToIso(userDoc.subscriptionExpiresAt);
+  worker\firestoreRest.ts:973:    if (userDoc.subscriptionStatus === 'pro' && expiryIso && new 
+Date(expiryIso).getTime() > nowMs) {
+  worker\firestoreRest.ts:974:      return {
+> worker\firestoreRest.ts:975:        active: true,
+> worker\firestoreRest.ts:976:        activeSubscription: null,
+> worker\firestoreRest.ts:977:        activePackageId: userActivePkgId,
+  worker\firestoreRest.ts:978:        firestoreReachable
+  worker\firestoreRest.ts:979:      };
+  worker\firestoreRest.ts:980:    }
+  worker\firestoreRest.ts:981:  }
+  worker\firestoreRest.ts:982:
+  worker\firestoreRest.ts:983:  return {
+> worker\firestoreRest.ts:984:    active: false,
+> worker\firestoreRest.ts:985:    activeSubscription: null,
+> worker\firestoreRest.ts:986:    activePackageId: null,
+  worker\firestoreRest.ts:987:    reason: firestoreReachable ? 'NO_ACTIVE_SUBSCRIPTION' : 'FIRESTORE_UNAVAILABLE',
+  worker\firestoreRest.ts:988:    firestoreReachable
+  worker\firestoreRest.ts:989:  };
+  worker\firestoreRest.ts:990:}
+  worker\firestoreRest.ts:991:
+  worker\firestoreRest.ts:992:export async function writeAuditLogRest(client: FirestoreRestClient, entry: AuditLog): 
+Promise<void> {
+  worker\index.ts:11:  getSafeDiagnosticError
+  worker\index.ts:12:} from './firestoreRest.ts';
+  worker\index.ts:13:import {
+> worker\index.ts:14:  checkUserHasActiveSubscriptionKeyless,
+  worker\index.ts:15:  consumeRateLimitD1,
+  worker\index.ts:16:  createOrReplaceSessionD1,
+  worker\index.ts:17:  revokeSessionOnLogoutD1,
+  worker\index.ts:18:  upsertExamsBatchD1,
+  worker\index.ts:19:  validateAndTouchSessionD1,
+  worker\index.ts:20:  writeAuditLogD1,
+  worker\index.ts:542:                  examDocs.map(d => ({
+  worker\index.ts:543:                    ...(d as unknown as Omit<Exam, 'id'>),
+  worker\index.ts:544:                    id: d.id,
+> worker\index.ts:545:                    isActive: d.isActive !== undefined ? Boolean(d.isActive) : !d.isPaid || d.id 
+=== 'exam_model_test_01'
+  worker\index.ts:546:                  })),
+  worker\index.ts:547:                  nowIso
+  worker\index.ts:548:                ).catch(() => undefined);
+  worker\index.ts:549:              }
+  worker\index.ts:550:            }
+  worker\index.ts:551:            await syncEdgeRecordsWithOwnerFirestore(env.DB, userClient).catch(() => undefined);
+  worker\index.ts:554:          }
+  worker\index.ts:555:        }
+  worker\index.ts:556:
+> worker\index.ts:557:        const subStatus = await checkUserHasActiveSubscriptionKeyless(
+  worker\index.ts:558:          env.DB,
+  worker\index.ts:559:          userClient,
+  worker\index.ts:560:          authUser.uid,
+  worker\index.ts:561:          nowMs
+  worker\index.ts:562:        );
+  worker\index.ts:563:
+  worker\index.ts:568:              success: true,
+  worker\index.ts:569:              sessionId,
+  worker\index.ts:570:              session: newSession,
+> worker\index.ts:571:              activeSubscription: subStatus.activeSubscription
+  worker\index.ts:572:            },
+  worker\index.ts:573:            rateLimitHeaders
+  worker\index.ts:574:          ),
+  worker\index.ts:575:          request,
+  worker\index.ts:576:          pathname,
+  worker\index.ts:577:          isProduction,
+  worker\index.ts:596:        });
+  worker\index.ts:597:
+  worker\index.ts:598:        const userClient = firestoreClient.withToken(authUser.idToken);
+> worker\index.ts:599:        const subStatus = await checkUserHasActiveSubscriptionKeyless(
+  worker\index.ts:600:          env.DB,
+  worker\index.ts:601:          userClient,
+  worker\index.ts:602:          authUser.uid,
+  worker\index.ts:603:          nowMs
+  worker\index.ts:604:        );
+  worker\index.ts:605:        return withStandardHeaders(
+  worker\index.ts:606:          jsonResponse(
+  worker\index.ts:607:            200,
+  worker\index.ts:608:            {
+> worker\index.ts:609:              active: true,
+  worker\index.ts:610:              session,
+> worker\index.ts:611:              activeSubscription: subStatus.activeSubscription
+  worker\index.ts:612:            },
+  worker\index.ts:613:            rateLimitHeaders
+  worker\index.ts:614:          ),
+  worker\index.ts:615:          request,
+  worker\index.ts:616:          pathname,
+  worker\index.ts:617:          isProduction,
+  worker\paymentsAndAdmin.ts:24:  type FirestoreWriteOp
+  worker\paymentsAndAdmin.ts:25:} from './firestoreRest.ts';
+  worker\paymentsAndAdmin.ts:26:import {
+> worker\paymentsAndAdmin.ts:27:  checkUserHasActiveSubscriptionKeyless,
+  worker\paymentsAndAdmin.ts:28:  consumeRateLimitD1,
+  worker\paymentsAndAdmin.ts:29:  expireOrCancelUserSubscriptionsD1,
+  worker\paymentsAndAdmin.ts:30:  findPaymentRequestByTrxIdD1,
+  worker\paymentsAndAdmin.ts:31:  findSubscriptionByTrxIdD1,
+  worker\paymentsAndAdmin.ts:32:  getExamFromCacheD1,
+  worker\paymentsAndAdmin.ts:33:  getPaymentRequestD1,
+  worker\paymentsAndAdmin.ts:1063:        data: {
+  worker\paymentsAndAdmin.ts:1064:          subscriptionStatus: 'pro',
+  worker\paymentsAndAdmin.ts:1065:          subscriptionExpiresAt: new FirestoreTimestampValue(expiresAt),
+> worker\paymentsAndAdmin.ts:1066:          activePackageId: reqItem.packageId,
+  worker\paymentsAndAdmin.ts:1067:          activePackageNameBn: packageNameBn,
+  worker\paymentsAndAdmin.ts:1068:          activePackageNameEn: packageNameEn
+  worker\paymentsAndAdmin.ts:1069:        },
+  worker\paymentsAndAdmin.ts:1070:        merge: true
+  worker\paymentsAndAdmin.ts:1071:      },
+  worker\paymentsAndAdmin.ts:1072:      {
+  worker\paymentsAndAdmin.ts:1353:    }
+  worker\paymentsAndAdmin.ts:1354:
+  worker\paymentsAndAdmin.ts:1355:    const userClient = firestoreClient.withToken(authUser.idToken);
+> worker\paymentsAndAdmin.ts:1356:    const subStatus = await checkUserHasActiveSubscriptionKeyless(db, userClient, 
+requestedUserId, nowMs);
+> worker\paymentsAndAdmin.ts:1357:    if (!subStatus.active || !subStatus.activeSubscription) {
+  worker\paymentsAndAdmin.ts:1358:      return {
+  worker\paymentsAndAdmin.ts:1359:        status: 200,
+  worker\paymentsAndAdmin.ts:1360:        payload: {
+> worker\paymentsAndAdmin.ts:1361:          hasActiveSubscription: false,
+  worker\paymentsAndAdmin.ts:1362:          status: subStatus.active ? 'pro' : 'free',
+> worker\paymentsAndAdmin.ts:1363:          activeSubscription: null
+  worker\paymentsAndAdmin.ts:1364:        }
+  worker\paymentsAndAdmin.ts:1365:      };
+  worker\paymentsAndAdmin.ts:1366:    }
+  worker\paymentsAndAdmin.ts:1367:
+  worker\paymentsAndAdmin.ts:1368:    const daysRemaining = Math.max(
+  worker\paymentsAndAdmin.ts:1369:      0,
+> worker\paymentsAndAdmin.ts:1370:      Math.ceil((new Date(subStatus.activeSubscription.expiresAt).getTime() - nowMs) 
+/ (1000 * 60 * 60 * 24))
+  worker\paymentsAndAdmin.ts:1371:    );
+  worker\paymentsAndAdmin.ts:1372:
+  worker\paymentsAndAdmin.ts:1373:    return {
+  worker\paymentsAndAdmin.ts:1374:      status: 200,
+  worker\paymentsAndAdmin.ts:1375:      payload: {
+> worker\paymentsAndAdmin.ts:1376:        hasActiveSubscription: true,
+  worker\paymentsAndAdmin.ts:1377:        status: 'pro',
+> worker\paymentsAndAdmin.ts:1378:        activeSubscription: subStatus.activeSubscription,
+  worker\paymentsAndAdmin.ts:1379:        daysRemaining
+  worker\paymentsAndAdmin.ts:1380:      }
+  worker\paymentsAndAdmin.ts:1381:    };
+  worker\paymentsAndAdmin.ts:1382:  }
+  worker\paymentsAndAdmin.ts:1383:
+  worker\paymentsAndAdmin.ts:1384:  if (pathname === '/api/admin/subscriptions' && method === 'GET') {
+  worker\paymentsAndAdmin.ts:1579:      ...existing,
+  worker\paymentsAndAdmin.ts:1580:      ...(body.price !== undefined ? { price: Number(body.price) } : {}),
+  worker\paymentsAndAdmin.ts:1581:      ...(body.durationDays !== undefined ? { durationDays: 
+Number(body.durationDays) } : {}),
+> worker\paymentsAndAdmin.ts:1582:      ...(body.isActive !== undefined ? { isActive: Boolean(body.isActive) } : {}),
+  worker\paymentsAndAdmin.ts:1583:      ...(body.popular !== undefined ? { popular: Boolean(body.popular) } : {}),
+  worker\paymentsAndAdmin.ts:1584:      ...(Array.isArray(body.featuresBn) ? { featuresBn: body.featuresBn.map(String) 
+} : {}),
+  worker\paymentsAndAdmin.ts:1585:      ...(Array.isArray(body.featuresEn) ? { featuresEn: body.featuresEn.map(String) 
+} : {}),
+  worker\paymentsAndAdmin.ts:1586:      updatedAt: nowIso
+  worker\paymentsAndAdmin.ts:1587:    };
+  worker\paymentsAndAdmin.ts:1588:
+  worker\paymentsAndAdmin.ts:2371:
+  worker\paymentsAndAdmin.ts:2372:    const existingExpiresIso = 
+timestampToIso(existingUserDoc?.subscriptionExpiresAt);
+  worker\paymentsAndAdmin.ts:2373:    const effectiveUserExpiresIso = cleanExpiresIso || existingExpiresIso;
+> worker\paymentsAndAdmin.ts:2374:    const resolvedActivePackageId =
+  worker\paymentsAndAdmin.ts:2375:      typeof packageId === 'string' && packageId
+  worker\paymentsAndAdmin.ts:2376:        ? packageId
+> worker\paymentsAndAdmin.ts:2377:        : (existingUserDoc?.activePackageId as string | undefined) ?? null;
+  worker\paymentsAndAdmin.ts:2378:    const resolvedActivePackageNameBn =
+  worker\paymentsAndAdmin.ts:2379:      typeof packageNameBn === 'string' && packageNameBn
+  worker\paymentsAndAdmin.ts:2380:        ? packageNameBn
+  worker\paymentsAndAdmin.ts:2381:        : (existingUserDoc?.activePackageNameBn as string | undefined) ?? null;
+  worker\paymentsAndAdmin.ts:2382:    const resolvedActivePackageNameEn =
+  worker\paymentsAndAdmin.ts:2383:      typeof packageNameEn === 'string' && packageNameEn
+  worker\paymentsAndAdmin.ts:2392:      role: safeRole,
+  worker\paymentsAndAdmin.ts:2393:      subscriptionStatus: safeSubStatus,
+  worker\paymentsAndAdmin.ts:2394:      subscriptionExpiresAt: effectiveUserExpiresIso,
+> worker\paymentsAndAdmin.ts:2395:      activePackageId: resolvedActivePackageId,
+  worker\paymentsAndAdmin.ts:2396:      activePackageNameBn: resolvedActivePackageNameBn,
+  worker\paymentsAndAdmin.ts:2397:      activePackageNameEn: resolvedActivePackageNameEn,
+  worker\paymentsAndAdmin.ts:2398:      createdAt: (existingUserDoc?.createdAt as string) || nowIso
+  worker\paymentsAndAdmin.ts:2399:    };
+  worker\paymentsAndAdmin.ts:2400:
+  worker\paymentsAndAdmin.ts:2401:    const userFirestorePayload: Record<string, unknown> = {
+  worker\paymentsAndAdmin.ts:2649:    const normalized: Exam = {
+  worker\paymentsAndAdmin.ts:2650:      ...exam,
+  worker\paymentsAndAdmin.ts:2651:      id: cleanExamId,
+> worker\paymentsAndAdmin.ts:2652:      isActive: nextIsActive,
+  worker\paymentsAndAdmin.ts:2653:      scheduledDate: exam.scheduledDate || undefined,
+  worker\paymentsAndAdmin.ts:2654:      ...(resolvedLiveDate ? { liveDate: resolvedLiveDate } : {}),
+  worker\paymentsAndAdmin.ts:2655:      isDeleted: false
+  worker\paymentsAndAdmin.ts:2656:    };
+  worker\paymentsAndAdmin.ts:2657:
+  worker\paymentsAndAdmin.ts:2658:    const auditEntry: AuditLog = {
+  worker\paymentsAndAdmin.ts:2730:      isDeleted: true,
+  worker\paymentsAndAdmin.ts:2731:      deletedAt: nowIso,
+  worker\paymentsAndAdmin.ts:2732:      deletedBy,
+> worker\paymentsAndAdmin.ts:2733:      isActive: false,
+  worker\paymentsAndAdmin.ts:2734:      published: false,
+  worker\paymentsAndAdmin.ts:2735:      updatedAt: nowIso
+  worker\paymentsAndAdmin.ts:2736:    };
+  worker\paymentsAndAdmin.ts:2737:
+  worker\paymentsAndAdmin.ts:2738:    const auditEntry: AuditLog = {
+  worker\paymentsAndAdmin.ts:2739:      id: makeAuditId(nowMs),
+  worker\paymentsAndAdmin.ts:2754:          isDeleted: true,
+  worker\paymentsAndAdmin.ts:2755:          deletedAt: nowIso,
+  worker\paymentsAndAdmin.ts:2756:          deletedBy,
+> worker\paymentsAndAdmin.ts:2757:          isActive: false,
+  worker\paymentsAndAdmin.ts:2758:          published: false,
+  worker\paymentsAndAdmin.ts:2759:          updatedAt: nowIso
+  worker\paymentsAndAdmin.ts:2760:        },
+  worker\paymentsAndAdmin.ts:2761:        merge: true
+  worker\paymentsAndAdmin.ts:2762:      },
+  worker\paymentsAndAdmin.ts:2763:      {
+  worker\paymentsAndAdmin.ts:2976:        examDocs.map(d => ({
+  worker\paymentsAndAdmin.ts:2977:          ...(d as unknown as Omit<Exam, 'id'>),
+  worker\paymentsAndAdmin.ts:2978:          id: d.id,
+> worker\paymentsAndAdmin.ts:2979:          isActive: d.isActive !== undefined ? Boolean(d.isActive) : !d.isPaid || 
+d.id === 'exam_model_test_01'
+  worker\paymentsAndAdmin.ts:2980:        })),
+  worker\paymentsAndAdmin.ts:2981:        nowIso
+  worker\paymentsAndAdmin.ts:2982:      );
+  worker\paymentsAndAdmin.ts:2983:    }
+  worker\paymentsAndAdmin.ts:2984:
+  worker\paymentsAndAdmin.ts:2985:    return {
+  worker\previousYearBank.ts:1823:      negativeMarkRatio,
+  worker\previousYearBank.ts:1824:      positiveMarkRatio,
+  worker\previousYearBank.ts:1825:      createdAt: nowIso,
+> worker\previousYearBank.ts:1826:      isActive: body.isActive !== undefined ? Boolean(body.isActive) : true,
+  worker\previousYearBank.ts:1827:      ...(typeof body.scheduledDate === 'string' && body.scheduledDate.trim()
+  worker\previousYearBank.ts:1828:        ? { scheduledDate: body.scheduledDate.trim() }
+  worker\previousYearBank.ts:1829:        : {}),
+  worker\previousYearBank.ts:1830:      questionSource: 'previous_year_snapshot',
+  worker\previousYearBank.ts:1831:      sourceYears,
+  worker\previousYearBank.ts:1832:      sourceSubjectIds
+  worker\pyqPracticeAndNotices.ts:20:  hasPackageCapability
+  worker\pyqPracticeAndNotices.ts:21:} from '../src/utils/packageAccess.ts';
+  worker\pyqPracticeAndNotices.ts:22:import {
+> worker\pyqPracticeAndNotices.ts:23:  checkUserHasActiveSubscriptionKeyless,
+  worker\pyqPracticeAndNotices.ts:24:  consumeRateLimitD1,
+  worker\pyqPracticeAndNotices.ts:25:  resolveUserPackageAccessKeyless,
+  worker\pyqPracticeAndNotices.ts:26:  validateAndTouchSessionD1,
+  worker\pyqPracticeAndNotices.ts:27:  writeAuditLogD1
+  worker\pyqPracticeAndNotices.ts:28:} from './d1Store.ts';
+  worker\pyqPracticeAndNotices.ts:29:import { assertOwnerAdmin, authenticateFirebaseRequest, isOwnerUser, type 
+JwksFetcher } from './firebaseAuth.ts';
+  worker\pyqPracticeAndNotices.ts:217:  notice: AdminNotice;
+  worker\pyqPracticeAndNotices.ts:218:  nowMs: number;
+  worker\pyqPracticeAndNotices.ts:219:  isPro: boolean;
+> worker\pyqPracticeAndNotices.ts:220:  activePackageId?: string | null;
+  worker\pyqPracticeAndNotices.ts:221:}): boolean {
+> worker\pyqPracticeAndNotices.ts:222:  const { notice, nowMs, isPro, activePackageId } = params;
+  worker\pyqPracticeAndNotices.ts:223:  if (notice.status === 'draft' || notice.status === 'unpublished') {
+  worker\pyqPracticeAndNotices.ts:224:    return false;
+  worker\pyqPracticeAndNotices.ts:225:  }
+  worker\pyqPracticeAndNotices.ts:226:  if (notice.status === 'scheduled') {
+  worker\pyqPracticeAndNotices.ts:227:    if (!notice.scheduledAt) return false;
+  worker\pyqPracticeAndNotices.ts:228:    const schedMs = Date.parse(notice.scheduledAt);
+  worker\pyqPracticeAndNotices.ts:236:  if (notice.audienceType === 'pro') return isPro;
+  worker\pyqPracticeAndNotices.ts:237:  if (notice.audienceType === 'free') return !isPro;
+  worker\pyqPracticeAndNotices.ts:238:  if (notice.audienceType === 'package') {
+> worker\pyqPracticeAndNotices.ts:239:    return isPro && Boolean(notice.audiencePackageId) && activePackageId === 
+notice.audiencePackageId;
+  worker\pyqPracticeAndNotices.ts:240:  }
+  worker\pyqPracticeAndNotices.ts:241:  return false;
+  worker\pyqPracticeAndNotices.ts:242:}
+  worker\pyqPracticeAndNotices.ts:243:
+  worker\pyqPracticeAndNotices.ts:244:async function dispatchOptionalFcmPush(params: {
+  worker\pyqPracticeAndNotices.ts:245:  db: D1Database;
+  worker\pyqPracticeAndNotices.ts:1350:    });
+  worker\pyqPracticeAndNotices.ts:1351:
+  worker\pyqPracticeAndNotices.ts:1352:    const userClient = firestoreClient.withToken(authUser.idToken);
+> worker\pyqPracticeAndNotices.ts:1353:    const subCheck = await checkUserHasActiveSubscriptionKeyless(db, 
+userClient, authUser.uid, nowMs);
+> worker\pyqPracticeAndNotices.ts:1354:    const activePackageId = subCheck.activeSubscription?.packageId || 
+subCheck.activePackageId || null;
+  worker\pyqPracticeAndNotices.ts:1355:
+  worker\pyqPracticeAndNotices.ts:1356:    const rows = await db
+  worker\pyqPracticeAndNotices.ts:1357:      .prepare(
+  worker\pyqPracticeAndNotices.ts:1358:        `SELECT n.*, r.read_at
+  worker\pyqPracticeAndNotices.ts:1359:         FROM edge_notices n
+  worker\pyqPracticeAndNotices.ts:1360:         LEFT JOIN edge_notice_reads r
+  worker\pyqPracticeAndNotices.ts:1376:          notice,
+  worker\pyqPracticeAndNotices.ts:1377:          nowMs,
+  worker\pyqPracticeAndNotices.ts:1378:          isPro: subCheck.active,
+> worker\pyqPracticeAndNotices.ts:1379:          activePackageId
+  worker\pyqPracticeAndNotices.ts:1380:        })
+  worker\pyqPracticeAndNotices.ts:1381:      );
+  worker\pyqPracticeAndNotices.ts:1382:
+  worker\pyqPracticeAndNotices.ts:1383:    const unreadCount = visibleNotices.filter(n => !n.isRead).length;
+  worker\pyqPracticeAndNotices.ts:1384:    return {
+  worker\pyqPracticeAndNotices.ts:1385:      status: 200,
+  worker\pyqPracticeAndNotices.ts:1412:    }
+  worker\pyqPracticeAndNotices.ts:1413:
+  worker\pyqPracticeAndNotices.ts:1414:    const userClient = firestoreClient.withToken(authUser.idToken);
+> worker\pyqPracticeAndNotices.ts:1415:    const subCheck = await checkUserHasActiveSubscriptionKeyless(db, 
+userClient, authUser.uid, nowMs);
+  worker\pyqPracticeAndNotices.ts:1416:    const notice = rowToNotice(row);
+  worker\pyqPracticeAndNotices.ts:1417:    if (
+  worker\pyqPracticeAndNotices.ts:1418:      !isNoticeDueAndVisibleToAudience({
+  worker\pyqPracticeAndNotices.ts:1419:        notice,
+  worker\pyqPracticeAndNotices.ts:1420:        nowMs,
+  worker\pyqPracticeAndNotices.ts:1421:        isPro: subCheck.active,
+> worker\pyqPracticeAndNotices.ts:1422:        activePackageId: subCheck.activeSubscription?.packageId || 
+subCheck.activePackageId || null
+  worker\pyqPracticeAndNotices.ts:1423:      })
+  worker\pyqPracticeAndNotices.ts:1424:    ) {
+  worker\pyqPracticeAndNotices.ts:1425:      throw new WorkerHttpError(404, 'NOTICE_NOT_FOUND', 'Notice not found.');
+  worker\pyqPracticeAndNotices.ts:1426:    }
+  worker\pyqPracticeAndNotices.ts:1427:
+  worker\pyqPracticeAndNotices.ts:1428:    const insertRes = await db
+  worker\questionBankSeed.ts:216:    passThresholdPercentage: Number(exam.passThresholdPercentage ?? 50),
+  worker\questionBankSeed.ts:217:    questionIds,
+  worker\questionBankSeed.ts:218:    isPaid: Boolean(exam.isPaid),
+> worker\questionBankSeed.ts:219:    isActive:
+  worker\questionBankSeed.ts:220:      exam.isActive !== undefined
+  worker\questionBankSeed.ts:221:        ? Boolean(exam.isActive)
+  worker\questionBankSeed.ts:222:        : !exam.isPaid || id === 'exam_model_test_01',
+  worker\questionBankSeed.ts:223:    published: Boolean(exam.published),
+  worker\questionBankSeed.ts:224:    releaseExplanationsImmediately: exam.releaseExplanationsImmediately ?? true,
+  worker\questionBankSeed.ts:225:    subjectId: exam.subjectId ?? null,
+  worker\unifiedBank.ts:698:        examDocs.map(d => ({
+  worker\unifiedBank.ts:699:          ...(d as unknown as Omit<Exam, 'id'>),
+  worker\unifiedBank.ts:700:          id: d.id,
+> worker\unifiedBank.ts:701:          isActive:
+  worker\unifiedBank.ts:702:            d.isActive !== undefined
+  worker\unifiedBank.ts:703:              ? Boolean(d.isActive)
+  worker\unifiedBank.ts:704:              : !d.isPaid || d.id === 'exam_model_test_01'
+  worker\unifiedBank.ts:705:        })),
+  worker\unifiedBank.ts:706:        nowIso
+  worker\unifiedBank.ts:707:      );
+
+

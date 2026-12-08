@@ -1,0 +1,791 @@
+bun test v1.4.5 (a7733435c)
+
+tests\phase46TargetedFixes.test.ts:
+452 |       new Request('https://worker.test/api/admin/subscriptions', {
+453 |         headers: { Authorization: `Bearer ${ownerToken}` }
+454 |       }),
+455 |       env
+456 |     );
+457 |     assert.equal(subsRes.status, 200);
+                 ^
+AssertionError: Expected values to be strictly equal:
+
+401 !== 200
+
+ generatedMessage: true,
+     actual: 401,
+   expected: 200,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at E:\Download\Sanadprepbd-clean\tests\phase46TargetedFixes.test.ts:457:12
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+(fail) Phase 4.6 Targeted Bug Fixes & Regression Suite > Task 1: GET /api/admin/subscriptions returns studentEmail and POST /api/admin/users/update never erases email [62.30ms]
+(pass) Phase 4.6 Targeted Bug Fixes & Regression Suite > Task 2: EditUserModal datetime-local conversion preserves unchanged timestamps in UTC+6 (Asia/Dhaka) [39.99ms]
+731 |         },
+732 |         body: JSON.stringify({ id: 'q_manual_paid', ...paidInput })
+733 |       }),
+734 |       env
+735 |     );
+736 |     assert.equal(savePaidRes.status, 200);
+                 ^
+AssertionError: Expected values to be strictly equal:
+
+401 !== 200
+
+ generatedMessage: true,
+     actual: 401,
+   expected: 200,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at E:\Download\Sanadprepbd-clean\tests\phase46TargetedFixes.test.ts:736:12
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+(fail) Phase 4.6 Targeted Bug Fixes & Regression Suite > Task 3: Manual question creation defaults isDemoSample to false and stays excluded from demo pool [77.57ms]
+962 |           subscriptionStatus: 'free'
+963 |         })
+964 |       }),
+965 |       env
+966 |     );
+967 |     assert.equal(mismatchRes.status, 403);
+                 ^
+AssertionError: Expected values to be strictly equal:
+
+401 !== 403
+
+ generatedMessage: true,
+     actual: 401,
+   expected: 403,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at E:\Download\Sanadprepbd-clean\tests\phase46TargetedFixes.test.ts:967:12
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+(fail) Phase 4.6 Targeted Bug Fixes & Regression Suite > Task 4: Changing student to free/expired revokes ALL active subscriptions while preserving history & other users [140.13ms]
+(pass) Phase 4.6 Targeted Bug Fixes & Regression Suite > Task 5: SQLite D1 LIKE search escapes %, _, and backslashes safely while preserving normal search [5.74ms]
+1237 |           },
+1238 |           ...(r.body ? { body: JSON.stringify(r.body) } : {})
+1239 |         }),
+1240 |         env
+1241 |       );
+1242 |       assert.equal(studentRes.status, 403, `Expected 403 for student ${r.method} ${r.path}`);
+                    ^
+AssertionError: Expected 403 for student GET /api/admin/questions
+
+401 !== 403
+
+ generatedMessage: false,
+     actual: 401,
+   expected: 403,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at E:\Download\Sanadprepbd-clean\tests\phase46TargetedFixes.test.ts:1242:14
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+(fail) Phase 4.6 Targeted Bug Fixes & Regression Suite > Task 6: All /api/admin/* endpoints enforce strict Owner Auth while remaining compatible with Owner session flows [55.00ms]
+
+tests\phase5bStagingCompat.test.ts:
+(pass) Phase 5B — Firebase Staging Compatibility & Isolation > 1. Staging configuration accepts separate staging Firebase project, (default) or named DB, without any SA JSON [0.28ms]
+(pass) Phase 5B — Firebase Staging Compatibility & Isolation > 2. Staging rejects cross-project named DB pairing and missing/invalid staging IDs [0.61ms]
+(pass) Phase 5B — Firebase Staging Compatibility & Isolation > 3. Production remains strictly hard-locked when ENVIRONMENT is unset, production, or development [0.25ms]
+295 |     !Number.isFinite(claims.auth_time) ||
+296 |     claims.auth_time <= 0 ||
+297 |     claims.auth_time > nowSec + Math.max(clockSkewSec, 300) ||
+298 |     claims.auth_time > claims.iat
+299 |   ) {
+300 |     throw new WorkerHttpError(401, 'INVALID_TOKEN', 'Token auth_time timestamp is missing or invalid.');
+                ^
+WorkerHttpError: Token auth_time timestamp is missing or invalid.
+ status: 401,
+   code: "INVALID_TOKEN"
+
+      at verifyFirebaseIdToken (E:\Download\Sanadprepbd-clean\worker\firebaseAuth.ts:300:11)
+      at async <anonymous> (E:\Download\Sanadprepbd-clean\tests\phase5bStagingCompat.test.ts:483:35)
+      at async <anonymous> (node:test:1445:26)
+      at async executeTestNode (node:test:1448:63)
+(fail) Phase 5B — Firebase Staging Compatibility & Isolation > 4. ID token verification enforces project isolation between staging and production [169.51ms]
+(pass) Phase 5B — Firebase Staging Compatibility & Isolation > 5. Single-owner authorization isolates staging owner UID from production owner UID and rejects multi-admin configs [0.57ms]
+696 |       new Request('https://staging.example.com/api/admin/dashboard-stats', {
+697 |         headers: { Authorization: `Bearer ${stagingOwnerJwt}` }
+698 |       }),
+699 |       stagingEnv
+700 |     );
+701 |     assert.equal(adminOk.status, 200);
+                 ^
+AssertionError: Expected values to be strictly equal:
+
+401 !== 200
+
+ generatedMessage: true,
+     actual: 401,
+   expected: 200,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at E:\Download\Sanadprepbd-clean\tests\phase5bStagingCompat.test.ts:701:12
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+(fail) Phase 5B — Firebase Staging Compatibility & Isolation > 6. Worker HTTP handler enforces staging/prod project isolation and single-owner authorization end-to-end [208.41ms]
+(pass) Phase 5B — Firebase Staging Compatibility & Isolation > 7. Frontend Firebase config resolver strictly isolates staging from production database and keys [0.52ms]
+
+tests\productionReadiness.test.ts:
+(pass) Sanad Prep BD — Final Production Readiness & Publish Verification Suite > 1. CSV export escapes RFC-4180 quotes and neutralizes spreadsheet formula injection [0.44ms]
+392 |         })
+393 |       }),
+394 |       env
+395 |     );
+396 | 
+397 |     assert.equal(updateRes.status, 200);
+                 ^
+AssertionError: Expected values to be strictly equal:
+
+401 !== 200
+
+ generatedMessage: true,
+     actual: 401,
+   expected: 200,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at E:\Download\Sanadprepbd-clean\tests\productionReadiness.test.ts:397:12
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+(fail) Sanad Prep BD — Final Production Readiness & Publish Verification Suite > 2. Worker /api/admin/users/update honors authoritative Firestore package pricing & metadata [37.69ms]
+(pass) Sanad Prep BD — Final Production Readiness & Publish Verification Suite > 3. Cloudflare production config, D1 migrations, dynamic settings, logout hygiene & zero active Gemini calls [1.28ms]
+(pass) Sanad Prep BD — Final Production Readiness & Publish Verification Suite > 4. ensureSanitizedQuestionsSyncedD1 preserves question_keys_cache across sanitized question refreshes [4.76ms]
+633 |         },
+634 |         body: JSON.stringify({ deviceInfo: 'TestBrowser/1.0' })
+635 |       }),
+636 |       env
+637 |     );
+638 |     assert.equal(sessRes.status, 200);
+                 ^
+AssertionError: Expected values to be strictly equal:
+
+401 !== 200
+
+ generatedMessage: true,
+     actual: 401,
+   expected: 200,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at E:\Download\Sanadprepbd-clean\tests\productionReadiness.test.ts:638:12
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+(fail) Sanad Prep BD — Final Production Readiness & Publish Verification Suite > 5. Worker /api/exams/submit fails closed (503 QUESTION_KEYS_UNAVAILABLE) if answer keys are missing/unreadable [121.42ms]
+713 |       db,
+714 |       healthyClient,
+715 |       'uid_revoked_user',
+716 |       fixedNowMs
+717 |     );
+718 |     assert.equal(revokedResult.active, false);
+                 ^
+AssertionError: Expected values to be strictly equal:
+
+true !== false
+
+ generatedMessage: true,
+     actual: true,
+   expected: false,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at E:\Download\Sanadprepbd-clean\tests\productionReadiness.test.ts:718:12
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+      at done (unknown:1:1)
+      at node:test:1597:13
+(fail) Sanad Prep BD — Final Production Readiness & Publish Verification Suite > 6. checkUserHasActiveSubscriptionKeyless denies & reconciles stale D1 on Firestore revocation while preserving outage fallback [3.46ms]
+
+tests\questionBankSeedingWorker.test.ts:
+519 |         headers: { Authorization: `Bearer ${studentToken}`, 'Content-Type': 'application/json' },
+520 |         body: JSON.stringify({ dryRun: true, questions: makeSampleQuestions(1) })
+521 |       }),
+522 |       env
+523 |     );
+524 |     assert.equal(studentBatch.status, 403);
+                 ^
+AssertionError: Expected values to be strictly equal:
+
+401 !== 403
+
+ generatedMessage: true,
+     actual: 401,
+   expected: 403,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at E:\Download\Sanadprepbd-clean\tests\questionBankSeedingWorker.test.ts:524:12
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+(fail) Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Visibility > 1. Auth enforcement: unauthenticated returns 401 and non-owner student returns 403 [3.90ms]
+372 |       await sleepFn(waitMs);
+373 |       continue;
+374 |     }
+375 | 
+376 |     if (res.status === 401 || res.status === 403 || parsed.error === 'PERMISSION_DENIED') {
+377 |       throw new SeederError(
+                  ^
+SeederError: Worker/Firestore rejected Owner authorization (401 INVALID_TOKEN): Invalid or expired authentication token.
+ code: "OWNER_AUTH_REJECTED"
+
+      at callWorkerSeedApi (E:\Download\Sanadprepbd-clean\scripts\seedFirestoreKeyless.mjs:377:13)
+      at async runSeedFirestoreKeyless (E:\Download\Sanadprepbd-clean\scripts\seedFirestoreKeyless.mjs:449:30)
+      at async <anonymous> (E:\Download\Sanadprepbd-clean\tests\questionBankSeedingWorker.test.ts:561:29)
+      at async <anonymous> (node:test:1445:26)
+      at async executeTestNode (node:test:1448:63)
+(fail) Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Visibility > 2. Full E2E: CLI -> Worker -> Enterprise Firestore (:batchGet/:commit) -> /sync-cache & /api/admin/questions work even when collection documents.list returns 403 [6.88ms]
+690 |         headers: { Authorization: `Bearer ${ownerToken}`, 'Content-Type': 'application/json' },
+691 |         body: JSON.stringify({ dryRun: false, questions, exams })
+692 |       }),
+693 |       env
+694 |     );
+695 |     assert.equal(batchRes.status, 200);
+                 ^
+AssertionError: Expected values to be strictly equal:
+
+401 !== 200
+
+ generatedMessage: true,
+     actual: 401,
+   expected: 200,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at E:\Download\Sanadprepbd-clean\tests\questionBankSeedingWorker.test.ts:695:12
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+(fail) Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Visibility > 3. Conflict preservation & protection: preserves existing Admin exam config and aborts on conflicting question/key [3.25ms]
+748 |     };
+749 | 
+750 |     const questions = makeSampleQuestions(4);
+751 |     const exams = makeSampleExams(questions.map(q => q.id));
+752 | 
+753 |     await assert.rejects(
+                       ^
+AssertionError: The validation function is expected to return "true". Received false
+
+Caught error:
+
+SeederError: Worker/Firestore rejected Owner authorization (401 INVALID_TOKEN): Invalid or expired authentication token.
+ generatedMessage: true,
+   expected: [Function],
+   operator: "rejects",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at expectedException (node:assert:327:33)
+      at expectsError (node:assert:395:20)
+      at assert.rejects (node:assert:434:17)
+      at E:\Download\Sanadprepbd-clean\tests\questionBankSeedingWorker.test.ts:753:18
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+
+372 |       await sleepFn(waitMs);
+373 |       continue;
+374 |     }
+375 | 
+376 |     if (res.status === 401 || res.status === 403 || parsed.error === 'PERMISSION_DENIED') {
+377 |       throw new SeederError(
+                  ^
+SeederError: Worker/Firestore rejected Owner authorization (401 INVALID_TOKEN): Invalid or expired authentication token.
+ code: "OWNER_AUTH_REJECTED"
+
+      at callWorkerSeedApi (E:\Download\Sanadprepbd-clean\scripts\seedFirestoreKeyless.mjs:377:13)
+      at async runSeedFirestoreKeyless (E:\Download\Sanadprepbd-clean\scripts\seedFirestoreKeyless.mjs:449:30)
+      at async waitForActual (node:assert:359:24)
+      at async assert.rejects (node:assert:434:77)
+      at async <anonymous> (E:\Download\Sanadprepbd-clean\tests\questionBankSeedingWorker.test.ts:753:18)
+      at async <anonymous> (node:test:1445:26)
+      at async executeTestNode (node:test:1448:63)
+(fail) Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Visibility > 4. Failed batch leaves version document unwritten [5.51ms]
+(pass) Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Visibility > 5. Admin Question Bank UI helper distinguishes loading/loaded/empty vs 401/403/503 errors cleanly [0.40ms]
+372 |       await sleepFn(waitMs);
+373 |       continue;
+374 |     }
+375 | 
+376 |     if (res.status === 401 || res.status === 403 || parsed.error === 'PERMISSION_DENIED') {
+377 |       throw new SeederError(
+                  ^
+SeederError: Worker/Firestore rejected Owner authorization (401 INVALID_TOKEN): Invalid or expired authentication token.
+ code: "OWNER_AUTH_REJECTED"
+
+      at callWorkerSeedApi (E:\Download\Sanadprepbd-clean\scripts\seedFirestoreKeyless.mjs:377:13)
+      at async runSeedFirestoreKeyless (E:\Download\Sanadprepbd-clean\scripts\seedFirestoreKeyless.mjs:449:30)
+      at async <anonymous> (E:\Download\Sanadprepbd-clean\tests\questionBankSeedingWorker.test.ts:882:29)
+      at async <anonymous> (node:test:1445:26)
+      at async executeTestNode (node:test:1448:63)
+(fail) Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Visibility > 6. Existing compatible config/questionBankVersion + preserved exam: dry-run reports safeToExecute=true and execute performs CAS update preserving unrelated fields and D1 sync [4.77ms]
+372 |       await sleepFn(waitMs);
+373 |       continue;
+374 |     }
+375 | 
+376 |     if (res.status === 401 || res.status === 403 || parsed.error === 'PERMISSION_DENIED') {
+377 |       throw new SeederError(
+                  ^
+SeederError: Worker/Firestore rejected Owner authorization (401 INVALID_TOKEN): Invalid or expired authentication token.
+ code: "OWNER_AUTH_REJECTED"
+
+      at callWorkerSeedApi (E:\Download\Sanadprepbd-clean\scripts\seedFirestoreKeyless.mjs:377:13)
+      at async runSeedFirestoreKeyless (E:\Download\Sanadprepbd-clean\scripts\seedFirestoreKeyless.mjs:449:30)
+      at async <anonymous> (E:\Download\Sanadprepbd-clean\tests\questionBankSeedingWorker.test.ts:996:29)
+      at async <anonymous> (node:test:1445:26)
+      at async executeTestNode (node:test:1448:63)
+(fail) Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Visibility > 7. Incompatible version marker or unexpected required metadata keeps safeToExecute=false and blocks execute before any batch writes [4.30ms]
+1060 |     };
+1061 | 
+1062 |     const questions = makeSampleQuestions(2);
+1063 |     const exams = makeSampleExams(questions.map(q => q.id));
+1064 | 
+1065 |     await assert.rejects(
+                        ^
+AssertionError: The validation function is expected to return "true". Received false
+
+Caught error:
+
+SeederError: Worker/Firestore rejected Owner authorization (401 INVALID_TOKEN): Invalid or expired authentication token.
+ generatedMessage: true,
+   expected: [Function],
+   operator: "rejects",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at expectedException (node:assert:327:33)
+      at expectsError (node:assert:395:20)
+      at assert.rejects (node:assert:434:17)
+      at E:\Download\Sanadprepbd-clean\tests\questionBankSeedingWorker.test.ts:1065:18
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+
+372 |       await sleepFn(waitMs);
+373 |       continue;
+374 |     }
+375 | 
+376 |     if (res.status === 401 || res.status === 403 || parsed.error === 'PERMISSION_DENIED') {
+377 |       throw new SeederError(
+                  ^
+SeederError: Worker/Firestore rejected Owner authorization (401 INVALID_TOKEN): Invalid or expired authentication token.
+ code: "OWNER_AUTH_REJECTED"
+
+      at callWorkerSeedApi (E:\Download\Sanadprepbd-clean\scripts\seedFirestoreKeyless.mjs:377:13)
+      at async runSeedFirestoreKeyless (E:\Download\Sanadprepbd-clean\scripts\seedFirestoreKeyless.mjs:449:30)
+      at async waitForActual (node:assert:359:24)
+      at async assert.rejects (node:assert:434:77)
+      at async <anonymous> (E:\Download\Sanadprepbd-clean\tests\questionBankSeedingWorker.test.ts:1065:18)
+      at async <anonymous> (node:test:1445:26)
+      at async executeTestNode (node:test:1448:63)
+(fail) Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Visibility > 8. Concurrent modification of config/questionBankVersion after preflight aborts finalize with 409 CONFLICT_DETECTED and skips D1 sync [5.50ms]
+1134 |     };
+1135 | 
+1136 |     const questions = makeSampleQuestions(4);
+1137 |     const exams = makeSampleExams(questions.map(q => q.id));
+1138 | 
+1139 |     await assert.rejects(
+                        ^
+AssertionError: The validation function is expected to return "true". Received false
+
+Caught error:
+
+SeederError: Worker/Firestore rejected Owner authorization (401 INVALID_TOKEN): Invalid or expired authentication token.
+ generatedMessage: true,
+   expected: [Function],
+   operator: "rejects",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at expectedException (node:assert:327:33)
+      at expectsError (node:assert:395:20)
+      at assert.rejects (node:assert:434:17)
+      at E:\Download\Sanadprepbd-clean\tests\questionBankSeedingWorker.test.ts:1139:18
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+
+372 |       await sleepFn(waitMs);
+373 |       continue;
+374 |     }
+375 | 
+376 |     if (res.status === 401 || res.status === 403 || parsed.error === 'PERMISSION_DENIED') {
+377 |       throw new SeederError(
+                  ^
+SeederError: Worker/Firestore rejected Owner authorization (401 INVALID_TOKEN): Invalid or expired authentication token.
+ code: "OWNER_AUTH_REJECTED"
+
+      at callWorkerSeedApi (E:\Download\Sanadprepbd-clean\scripts\seedFirestoreKeyless.mjs:377:13)
+      at async runSeedFirestoreKeyless (E:\Download\Sanadprepbd-clean\scripts\seedFirestoreKeyless.mjs:449:30)
+      at async waitForActual (node:assert:359:24)
+      at async assert.rejects (node:assert:434:77)
+      at async <anonymous> (E:\Download\Sanadprepbd-clean\tests\questionBankSeedingWorker.test.ts:1139:18)
+      at async <anonymous> (node:test:1445:26)
+      at async executeTestNode (node:test:1448:63)
+(fail) Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Visibility > 9. Failed batch never updates existing compatible config/questionBankVersion marker and never triggers D1 sync [4.62ms]
+
+tests\securityHardeningConfigLeaderboard.test.ts:
+(pass) Security Hardening — Config Lockdown & Public Leaderboard PII Removal > 1. Firestore prod & staging rules restrict /config reads to 3 public docs (no list) and lock /leaderboard to Owner only [0.91ms]
+(pass) Security Hardening — Config Lockdown & Public Leaderboard PII Removal > 2. toPublicLeaderboardEntry strictly returns ONLY the 12 public merit fields and strips userId/id/examId [0.20ms]
+548 |         method: 'POST',
+549 |         headers: { Authorization: `Bearer ${ownerToken}` }
+550 |       }),
+551 |       env
+552 |     );
+553 |     assert.equal(qSyncRes.status, 200);
+                 ^
+AssertionError: Expected values to be strictly equal:
+
+401 !== 200
+
+ generatedMessage: true,
+     actual: 401,
+   expected: 200,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at E:\Download\Sanadprepbd-clean\tests\securityHardeningConfigLeaderboard.test.ts:553:12
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+(fail) Security Hardening — Config Lockdown & Public Leaderboard PII Removal > 3. Worker public catalog, config, counts, chapters, and leaderboard succeed cleanly under strict Firestore /config & /leaderboard rules without triggering 403s [7.75ms]
+(pass) Security Hardening — Config Lockdown & Public Leaderboard PII Removal > 4. upsertLeaderboardEntriesFromFirestoreD1 backfills missing records without clobbering newer unsynced D1 submissions [3.47ms]
+(pass) Security Hardening — Config Lockdown & Public Leaderboard PII Removal > 5. Express server.ts GET /api/leaderboard strictly omits userId/id/examId and preserves merit ranking [28.66ms]
+
+tests\workerPhase2.test.ts:
+513 |           method: 'POST',
+514 |           headers: { Authorization: `Bearer ${ownerToken}` }
+515 |         }),
+516 |         env
+517 |       );
+518 |       assert.equal(res.status, 200);
+                   ^
+AssertionError: Expected values to be strictly equal:
+
+401 !== 200
+
+ generatedMessage: true,
+     actual: 401,
+   expected: 200,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at E:\Download\Sanadprepbd-clean\tests\workerPhase2.test.ts:518:14
+      at E:\Download\Sanadprepbd-clean\tests\workerPhase2.test.ts:526:11
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+(fail) Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & Practice APIs) > 1. Public subject, chapter, package, settings, and exam catalog APIs return canonical data without keys [9.37ms]
+500 |           method: 'POST',
+501 |           headers: { Authorization: `Bearer ${token}` }
+502 |         }),
+503 |         env
+504 |       );
+505 |       assert.equal(res.status, 200);
+                   ^
+AssertionError: Expected values to be strictly equal:
+
+401 !== 200
+
+ generatedMessage: true,
+     actual: 401,
+   expected: 200,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at E:\Download\Sanadprepbd-clean\tests\workerPhase2.test.ts:505:14
+      at E:\Download\Sanadprepbd-clean\tests\workerPhase2.test.ts:571:28
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+(fail) Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & Practice APIs) > 2. Authorized vs unauthorized access & named DB validation [6.40ms]
+513 |           method: 'POST',
+514 |           headers: { Authorization: `Bearer ${ownerToken}` }
+515 |         }),
+516 |         env
+517 |       );
+518 |       assert.equal(res.status, 200);
+                   ^
+AssertionError: Expected values to be strictly equal:
+
+401 !== 200
+
+ generatedMessage: true,
+     actual: 401,
+   expected: 200,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at E:\Download\Sanadprepbd-clean\tests\workerPhase2.test.ts:518:14
+      at E:\Download\Sanadprepbd-clean\tests\workerPhase2.test.ts:616:11
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+(fail) Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & Practice APIs) > 3. Question pagination, filtering, validation, and zero answer-key leakage [6.40ms]
+513 |           method: 'POST',
+514 |           headers: { Authorization: `Bearer ${ownerToken}` }
+515 |         }),
+516 |         env
+517 |       );
+518 |       assert.equal(res.status, 200);
+                   ^
+AssertionError: Expected values to be strictly equal:
+
+401 !== 200
+
+ generatedMessage: true,
+     actual: 401,
+   expected: 200,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at E:\Download\Sanadprepbd-clean\tests\workerPhase2.test.ts:518:14
+      at E:\Download\Sanadprepbd-clean\tests\workerPhase2.test.ts:674:11
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+(fail) Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & Practice APIs) > 4. Subscription gating on /api/questions?examId=..., /api/practice/questions, and /api/practice/check [7.56ms]
+513 |           method: 'POST',
+514 |           headers: { Authorization: `Bearer ${ownerToken}` }
+515 |         }),
+516 |         env
+517 |       );
+518 |       assert.equal(res.status, 200);
+                   ^
+AssertionError: Expected values to be strictly equal:
+
+401 !== 200
+
+ generatedMessage: true,
+     actual: 401,
+   expected: 200,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at E:\Download\Sanadprepbd-clean\tests\workerPhase2.test.ts:518:14
+      at E:\Download\Sanadprepbd-clean\tests\workerPhase2.test.ts:769:11
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+(fail) Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & Practice APIs) > 5. Server-side answer verification: correct vs incorrect & explanation revealed ONLY after submission [6.09ms]
+500 |           method: 'POST',
+501 |           headers: { Authorization: `Bearer ${token}` }
+502 |         }),
+503 |         env
+504 |       );
+505 |       assert.equal(res.status, 200);
+                   ^
+AssertionError: Expected values to be strictly equal:
+
+401 !== 200
+
+ generatedMessage: true,
+     actual: 401,
+   expected: 200,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at E:\Download\Sanadprepbd-clean\tests\workerPhase2.test.ts:505:14
+      at E:\Download\Sanadprepbd-clean\tests\workerPhase2.test.ts:848:29
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+(fail) Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & Practice APIs) > 6. Question bank D1 cache freshness, TTL revalidation, zero /questionKeys or /config reads in student paths & Owner cache invalidation [6.23ms]
+513 |           method: 'POST',
+514 |           headers: { Authorization: `Bearer ${ownerToken}` }
+515 |         }),
+516 |         env
+517 |       );
+518 |       assert.equal(res.status, 200);
+                   ^
+AssertionError: Expected values to be strictly equal:
+
+401 !== 200
+
+ generatedMessage: true,
+     actual: 401,
+   expected: 200,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at E:\Download\Sanadprepbd-clean\tests\workerPhase2.test.ts:518:14
+      at E:\Download\Sanadprepbd-clean\tests\workerPhase2.test.ts:1000:11
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+(fail) Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & Practice APIs) > 7. Rate limiting on POST /api/practice/check returns 429 + Retry-After [6.24ms]
+500 |           method: 'POST',
+501 |           headers: { Authorization: `Bearer ${token}` }
+502 |         }),
+503 |         env
+504 |       );
+505 |       assert.equal(res.status, 200);
+                   ^
+AssertionError: Expected values to be strictly equal:
+
+401 !== 200
+
+ generatedMessage: true,
+     actual: 401,
+   expected: 200,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at E:\Download\Sanadprepbd-clean\tests\workerPhase2.test.ts:505:14
+      at E:\Download\Sanadprepbd-clean\tests\workerPhase2.test.ts:1041:27
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+(fail) Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & Practice APIs) > 8. Keyless Firestore-rules mode: student 403 on /questions & /questionKeys succeeds after Owner /sync-cache warms D1 [6.02ms]
+
+tests\workerPhase3.test.ts:
+484 |         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+485 |         body: JSON.stringify({ userName: name, deviceInfo: 'Chrome Test' })
+486 |       }),
+487 |       env
+488 |     );
+489 |     assert.equal(res.status, 200);
+                 ^
+AssertionError: Expected values to be strictly equal:
+
+401 !== 200
+
+ generatedMessage: true,
+     actual: 401,
+   expected: 200,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at loginStudent (E:\Download\Sanadprepbd-clean\tests\workerPhase3.test.ts:489:12)
+      at E:\Download\Sanadprepbd-clean\tests\workerPhase3.test.ts:514:26
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+(fail) Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite > 1. Payment creation: authoritative pricing, tampered amount ignored, duplicate TrxID 409, /api/payments/my isolation, rate limit [5.88ms]
+484 |         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+485 |         body: JSON.stringify({ userName: name, deviceInfo: 'Chrome Test' })
+486 |       }),
+487 |       env
+488 |     );
+489 |     assert.equal(res.status, 200);
+                 ^
+AssertionError: Expected values to be strictly equal:
+
+401 !== 200
+
+ generatedMessage: true,
+     actual: 401,
+   expected: 200,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at loginStudent (E:\Download\Sanadprepbd-clean\tests\workerPhase3.test.ts:489:12)
+      at E:\Download\Sanadprepbd-clean\tests\workerPhase3.test.ts:718:26
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+(fail) Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite > 2. Owner-only payment approval/rejection, atomic subscription Timestamps, Pro 90d & Exam Pass rules, replay blocked [5.76ms]
+926 |         method: 'POST',
+927 |         headers: { Authorization: `Bearer ${ownerToken}` }
+928 |       }),
+929 |       env
+930 |     );
+931 |     assert.equal(syncWarmRes.status, 200);
+                 ^
+AssertionError: Expected values to be strictly equal:
+
+401 !== 200
+
+ generatedMessage: true,
+     actual: 401,
+   expected: 200,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at E:\Download\Sanadprepbd-clean\tests\workerPhase3.test.ts:931:12
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+(fail) Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite > 3. Mock exam engine: free vs paid gating, sanitized /start, /save-answer, /submit (+1/-0.25/0 + negative preserved + batched subrequests <= 15), double submit 400, results isolation, leaderboard [7.09ms]
+484 |         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+485 |         body: JSON.stringify({ userName: name, deviceInfo: 'Chrome Test' })
+486 |       }),
+487 |       env
+488 |     );
+489 |     assert.equal(res.status, 200);
+                 ^
+AssertionError: Expected values to be strictly equal:
+
+401 !== 200
+
+ generatedMessage: true,
+     actual: 401,
+   expected: 200,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at loginStudent (E:\Download\Sanadprepbd-clean\tests\workerPhase3.test.ts:489:12)
+      at E:\Download\Sanadprepbd-clean\tests\workerPhase3.test.ts:1185:31
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+(fail) Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite > 4. Owner Admin config/settings/stats/audit, Exam Pass extend_all policy, no secondary admin privilege escalation, & D1 session revocation [5.29ms]
+1348 |         headers: { Authorization: `Bearer ${studentToken}`, 'Content-Type': 'application/json' },
+1349 |         body: JSON.stringify({ id: 'pkg_monthly', price: 200 })
+1350 |       }),
+1351 |       env
+1352 |     );
+1353 |     assert.equal(studentRes.status, 403);
+                  ^
+AssertionError: Expected values to be strictly equal:
+
+401 !== 403
+
+ generatedMessage: true,
+     actual: 401,
+   expected: 403,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at E:\Download\Sanadprepbd-clean\tests\workerPhase3.test.ts:1353:12
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+(fail) Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite > 5. Owner Admin /api/admin/packages/update: seeds missing predefined package, updates existing package, rejects unknown ID (404), and rejects unauthorized requests (401/403) [5.16ms]
+484 |         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+485 |         body: JSON.stringify({ userName: name, deviceInfo: 'Chrome Test' })
+486 |       }),
+487 |       env
+488 |     );
+489 |     assert.equal(res.status, 200);
+                 ^
+AssertionError: Expected values to be strictly equal:
+
+401 !== 200
+
+ generatedMessage: true,
+     actual: 401,
+   expected: 200,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at loginStudent (E:\Download\Sanadprepbd-clean\tests\workerPhase3.test.ts:489:12)
+      at E:\Download\Sanadprepbd-clean\tests\workerPhase3.test.ts:1546:31
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+(fail) Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite > 6. Payment approval permission fix: zero :beginTransaction, missing-doc 403 fallback for D1 pending payments, duplicate TrxID 409, unauthorized 403, subscription activation, and D1 recovery [5.88ms]
+
+ 15 pass
+ 32 fail
+Ran 47 tests across 7 files. [1.99s]

@@ -504,11 +504,14 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
     const studentAToken = await signJwt(authKeys.privateKey, authKeys.kid, makeJwtClaims('student_pyq_a', 'pyqa@example.com', fixedNowMs));
     const studentBToken = await signJwt(authKeys.privateKey, authKeys.kid, makeJwtClaims('student_pyq_b', 'pyqb@example.com', fixedNowMs));
     const monthlyStudentToken = await signJwt(authKeys.privateKey, authKeys.kid, makeJwtClaims('student_pyq_monthly', 'pyqmonthly@example.com', fixedNowMs));
+    const proMockStudentToken = await signJwt(authKeys.privateKey, authKeys.kid, makeJwtClaims('student_pyq_promock', 'pyqpromock@example.com', fixedNowMs));
+    const freeStudentToken = await signJwt(authKeys.privateKey, authKeys.kid, makeJwtClaims('student_pyq_free', 'pyqfree@example.com', fixedNowMs));
 
     const futureExp = new Date(fixedNowMs + 86_400_000 * 30).toISOString();
     stub.seedDoc('subscriptions', 'sub_pyq_a', { userId: 'student_pyq_a', packageId: 'pkg_long_course', status: 'active', expiresAt: futureExp });
     stub.seedDoc('subscriptions', 'sub_pyq_b', { userId: 'student_pyq_b', packageId: 'pkg_exam_pass', status: 'active', expiresAt: futureExp });
     stub.seedDoc('subscriptions', 'sub_pyq_m', { userId: 'student_pyq_monthly', packageId: 'pkg_monthly', status: 'active', expiresAt: futureExp });
+    stub.seedDoc('subscriptions', 'sub_pyq_p', { userId: 'student_pyq_promock', packageId: 'pkg_pro_mock', status: 'active', expiresAt: futureExp });
 
     // Student cannot access admin PYQ bank routes
     const adminCheckRes = await handler(
@@ -519,7 +522,29 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
     );
     assert.equal(adminCheckRes.status, 403);
 
-    // Monthly student without PYQ entitlement is blocked 403 on PYQ practice routes
+    // Free student without paid subscription is blocked 403 on PYQ practice routes
+    const sessFreeRes = await handler(
+      new Request('https://api.example.com/api/auth/session', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${freeStudentToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceInfo: 'Free/1.0' })
+      }),
+      env
+    );
+    const { sessionId: sessionFree } = (await sessFreeRes.json()) as { sessionId: string };
+    assert.equal(
+      (
+        await handler(
+          new Request('https://api.example.com/api/previous-year-practice/meta', {
+            headers: { Authorization: `Bearer ${freeStudentToken}`, 'x-session-id': sessionFree }
+          }),
+          env
+        )
+      ).status,
+      403
+    );
+
+    // Monthly (pkg_monthly) and Pro Mock (pkg_pro_mock) both have PYQ practice enabled (200)
     const sessMRes = await handler(
       new Request('https://api.example.com/api/auth/session', {
         method: 'POST',
@@ -538,7 +563,28 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
           env
         )
       ).status,
-      403
+      200
+    );
+
+    const sessPRes = await handler(
+      new Request('https://api.example.com/api/auth/session', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${proMockStudentToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceInfo: 'ProMock/1.0' })
+      }),
+      env
+    );
+    const { sessionId: sessionP } = (await sessPRes.json()) as { sessionId: string };
+    assert.equal(
+      (
+        await handler(
+          new Request('https://api.example.com/api/previous-year-practice/meta', {
+            headers: { Authorization: `Bearer ${proMockStudentToken}`, 'x-session-id': sessionP }
+          }),
+          env
+        )
+      ).status,
+      200
     );
 
     // Owner Admin seeds published + draft PYQs

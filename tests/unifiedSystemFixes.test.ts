@@ -141,6 +141,7 @@ async function createMigratedD1(): Promise<InMemoryD1> {
 
 class InMemoryFirestoreRestStub {
   private readonly cols = new Map<string, Map<string, Record<string, unknown>>>();
+  public readLog: Array<{ method: string; collection: string; docId?: string }> = [];
 
   setDoc(col: string, id: string, data: Record<string, unknown>): void {
     let colMap = this.cols.get(col);
@@ -286,6 +287,7 @@ class InMemoryFirestoreRestStub {
     const parts = rel.split('/').filter(Boolean);
     if (parts.length === 1 && method === 'GET') {
       const col = parts[0];
+      this.readLog.push({ method: 'LIST', collection: col });
       const documents = Array.from(this.getCol(col).entries()).map(([id, d]) => this.toFsDoc(col, id, d));
       return new Response(JSON.stringify({ documents }), {
         status: 200,
@@ -296,6 +298,7 @@ class InMemoryFirestoreRestStub {
       const col = parts[0];
       const docId = parts.slice(1).join('/');
       if (method === 'GET') {
+        this.readLog.push({ method: 'GET', collection: col, docId });
         const found = this.getCol(col).get(docId);
         if (!found) return new Response(JSON.stringify({ error: { status: 'NOT_FOUND' } }), { status: 404 });
         return new Response(JSON.stringify(this.toFsDoc(col, docId, found)), {
@@ -366,7 +369,7 @@ describe('Sanad Prep BD — Phases 2–5 Unified Fixes Regression Suite', () => 
     clearRateLimitBucketsForTests();
   });
 
-  test('Phase 2: 25-per-page pagination, cold D1 practice auto-hydration, and General + PYQ favourites', async () => {
+  test('Phase 2: 25-per-page pagination, strict Owner-only cache sync on Favourites/Practice, and General + PYQ favourites', async () => {
     assert.equal(QUESTIONS_PER_PAGE, 25);
     const sample52 = Array.from({ length: 52 }, (_, i) => ({ id: `q_${i}` }));
     const p1 = paginateQuestions(sample52, 0, QUESTIONS_PER_PAGE);
@@ -380,6 +383,12 @@ describe('Sanad Prep BD — Phases 2–5 Unified Fixes Regression Suite', () => 
     const fixedNow = Date.UTC(2026, 11, 5, 10, 0, 0);
     const futureExp = new Date(fixedNow + 86_400_000 * 30).toISOString();
 
+    fsStub.setDoc('users', OWNER_ADMIN_UID, {
+      uid: OWNER_ADMIN_UID,
+      email: OWNER_ADMIN_EMAIL,
+      role: 'admin',
+      name: 'Owner Admin'
+    });
     fsStub.setDoc('users', 'stu_monthly', {
       uid: 'stu_monthly',
       email: 'monthly@student.bd',
@@ -440,7 +449,95 @@ describe('Sanad Prep BD — Phases 2–5 Unified Fixes Regression Suite', () => 
     );
     const sid = ((await sessRes.json()) as { session: { sessionId: string } }).session.sessionId;
 
-    // Cold D1 Practice queue works WITHOUT pre-manual sync
+    // 1. Cold D1 student requests MUST NOT trigger Owner-only Firestore question/PYQ sync
+    fsStub.readLog = [];
+    const coldFavGetRes = await worker(
+      new Request('https://sanadprep.test/api/favourites', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer tok-monthly', 'x-session-id': sid }
+      }),
+      env
+    );
+    assert.equal(coldFavGetRes.status, 200);
+    assert.equal(
+      fsStub.readLog.some(
+        r =>
+          r.collection === 'questions' ||
+          r.collection === 'questionKeys' ||
+          r.collection === 'previousYearQuestions' ||
+          r.collection === 'previousYearQuestionKeys' ||
+          (r.collection === 'config' && r.docId === 'questionBankVersion')
+      ),
+      false,
+      'Non-owner GET /api/favourites must NEVER trigger Owner-only Firestore reads or sync'
+    );
+
+    const coldQueueRes = await worker(
+      new Request('https://sanadprep.test/api/practice/queue?subjectId=sub_cpc', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer tok-monthly', 'x-session-id': sid }
+      }),
+      env
+    );
+    assert.equal(coldQueueRes.status, 200);
+    const coldQueueJson = (await coldQueueRes.json()) as { questions: Question[] };
+    assert.equal(coldQueueJson.questions.length, 0);
+
+    const coldPracticeRes = await worker(
+      new Request('https://sanadprep.test/api/practice/questions?subjectId=sub_cpc', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer tok-monthly', 'x-session-id': sid }
+      }),
+      env
+    );
+    assert.equal(coldPracticeRes.status, 503);
+    assert.equal(
+      ((await coldPracticeRes.json()) as { error: string }).error,
+      'QUESTION_CACHE_WARMING_REQUIRED'
+    );
+    assert.equal(
+      fsStub.readLog.some(
+        r =>
+          r.collection === 'questions' ||
+          r.collection === 'questionKeys' ||
+          r.collection === 'previousYearQuestions' ||
+          r.collection === 'previousYearQuestionKeys'
+      ),
+      false,
+      'Non-owner cold practice requests must NEVER scan Owner-only Firestore collections'
+    );
+
+    // 2. Owner GET /api/favourites runs both ensureSanitizedQuestionsSyncedD1 and ensurePreviousYearBankSyncedD1 inside if (isOwner)
+    const ownerSessRes = await worker(
+      new Request('https://sanadprep.test/api/auth/session', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer tok-owner', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceInfo: 'OwnerDesktop' })
+      }),
+      env
+    );
+    const ownerSid = ((await ownerSessRes.json()) as { session: { sessionId: string } }).session.sessionId;
+    const ownerFavRes = await worker(
+      new Request('https://sanadprep.test/api/favourites', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer tok-owner', 'x-session-id': ownerSid }
+      }),
+      env
+    );
+    assert.equal(ownerFavRes.status, 200);
+
+    // Also run full unified sync so D1 holds authoritative keys for both General & PYQ
+    const syncRes = await worker(
+      new Request('https://sanadprep.test/api/admin/question-bank/unified/sync-cache', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer tok-owner' }
+      }),
+      env
+    );
+    assert.equal(syncRes.status, 200);
+
+    // 3. Once Owner has synced D1, student Practice Queue & General + PYQ Favourites work with ZERO Owner-collection Firestore reads
+    fsStub.readLog = [];
     const qRes = await worker(
       new Request('https://sanadprep.test/api/practice/queue?subjectId=sub_cpc', {
         method: 'GET',
@@ -453,7 +550,7 @@ describe('Sanad Prep BD — Phases 2–5 Unified Fixes Regression Suite', () => 
     assert.equal(qJson.questions.length, 1);
     assert.equal(qJson.questions[0].id, g1.id);
 
-    // Save BOTH General AND PYQ questions into Favourites cleanly
+    // Save BOTH General AND PYQ questions into Favourites cleanly from warmed D1
     const favGenRes = await worker(
       new Request('https://sanadprep.test/api/favourites', {
         method: 'POST',
@@ -486,6 +583,17 @@ describe('Sanad Prep BD — Phases 2–5 Unified Fixes Regression Suite', () => 
     assert.equal(favList.favourites.length, 2);
     assert.ok(favList.favourites.some(f => f.questionId === g1.id));
     assert.ok(favList.favourites.some(f => f.questionId === 'pyq_2022_1'));
+    assert.equal(
+      fsStub.readLog.some(
+        r =>
+          r.collection === 'questions' ||
+          r.collection === 'questionKeys' ||
+          r.collection === 'previousYearQuestions' ||
+          r.collection === 'previousYearQuestionKeys'
+      ),
+      false,
+      'Warmed student practice/favourites paths must never read Owner-only Firestore collections'
+    );
   });
 
   test('Phases 3 & 4 (Worker): Unified QB filtering, Model Test deduplication, split random counts, and immutable snapshot grading', async () => {

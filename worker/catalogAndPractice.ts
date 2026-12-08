@@ -1034,7 +1034,7 @@ export async function handlePhase2Routes(
     const isOwner = isOwnerUser(authUser, env);
     const userClient = firestoreClient.withToken(authUser.idToken);
 
-    const qMeta = await getSanitizedQuestionMeta(db, userClient, questionId);
+    const qMeta = await getSanitizedQuestionMeta(db, userClient, questionId, { isOwner });
     if (!qMeta || qMeta.status !== 'published') {
       throw new WorkerHttpError(404, 'QUESTION_NOT_FOUND', 'Question not found.');
     }
@@ -1132,13 +1132,15 @@ export async function handlePhase2Routes(
       );
     }
 
-    await ensureSanitizedQuestionsSyncedD1(db, userClient, {
-      ttlMs,
-      nowMs,
-      isOwner,
-      allowEmptyOnForbidden: true
-    });
-    await ensurePreviousYearBankSyncedD1(db, userClient, nowMs);
+    if (isOwner) {
+      await ensureSanitizedQuestionsSyncedD1(db, userClient, {
+        ttlMs,
+        nowMs,
+        isOwner: true,
+        allowEmptyOnForbidden: true
+      });
+      await ensurePreviousYearBankSyncedD1(db, userClient, nowMs);
+    }
 
     const subjectId = url.searchParams.get('subjectId')?.trim() || undefined;
     const favourites = await listFavouriteQuestionsD1(db, authUser.uid, subjectId);
@@ -1165,6 +1167,7 @@ export async function handlePhase2Routes(
       nowIso
     });
 
+    const isOwner = isOwnerUser(authUser, env);
     const userClient = firestoreClient.withToken(authUser.idToken);
     const { access, subCheck } = await resolveUserPackageAccessKeyless(
       db,
@@ -1195,7 +1198,7 @@ export async function handlePhase2Routes(
       examYear?: number;
     } | null = null;
 
-    const qMeta = await getSanitizedQuestionMeta(db, userClient, questionId);
+    const qMeta = await getSanitizedQuestionMeta(db, userClient, questionId, { isOwner });
     if (qMeta) {
       resolvedMeta = {
         id: qMeta.id,
@@ -1209,7 +1212,7 @@ export async function handlePhase2Routes(
       resolvedMeta = await resolveQuestionForFavouriteD1(db, questionId);
     }
 
-    if (!resolvedMeta) {
+    if (!resolvedMeta && isOwner) {
       try {
         const pyqDoc = await userClient.getDocument<Record<string, unknown>>('previousYearQuestions', questionId);
         if (pyqDoc) {

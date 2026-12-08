@@ -12,6 +12,7 @@ import {
   selectEligibleFullMockExam
 } from '../src/lib/fullMockSelection.ts';
 import { evaluatePackageAccess, hasPackageCapability } from '../src/utils/packageAccess.ts';
+import { INITIAL_PACKAGES } from '../src/data/initialPackages.ts';
 import type { Exam, Question, ServerQuestion } from '../src/types/index.ts';
 import { clearFirebaseJwksCacheForTests } from '../worker/firebaseAuth.ts';
 import { createWorkerHandler } from '../worker/index.ts';
@@ -372,6 +373,13 @@ const TOKENS: Record<string, WorkerDecodedAuthUser> = {
     signInProvider: 'password',
     idToken: 'tok-exampass'
   },
+  'tok-longcourse': {
+    uid: 'stu_longcourse',
+    email: 'longcourse@student.bd',
+    emailVerified: true,
+    signInProvider: 'password',
+    idToken: 'tok-longcourse'
+  },
   'tok-free': {
     uid: 'stu_free',
     email: 'free@student.bd',
@@ -386,12 +394,29 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
     clearFirebaseJwksCacheForTests();
   });
 
-  test('1. Strict 5-tier package capability matrix never flattens capabilities across tiers', () => {
+  test('1. Approved package capability matrix enables all 5 capabilities for all paid packages and disables all 5 for Free', () => {
     const future = new Date(Date.now() + 86_400_000 * 30).toISOString();
+    const past = new Date(Date.now() - 86_400_000).toISOString();
 
     const free = evaluatePackageAccess({ isOwner: false, activeSubscription: null });
     assert.deepEqual(
       [free.fullMock, free.questionBank, free.subjectPractice, free.pyqPractice, free.favourites],
+      [false, false, false, false, false]
+    );
+
+    const expired = evaluatePackageAccess({
+      activeSubscription: { packageId: 'pkg_monthly', status: 'active', expiresAt: past }
+    });
+    assert.deepEqual(
+      [expired.fullMock, expired.questionBank, expired.subjectPractice, expired.pyqPractice, expired.favourites],
+      [false, false, false, false, false]
+    );
+
+    const unknownPkg = evaluatePackageAccess({
+      activeSubscription: { packageId: 'pkg_unknown_tier', status: 'active', expiresAt: future }
+    });
+    assert.deepEqual(
+      [unknownPkg.fullMock, unknownPkg.questionBank, unknownPkg.subjectPractice, unknownPkg.pyqPractice, unknownPkg.favourites],
       [false, false, false, false, false]
     );
 
@@ -400,7 +425,7 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
     });
     assert.deepEqual(
       [proMock.fullMock, proMock.questionBank, proMock.subjectPractice, proMock.pyqPractice, proMock.favourites],
-      [true, false, false, false, false]
+      [true, true, true, true, true]
     );
 
     const legacyFallback = evaluatePackageAccess({ hasActiveFallback: true });
@@ -412,7 +437,7 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
         legacyFallback.pyqPractice,
         legacyFallback.favourites
       ],
-      [true, false, false, false, false]
+      [true, true, true, true, true]
     );
 
     const monthly = evaluatePackageAccess({
@@ -420,7 +445,7 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
     });
     assert.deepEqual(
       [monthly.fullMock, monthly.questionBank, monthly.subjectPractice, monthly.pyqPractice, monthly.favourites],
-      [true, true, true, false, true]
+      [true, true, true, true, true]
     );
 
     const longCourse = evaluatePackageAccess({
@@ -451,7 +476,28 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
       [true, true, true, true, true]
     );
 
+    for (const pkg of INITIAL_PACKAGES) {
+      const accessWithMeta = evaluatePackageAccess({
+        activeSubscription: { packageId: pkg.id, status: 'active', expiresAt: future },
+        packageObj: pkg
+      });
+      assert.deepEqual(
+        [
+          accessWithMeta.fullMock,
+          accessWithMeta.questionBank,
+          accessWithMeta.subjectPractice,
+          accessWithMeta.pyqPractice,
+          accessWithMeta.favourites
+        ],
+        [true, true, true, true, true],
+        `Expected all 5 capabilities enabled for ${pkg.id} when packageObj is provided`
+      );
+    }
+
     const owner = evaluatePackageAccess({ isOwner: true });
+    assert.equal(hasPackageCapability(owner, 'fullMock'), true);
+    assert.equal(hasPackageCapability(owner, 'questionBank'), true);
+    assert.equal(hasPackageCapability(owner, 'subjectPractice'), true);
     assert.equal(hasPackageCapability(owner, 'pyqPractice'), true);
     assert.equal(hasPackageCapability(owner, 'favourites'), true);
   });
@@ -645,12 +691,19 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
 
     const mSess = await (await fetchOrCall(worker, env, 'POST', '/api/auth/session', 'tok-monthly', { deviceInfo: 'B1' })).json() as { session: { sessionId: string } };
     const pSess = await (await fetchOrCall(worker, env, 'POST', '/api/auth/session', 'tok-promock', { deviceInfo: 'B2' })).json() as { session: { sessionId: string } };
+    const fSess = await (await fetchOrCall(worker, env, 'POST', '/api/auth/session', 'tok-free', { deviceInfo: 'B3' })).json() as { session: { sessionId: string } };
 
-    // ProMock-only (pkg_pro_mock) MUST be denied Subject Practice & Favourites (403)
+    // Free account MUST be denied Subject Practice & Favourites (403)
+    const fQueueRes = await fetchOrCall(worker, env, 'GET', '/api/practice/queue?subjectId=sub_cpc', 'tok-free', undefined, fSess.session.sessionId);
+    assert.equal(fQueueRes.status, 403);
+    const fFavRes = await fetchOrCall(worker, env, 'GET', '/api/favourites', 'tok-free', undefined, fSess.session.sessionId);
+    assert.equal(fFavRes.status, 403);
+
+    // ProMock (pkg_pro_mock) MUST have Subject Practice & Favourites enabled (200)
     const pQueueRes = await fetchOrCall(worker, env, 'GET', '/api/practice/queue?subjectId=sub_cpc', 'tok-promock', undefined, pSess.session.sessionId);
-    assert.equal(pQueueRes.status, 403);
+    assert.equal(pQueueRes.status, 200);
     const pFavRes = await fetchOrCall(worker, env, 'GET', '/api/favourites', 'tok-promock', undefined, pSess.session.sessionId);
-    assert.equal(pFavRes.status, 403);
+    assert.equal(pFavRes.status, 200);
 
     // Mock submission by stu_monthly MUST NOT increment practice progress!
     const startMock = await fetchOrCall(worker, env, 'POST', '/api/exams/start', 'tok-monthly', {
@@ -859,6 +912,105 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
     const result = await clearStaleStaticCachesOnly(fakeCaches);
     assert.deepEqual(result, ['sanad-prep-bd-static-v1', 'workbox-precache-v2']);
     assert.deepEqual(deletedKeys, ['sanad-prep-bd-static-v1', 'workbox-precache-v2']);
+  });
+
+  test('6. End-to-end API matrix enforces Free = all 5 disabled (403) and Pro Mock / Monthly / Long Course / Exam Pass = all 5 enabled (200)', async () => {
+    const db = await createMigratedD1();
+    const fsStub = new InMemoryFirestoreRestStub();
+    const fixedNow = Date.UTC(2026, 11, 4, 16, 0, 0);
+    const futureExp = new Date(fixedNow + 86_400_000 * 30).toISOString();
+
+    fsStub.setDoc('users', OWNER_UID, { uid: OWNER_UID, email: OWNER_EMAIL, role: 'admin', name: 'Owner' });
+    for (const pkg of INITIAL_PACKAGES) {
+      fsStub.setDoc('packages', pkg.id, pkg as unknown as Record<string, unknown>);
+    }
+
+    const tierConfigs = [
+      { token: 'tok-free', uid: 'stu_free', email: 'free@student.bd', packageId: null, expectedStatus: 403 },
+      { token: 'tok-promock', uid: 'stu_promock', email: 'promock@student.bd', packageId: 'pkg_pro_mock', expectedStatus: 200 },
+      { token: 'tok-monthly', uid: 'stu_monthly', email: 'monthly@student.bd', packageId: 'pkg_monthly', expectedStatus: 200 },
+      { token: 'tok-longcourse', uid: 'stu_longcourse', email: 'longcourse@student.bd', packageId: 'pkg_long_course', expectedStatus: 200 },
+      { token: 'tok-exampass', uid: 'stu_exampass', email: 'exampass@student.bd', packageId: 'pkg_exam_pass', expectedStatus: 200 }
+    ] as const;
+
+    for (const tier of tierConfigs) {
+      fsStub.setDoc('users', tier.uid, {
+        uid: tier.uid,
+        email: tier.email,
+        role: 'student',
+        name: tier.uid,
+        subscriptionStatus: tier.packageId ? 'pro' : 'free',
+        ...(tier.packageId ? { activePackageId: tier.packageId } : {})
+      });
+      if (tier.packageId) {
+        fsStub.setDoc('subscriptions', `sub_matrix_${tier.uid}`, {
+          userId: tier.uid,
+          packageId: tier.packageId,
+          status: 'active',
+          expiresAt: futureExp
+        });
+      }
+    }
+
+    const q = makeQuestion('q_matrix_1', 'sub_cpc', 'published', 1);
+    fsStub.setDoc('questions', q.id, { ...q, correctOptionIndex: undefined });
+    fsStub.setDoc('questionKeys', q.id, { correctOptionIndex: 1, explanationBn: q.explanationBn, explanationEn: q.explanationEn });
+
+    const paidMockExam: Exam = {
+      id: 'exam_matrix_paid',
+      titleBn: 'পেইড মডেল টেস্ট ম্যাট্রিক্স',
+      titleEn: 'Paid Model Test Matrix',
+      descriptionBn: 'টেস্ট',
+      descriptionEn: 'Test',
+      type: 'full_mock',
+      durationMinutes: 60,
+      totalMarks: 1,
+      passThresholdPercentage: 50,
+      negativeMarkRatio: 0.25,
+      positiveMarkRatio: 1,
+      questionIds: [q.id],
+      isPaid: true,
+      isActive: true,
+      published: true,
+      releaseExplanationsImmediately: true,
+      createdAt: '2026-12-01T00:00:00.000Z'
+    };
+    fsStub.setDoc('exams', paidMockExam.id, paidMockExam as unknown as Record<string, unknown>);
+
+    const worker = createWorkerHandler({
+      fetchImpl: fsStub.stubFetch,
+      tokenVerifier: async t => TOKENS[t],
+      nowMsFn: () => fixedNow
+    });
+    const env: WorkerEnv = {
+      DB: db,
+      ENVIRONMENT: 'test',
+      FIREBASE_PROJECT_ID: EXPECTED_FIREBASE_PROJECT_ID
+    };
+
+    assert.equal((await fetchOrCall(worker, env, 'POST', '/api/admin/questions/sync-cache', 'tok-owner')).status, 200);
+
+    for (const tier of tierConfigs) {
+      const sessJson = (await (
+        await fetchOrCall(worker, env, 'POST', '/api/auth/session', tier.token, { deviceInfo: `Matrix-${tier.uid}` })
+      ).json()) as { session: { sessionId: string } };
+      const sid = sessJson.session.sessionId;
+
+      const fullMockRes = await fetchOrCall(worker, env, 'POST', '/api/exams/start', tier.token, { examId: paidMockExam.id }, sid);
+      assert.equal(fullMockRes.status, tier.expectedStatus, `${tier.packageId || 'free'} fullMock status`);
+
+      const qbRes = await fetchOrCall(worker, env, 'GET', '/api/questions?paidOnly=true', tier.token, undefined, sid);
+      assert.equal(qbRes.status, tier.expectedStatus, `${tier.packageId || 'free'} questionBank status`);
+
+      const practiceRes = await fetchOrCall(worker, env, 'GET', '/api/practice/queue?subjectId=sub_cpc', tier.token, undefined, sid);
+      assert.equal(practiceRes.status, tier.expectedStatus, `${tier.packageId || 'free'} subjectPractice status`);
+
+      const pyqRes = await fetchOrCall(worker, env, 'GET', '/api/previous-year-practice/meta', tier.token, undefined, sid);
+      assert.equal(pyqRes.status, tier.expectedStatus, `${tier.packageId || 'free'} pyqPractice status`);
+
+      const favRes = await fetchOrCall(worker, env, 'GET', '/api/favourites', tier.token, undefined, sid);
+      assert.equal(favRes.status, tier.expectedStatus, `${tier.packageId || 'free'} favourites status`);
+    }
   });
 });
 

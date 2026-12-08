@@ -1,0 +1,4 @@
+# Local wrangler dev configuration (keyless Firebase ID Token + Cloudflare D1 architecture).
+# No service-account JSON private key is required.
+ALLOWED_ORIGIN=http://localhost:3000,http://127.0.0.1:3000,https://s--khayrul-alam.khayrulalam88.workers.dev
+ENVIRONMENT=development

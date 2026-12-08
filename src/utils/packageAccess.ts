@@ -71,7 +71,9 @@ export function evaluatePackageAccess(params: {
   const resolvedPackageId = String(sub?.packageId || params.activePackageId || params.packageObj?.id || '').trim();
   const resolvedLevel = params.packageObj?.accessLevel;
 
-  // Explicit package matrix — never collapse distinct packages into identical access
+  // Final approved package matrix:
+  // - Free / inactive / unknown: all 5 capabilities disabled
+  // - All paid packages (pkg_pro_mock, pkg_monthly, pkg_long_course, pkg_exam_pass): all 5 capabilities enabled
   if (resolvedPackageId === 'pkg_long_course' || resolvedLevel === 'long_course') {
     return {
       hasActiveAccess: true,
@@ -100,7 +102,6 @@ export function evaluatePackageAccess(params: {
     };
   }
 
-  // Monthly (৳150 / 30 days): Model tests + 7-subject Question Bank & Practice + Favourites (no PYQ pass)
   if (resolvedPackageId === 'pkg_monthly') {
     return {
       hasActiveAccess: true,
@@ -110,12 +111,11 @@ export function evaluatePackageAccess(params: {
       fullMock: true,
       questionBank: true,
       subjectPractice: true,
-      pyqPractice: false,
+      pyqPractice: true,
       favourites: true
     };
   }
 
-  // Legacy Pro Mock Pass (৳300 / 90 days) or legacy pro doc without packageId: Model Tests ONLY
   if (
     resolvedPackageId === 'pkg_pro_mock' ||
     resolvedLevel === 'pro_mock' ||
@@ -127,10 +127,10 @@ export function evaluatePackageAccess(params: {
       packageId: resolvedPackageId || 'pkg_pro_mock',
       accessLevel: 'pro_mock',
       fullMock: true,
-      questionBank: false,
-      subjectPractice: false,
-      pyqPractice: false,
-      favourites: false
+      questionBank: true,
+      subjectPractice: true,
+      pyqPractice: true,
+      favourites: true
     };
   }
 
@@ -166,8 +166,8 @@ export function getPackageAccessDenialMessage(
           : 'An active paid subscription is required for subject-wise practice.';
       case 'pyqPractice':
         return language === 'bn'
-          ? 'বিগত বছরের প্রশ্ন অনুশীলন করতে লং কোর্স বা এক্সাম পাস সাবস্ক্রিপশন প্রয়োজন।'
-          : 'Long Course or Bar Council Exam Pass is required for Previous Year Question Practice.';
+          ? 'বিগত বছরের প্রশ্ন অনুশীলন করতে সক্রিয় পেইড সাবস্ক্রিপশন প্রয়োজন।'
+          : 'An active paid subscription is required for Previous Year Question Practice.';
       case 'favourites':
         return language === 'bn'
           ? 'প্রিয় প্রশ্ন সংরক্ষণ ও অনুশীলন করতে সক্রিয় পেইড সাবস্ক্রিপশন প্রয়োজন।'
@@ -175,28 +175,27 @@ export function getPackageAccessDenialMessage(
     }
   }
 
-  // User has a limited active package (e.g., pkg_pro_mock or pkg_monthly) that excludes this capability
   switch (capability) {
     case 'pyqPractice':
       return language === 'bn'
-        ? 'আপনার বর্তমান প্যাকেজে বিগত বছরের প্রশ্ন অনুশীলন অন্তর্ভুক্ত নয়। লং কোর্স বা বার কাউন্সিল এক্সাম পাস প্যাকেজে আপগ্রেড করুন।'
-        : 'Previous Year Question Practice is not included in your current plan. Upgrade to Long Course or Exam Pass.';
+        ? 'বিগত বছরের প্রশ্ন অনুশীলন করতে সক্রিয় পেইড সাবস্ক্রিপশন প্রয়োজন।'
+        : 'An active paid subscription is required for Previous Year Question Practice.';
     case 'questionBank':
       return language === 'bn'
-        ? 'আপনার বর্তমান মডেল টেস্ট পাস প্যাকেজে প্রশ্ন সম্ভার অন্তর্ভুক্ত নয়। মাসিক, লং কোর্স বা এক্সাম পাস প্যাকেজে আপগ্রেড করুন।'
-        : 'Question Bank is not included in your current Mock-only plan. Upgrade to Monthly, Long Course, or Exam Pass.';
+        ? 'প্রশ্ন সম্ভার (Question Bank) দেখতে সক্রিয় পেইড সাবস্ক্রিপশন প্রয়োজন।'
+        : 'An active paid subscription is required to access the Question Bank.';
     case 'subjectPractice':
       return language === 'bn'
-        ? 'আপনার বর্তমান প্যাকেজে বিষয়ভিত্তিক অনুশীলন অন্তর্ভুক্ত নয়। মাসিক, লং কোর্স বা এক্সাম পাস প্যাকেজে আপগ্রেড করুন।'
-        : 'Subject-wise practice is not included in your current plan. Upgrade to Monthly, Long Course, or Exam Pass.';
+        ? '৭টি মূল আইনের বিষয়ভিত্তিক অনুশীলন করতে সক্রিয় পেইড সাবস্ক্রিপশন প্রয়োজন।'
+        : 'An active paid subscription is required for subject-wise practice.';
     case 'favourites':
       return language === 'bn'
-        ? 'আপনার বর্তমান প্যাকেজে প্রিয় প্রশ্ন (Favourites) সুবিধা অন্তর্ভুক্ত নয়। মাসিক, লং কোর্স বা এক্সাম পাস প্যাকেজে আপগ্রেড করুন।'
-        : 'Favourite questions are not included in your current plan. Upgrade to Monthly, Long Course, or Exam Pass.';
+        ? 'প্রিয় প্রশ্ন সংরক্ষণ ও অনুশীলন করতে সক্রিয় পেইড সাবস্ক্রিপশন প্রয়োজন।'
+        : 'An active paid subscription is required to save and review favourite questions.';
     case 'fullMock':
     default:
       return language === 'bn'
-        ? 'এই পূর্ণাঙ্গ মডেল টেস্টে অংশ নিতে বৈধ সাবস্ক্রিপশন প্রয়োজন।'
-        : 'A valid subscription package is required for this full model test.';
+        ? 'এই ৬০ মিনিটের পূর্ণাঙ্গ মডেল টেস্টে অংশ নিতে সক্রিয় পেইড সাবস্ক্রিপশন প্রয়োজন।'
+        : 'An active paid subscription is required for this full model test.';
   }
 }

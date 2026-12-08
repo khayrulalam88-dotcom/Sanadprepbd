@@ -535,12 +535,18 @@ export async function ensureSanitizedQuestionsSyncedD1(
       .prepare(`SELECT COUNT(*) AS cnt FROM question_bank_cache`)
       .first<{ cnt: number }>();
     const existingCount = Number(countRow?.cnt ?? 0);
-    if (existingCount > 0) {
+    if (existingCount > 0 || options?.allowEmptyOnForbidden) {
       return {
         versionToken: localMeta?.version_token || '__cached__',
-        fromCache: true
+        fromCache: true,
+        ...(existingCount === 0 ? { staleFallback: true } : {})
       };
     }
+    throw new WorkerHttpError(
+      503,
+      'QUESTION_CACHE_WARMING_REQUIRED',
+      'প্রশ্নভাণ্ডার এজ ক্যাশ এখনো প্রস্তুত নয়। অনুগ্রহ করে অ্যাডমিন লগইন করে প্রশ্ন সিঙ্ক করুন।'
+    );
   }
 
   const inflight = inFlightSanitizedSync.get(db);
@@ -885,7 +891,8 @@ export async function getSubjectQuestionCountsFromD1(
 export async function getSanitizedQuestionMeta(
   db: D1Database,
   firestoreClient: FirestoreRestClient,
-  questionId: string
+  questionId: string,
+  options?: { isOwner?: boolean }
 ): Promise<SanitizedQuestion | null> {
   const row = await db
     .prepare(
@@ -898,6 +905,10 @@ export async function getSanitizedQuestionMeta(
     .first<QuestionCacheRow>();
   if (row) {
     return rowToSanitizedQuestion(row);
+  }
+
+  if (!options?.isOwner) {
+    return null;
   }
 
   try {

@@ -94,6 +94,7 @@ import {
   listFavouriteQuestionsExpress,
   addFavouriteQuestionExpress,
   removeFavouriteQuestionExpress,
+  ExamSnapshotValidationError,
   loadExamSnapshotQuestionsExpress,
   loadExamSnapshotQuestionsAndKeysExpress,
   type MemoryMirror
@@ -223,7 +224,10 @@ function sendRouteError(
   defaultCode = 'DATABASE_ERROR',
   defaultMessage = 'Database operation failed.'
 ) {
-  if (err instanceof HttpError) {
+  if (err instanceof ExamSnapshotValidationError) {
+      return res.status(err.status).json({ error: err.code, message: err.message });
+    }
+    if (err instanceof HttpError) {
     return res.status(err.status).json({ error: err.code, message: err.message });
   }
   if (isAlreadyExistsError(err)) {
@@ -4465,6 +4469,18 @@ export function createSanadPrepApp(options?: {
 
           let authoritativeQuestions: ServerQuestion[] = [];
           if (isSnapshotExam) {
+    if (
+      !Array.isArray(resolvedIds) ||
+      resolvedIds.length === 0 ||
+      resolvedIds.some((id: unknown) => typeof id !== 'string' || !id.trim()) ||
+      new Set(resolvedIds).size !== resolvedIds.length
+    ) {
+      throw new HttpError(
+        503,
+        'QUESTIONS_UNAVAILABLE',
+        'The authoritative exam question list is invalid or incomplete.'
+      );
+    }
             if (resolvedIds.length > 0 && resolvedIds.length <= 200) {
               const [qSnaps, kSnaps] = await Promise.all([
                 Promise.all(
@@ -4481,7 +4497,13 @@ export function createSanadPrepApp(options?: {
               for (let i = 0; i < resolvedIds.length; i++) {
                 const qS = qSnaps[i];
                 const kS = kSnaps[i];
-                if (!qS.exists) continue;
+                if (!qS.exists) {
+          throw new HttpError(
+            503,
+            'QUESTIONS_UNAVAILABLE',
+            'An authoritative exam question snapshot is unavailable.'
+          );
+        }
                 const qBase = qS.data() as Partial<ServerQuestion> & { questionId?: string };
                 const kData = kS.exists ? (kS.data() as Partial<ServerQuestion>) : undefined;
                 const rawCorrectIdx = kData?.correctOptionIndex ?? qBase.correctOptionIndex;
@@ -4515,7 +4537,13 @@ export function createSanadPrepApp(options?: {
                 allowMemoryFallback
               });
             }
-          } else if (resolvedIds.length > 0 && resolvedIds.length <= 200) {
+    if (authoritativeQuestions.length !== resolvedIds.length) {
+      throw new HttpError(
+        503,
+        'QUESTIONS_UNAVAILABLE',
+        'The authoritative exam question snapshot is incomplete.'
+      );
+    }} else if (resolvedIds.length > 0 && resolvedIds.length <= 200) {
             // Read questions and questionKeys atomically inside transaction
             const [qSnaps, kSnaps] = await Promise.all([
               Promise.all(resolvedIds.map(qId => tx.get(db.collection('questions').doc(qId)))),

@@ -1,0 +1,74 @@
+bun test v1.4.5 (a7733435c)
+
+tests\productionReadiness.test.ts:
+(pass) Sanad Prep BD — Final Production Readiness & Publish Verification Suite > 1. CSV export escapes RFC-4180 quotes and neutralizes spreadsheet formula injection [13.04ms]
+(pass) Sanad Prep BD — Final Production Readiness & Publish Verification Suite > 2. Worker /api/admin/users/update honors authoritative Firestore package pricing & metadata [176.09ms]
+(pass) Sanad Prep BD — Final Production Readiness & Publish Verification Suite > 3. Cloudflare production config, D1 migrations, dynamic settings, logout hygiene & zero active Gemini calls [1.37ms]
+(pass) Sanad Prep BD — Final Production Readiness & Publish Verification Suite > 4. ensureSanitizedQuestionsSyncedD1 preserves question_keys_cache across sanitized question refreshes [5.89ms]
+(pass) Sanad Prep BD — Final Production Readiness & Publish Verification Suite > 5. Worker /api/exams/submit fails closed (503 QUESTION_KEYS_UNAVAILABLE) if answer keys are missing/unreadable [105.29ms]
+715 |       db,
+716 |       healthyClient,
+717 |       'uid_revoked_user',
+718 |       fixedNowMs
+719 |     );
+720 |     assert.equal(revokedResult.active, false);
+                 ^
+AssertionError: Expected values to be strictly equal:
+
+true !== false
+
+ generatedMessage: true,
+     actual: true,
+   expected: false,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at E:\Download\Sanadprepbd-clean\tests\productionReadiness.test.ts:720:12
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+(fail) Sanad Prep BD — Final Production Readiness & Publish Verification Suite > 6. checkUserHasActiveSubscriptionKeyless denies & reconciles stale D1 on Firestore revocation while preserving outage fallback [4.19ms]
+
+tests\questionBankSeedingWorker.test.ts:
+(pass) Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Visibility > 1. Auth enforcement: unauthenticated returns 401 and non-owner student returns 403 [3.96ms]
+(pass) Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Visibility > 2. Full E2E: CLI -> Worker -> Enterprise Firestore (:batchGet/:commit) -> /sync-cache & /api/admin/questions work even when collection documents.list returns 403 [25.33ms]
+(pass) Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Visibility > 3. Conflict preservation & protection: preserves existing Admin exam config and aborts on conflicting question/key [4.22ms]
+(pass) Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Visibility > 4. Failed batch leaves version document unwritten [5.95ms]
+(pass) Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Visibility > 5. Admin Question Bank UI helper distinguishes loading/loaded/empty vs 401/403/503 errors cleanly [0.37ms]
+(pass) Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Visibility > 6. Existing compatible config/questionBankVersion + preserved exam: dry-run reports safeToExecute=true and execute performs CAS update preserving unrelated fields and D1 sync [19.00ms]
+(pass) Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Visibility > 7. Incompatible version marker or unexpected required metadata keeps safeToExecute=false and blocks execute before any batch writes [7.02ms]
+(pass) Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Visibility > 8. Concurrent modification of config/questionBankVersion after preflight aborts finalize with 409 CONFLICT_DETECTED and skips D1 sync [5.90ms]
+(pass) Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Visibility > 9. Failed batch never updates existing compatible config/questionBankVersion marker and never triggers D1 sync [5.06ms]
+
+tests\workerPhase3.test.ts:
+(pass) Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite > 1. Payment creation: authoritative pricing, tampered amount ignored, duplicate TrxID 409, /api/payments/my isolation, rate limit [18.28ms]
+836 |       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/subscriptions/active/student_1', {
+837 |         headers: { Authorization: `Bearer ${freshStudentToken}`, 'X-Session-Id': s1Sess }
+838 |       }),
+839 |       env
+840 |     );
+841 |     assert.equal(subExpiredRes.status, 200);
+                 ^
+AssertionError: Expected values to be strictly equal:
+
+401 !== 200
+
+ generatedMessage: true,
+     actual: 401,
+   expected: 200,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at E:\Download\Sanadprepbd-clean\tests\workerPhase3.test.ts:841:12
+      at node:test:1445:26
+      at executeTestNode (node:test:1448:63)
+(fail) Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite > 2. Owner-only payment approval/rejection, atomic subscription Timestamps, Pro 90d & Exam Pass rules, replay blocked [14.54ms]
+(pass) Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite > 3. Mock exam engine: free vs paid gating, sanitized /start, /save-answer, /submit (+1/-0.25/0 + negative preserved + batched subrequests <= 15), double submit 400, results isolation, leaderboard [52.25ms]
+(pass) Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite > 4. Owner Admin config/settings/stats/audit, Exam Pass extend_all policy, no secondary admin privilege escalation, & D1 session revocation [10.02ms]
+(pass) Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite > 5. Owner Admin /api/admin/packages/update: seeds missing predefined package, updates existing package, rejects unknown ID (404), and rejects unauthorized requests (401/403) [8.23ms]
+(pass) Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite > 6. Payment approval permission fix: zero :beginTransaction, missing-doc 403 fallback for D1 pending payments, duplicate TrxID 409, unauthorized 403, subscription activation, and D1 recovery [13.12ms]
+
+ 19 pass
+ 2 fail
+Ran 21 tests across 3 files. [765.00ms]
