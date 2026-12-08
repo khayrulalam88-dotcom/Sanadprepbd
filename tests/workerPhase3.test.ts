@@ -464,6 +464,7 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite', async () => {
       firebase: { sign_in_provider: signInProvider },
       name,
       iat: atSec - 30,
+      auth_time: atSec - 30,
       exp: atSec + 7200
     });
   };

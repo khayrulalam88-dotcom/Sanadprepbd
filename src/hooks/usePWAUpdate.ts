@@ -119,7 +119,7 @@ export function usePWAUpdate(activeAttemptStatus?: string | null) {
       let reg = registrationRef.current;
       if (!reg && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
         try {
-          reg = await navigator.serviceWorker.getRegistration();
+          reg = (await navigator.serviceWorker.getRegistration()) ?? null;
           registrationRef.current = reg ?? null;
         } catch {
           reg = null;

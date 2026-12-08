@@ -900,12 +900,27 @@ function shuffleFisherYates<T>(items: T[]): T[] {
 export async function saveExamSnapshotsD1(
   db: D1Database,
   examId: string,
-  items: Array<
-    ServerQuestion & {
-      examYear?: number | null;
-      bankType?: 'general' | 'previous_year';
-    }
-  >,
+  items: Array<{
+    id: string;
+    subjectId: string;
+    topicId?: string;
+    examYear?: number | null;
+    bankType?: 'general' | 'previous_year';
+    sourceType?: 'general' | 'previous_year';
+    questionBn: string;
+    questionEn?: string;
+    optionsBn: string[];
+    optionsEn?: string[];
+    legalReference?: string;
+    difficulty: SanitizedQuestion['difficulty'];
+    status: SanitizedQuestion['status'];
+    createdAt: string;
+    updatedAt: string;
+    createdBy?: string;
+    correctOptionIndex: number;
+    explanationBn?: string;
+    explanationEn?: string;
+  }>,
   nowIso: string
 ): Promise<void> {
   if (items.length === 0) return;
@@ -923,6 +938,7 @@ export async function saveExamSnapshotsD1(
     const sanitizedPayload: SanitizedQuestion & {
       examYear?: number;
       bankType?: 'general' | 'previous_year';
+      sourceType?: 'general' | 'previous_year';
     } = {
       id: item.id,
       subjectId: item.subjectId,
@@ -1891,7 +1907,16 @@ export async function handlePreviousYearBankRoutes(
 
     await commitWritesChunked(ownerClient, writes, 360);
     await upsertExamCacheD1(db, exam, nowIso);
-    await saveExamSnapshotsD1(db, exam.id, selectedQuestions, nowIso);
+    await saveExamSnapshotsD1(
+      db,
+      exam.id,
+      selectedQuestions.map(q => ({
+        ...q,
+        isDemoSample: false,
+        bankType: 'previous_year' as const
+      })),
+      nowIso
+    );
     await writeAuditLogD1(db, auditEntry, true);
 
     return {

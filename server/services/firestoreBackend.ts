@@ -1,4 +1,4 @@
-import fs from 'fs';
+﻿import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { initializeApp as initializeAdminApp, getApps as getAdminApps, App } from 'firebase-admin/app';
@@ -26,7 +26,7 @@ import type {
   SubjectPracticeQueueItem
 } from '../../src/types/index.ts';
 import { INITIAL_SUBJECTS } from '../../src/data/mockData.ts';
-import { INITIAL_EXAMS } from '../../src/data/initialExams.ts';
+import { INITIAL_EXAMS, SUBJECT_PRACTICE_TESTS } from '../../src/data/initialExams.ts';
 import { INITIAL_PACKAGES, INITIAL_EXAM_DATE_CONFIG } from '../../src/data/initialPackages.ts';
 import {
   evaluatePackageAccess,
@@ -417,7 +417,7 @@ export function createMemoryMirror(): MemoryMirror {
       bkashNumber: '01712607777',
       nagadNumber: '01712607777',
       packagePrice: 300,
-      instructionsBn: 'বিকাশ বা নগদ সেন্ড মানি (Personal) করে ট্রানজেকশন আইডি দিন।',
+      instructionsBn: 'à¦¬à¦¿à¦•à¦¾à¦¶ à¦¬à¦¾ à¦¨à¦—à¦¦ à¦¸à§‡à¦¨à§à¦¡ à¦®à¦¾à¦¨à¦¿ (Personal) à¦•à¦°à§‡ à¦Ÿà§à¦°à¦¾à¦¨à¦œà§‡à¦•à¦¶à¦¨ à¦†à¦‡à¦¡à¦¿ à¦¦à¦¿à¦¨à¥¤',
       instructionsEn: 'Send Money to the bKash or Nagad Personal number above and submit your TrxID.',
       whatsappNumber: '+8801671819027',
       whatsappMessage: 'Hello Sanad Prep BD Support, I need help with my account or subscription.'
@@ -1046,7 +1046,8 @@ export async function getAuthoritativeExam(
         };
       }
       if (!allowMemoryFallback) {
-        return null;
+        const defaultSubExam = SUBJECT_PRACTICE_TESTS.find(e => e.id === examId);
+        return defaultSubExam ? { ...defaultSubExam } : null;
       }
     } catch (err) {
       if (!allowMemoryFallback) {
@@ -1061,7 +1062,10 @@ export async function getAuthoritativeExam(
   if (!allowMemoryFallback) {
     throw new Error('FIRESTORE_UNAVAILABLE: Exam lookup requires Firestore in production.');
   }
-  return mirror.exams.find(e => e.id === examId) || null;
+  const foundMirror = mirror.exams.find(e => e.id === examId);
+  if (foundMirror) return foundMirror;
+  const defaultSubExam = SUBJECT_PRACTICE_TESTS.find(e => e.id === examId);
+  return defaultSubExam ? { ...defaultSubExam } : null;
 }
 
 export async function getAuthoritativeQuestionMap(
@@ -2618,6 +2622,46 @@ export async function saveExamSnapshotsExpress(params: {
   params.mirror.examQuestionKeySnapshots[params.examId] = keyRecs;
 }
 
+export class ExamSnapshotValidationError extends Error {
+  readonly status = 503;
+  readonly code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = 'ExamSnapshotValidationError';
+    this.code = code;
+  }
+}
+
+function validateExamSnapshotQuestionIds(
+  questions: Array<{ id: string }>,
+  expectedQuestionIds?: string[]
+): void {
+  if (expectedQuestionIds === undefined) return;
+
+  const expected = expectedQuestionIds;
+  const actual = questions.map(q => String(q.id ?? '').trim());
+
+  if (
+    expected.some(id => typeof id !== 'string' || !id.trim()) ||
+    new Set(expected).size !== expected.length ||
+    actual.some(id => !id) ||
+    new Set(actual).size !== actual.length ||
+    actual.length !== expected.length ||
+    expected.some(id => !actual.includes(id))
+  ) {
+    throw new ExamSnapshotValidationError(
+      'QUESTIONS_UNAVAILABLE',
+      'The authoritative exam question snapshot is incomplete or invalid.'
+    );
+  }
+}
+
+function isValidSnapshotAnswerIndex(value: unknown): value is number {
+  return typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= 3;
+}
 export async function loadExamSnapshotQuestionsExpress(params: {
   examId: string;
   expectedQuestionIds?: string[];
@@ -2632,8 +2676,8 @@ export async function loadExamSnapshotQuestionsExpress(params: {
       .collection('examQuestionSnapshots')
       .where('examId', '==', params.examId)
       .get();
-    const docs = snap.docs
-      .map(d => ({ id: d.id, ...(d.data() as Record<string, unknown>) }))
+    const docs: Array<Record<string, unknown> & { id: string; sortOrder?: number }> = snap.docs
+      .map(d => ({ id: d.id, ...(d.data() as Record<string, unknown>) } as Record<string, unknown> & { id: string; sortOrder?: number }))
       .sort((a, b) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0));
 
     return docs.map(raw => {
@@ -2690,6 +2734,7 @@ export async function loadExamSnapshotQuestionsAndKeysExpress(params: {
 }): Promise<ServerQuestion[]> {
   const db = params.db || adminDb;
   const sanitized = await loadExamSnapshotQuestionsExpress(params);
+  validateExamSnapshotQuestionIds(sanitized, params.expectedQuestionIds);
   if (sanitized.length === 0) return [];
 
   const keyMap = new Map<
@@ -2734,7 +2779,7 @@ export async function loadExamSnapshotQuestionsAndKeysExpress(params: {
   return sanitized.map(q => {
     const kRec = keyMap.get(q.id);
     if (!kRec) {
-      throw new Error('QUESTION_KEYS_UNAVAILABLE: Authoritative snapshot answer keys unavailable.');
+      throw new ExamSnapshotValidationError('QUESTION_KEYS_UNAVAILABLE', 'Authoritative snapshot answer keys unavailable.');
     }
     return {
       ...q,
@@ -2745,6 +2790,7 @@ export async function loadExamSnapshotQuestionsAndKeysExpress(params: {
     };
   });
 }
+
 
 
 

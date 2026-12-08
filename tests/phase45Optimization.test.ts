@@ -845,6 +845,7 @@ describe('Phase 4.5 — Tasks 4 & 5: Cache TTL, Pagination, Empty-Cache Guard, C
       email: studentEmail,
       email_verified: true,
       iat,
+      auth_time: iat,
       exp: iat + 3600
     });
   }
@@ -860,6 +861,7 @@ describe('Phase 4.5 — Tasks 4 & 5: Cache TTL, Pagination, Empty-Cache Guard, C
       email_verified: true,
       firebase: { sign_in_provider: 'google.com' },
       iat,
+      auth_time: iat,
       exp: iat + 3600
     });
   }

@@ -56,6 +56,7 @@ import {
   syncQuestionsAndKeysToD1,
   upsertSingleQuestionCacheD1
 } from './questionCache.ts';
+import { ensurePreviousYearBankSyncedD1 } from './previousYearBank.ts';
 import {
   WorkerHttpError,
   type AuditLog,
@@ -1138,6 +1139,7 @@ export async function handlePhase2Routes(
         isOwner: true,
         allowEmptyOnForbidden: true
       });
+      await ensurePreviousYearBankSyncedD1(db, userClient, nowMs);
     }
 
     const subjectId = url.searchParams.get('subjectId')?.trim() || undefined;

@@ -549,6 +549,7 @@ async function setupHarness(options?: {
       email_verified: true,
       firebase: { sign_in_provider: 'google.com' },
       iat: Math.floor(nowMs / 1000) - 60,
+      auth_time: Math.floor(nowMs / 1000) - 60,
       exp: Math.floor(nowMs / 1000) + 3600,
       ...overrides
     });
@@ -562,6 +563,7 @@ async function setupHarness(options?: {
       email,
       email_verified: true,
       iat: Math.floor(nowMs / 1000) - 60,
+      auth_time: Math.floor(nowMs / 1000) - 60,
       exp: Math.floor(nowMs / 1000) + 3600,
       ...overrides
     });

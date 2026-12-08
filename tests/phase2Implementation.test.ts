@@ -386,7 +386,7 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
     clearFirebaseJwksCacheForTests();
   });
 
-  test('1. Strict 5-tier package capability matrix never flattens capabilities across tiers', () => {
+  test('1. Free is denied and every paid package receives all capabilities', () => {
     const future = new Date(Date.now() + 86_400_000 * 30).toISOString();
 
     const free = evaluatePackageAccess({ isOwner: false, activeSubscription: null });
@@ -400,7 +400,7 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
     });
     assert.deepEqual(
       [proMock.fullMock, proMock.questionBank, proMock.subjectPractice, proMock.pyqPractice, proMock.favourites],
-      [true, false, false, false, false]
+      [true, true, true, true, true]
     );
 
     const legacyFallback = evaluatePackageAccess({ hasActiveFallback: true });
@@ -412,7 +412,7 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
         legacyFallback.pyqPractice,
         legacyFallback.favourites
       ],
-      [true, false, false, false, false]
+      [true, true, true, true, true]
     );
 
     const monthly = evaluatePackageAccess({
@@ -420,7 +420,7 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
     });
     assert.deepEqual(
       [monthly.fullMock, monthly.questionBank, monthly.subjectPractice, monthly.pyqPractice, monthly.favourites],
-      [true, true, true, false, true]
+      [true, true, true, true, true]
     );
 
     const longCourse = evaluatePackageAccess({
@@ -521,7 +521,7 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
     assert.equal((await call('POST', '/api/admin/questions/sync-cache', 'tok-owner')).status, 200);
 
     const activateRes1 = await call('POST', '/api/admin/exams/save', 'tok-owner', {
-      exam: { ...exam, isActive: true }
+      ...exam, isActive: true
     });
     assert.equal(activateRes1.status, 200);
     const activateJson1 = (await activateRes1.json()) as { exam: Exam };
@@ -530,10 +530,10 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
 
     // Deactivate and later reactivate -> original liveDate stays immutable
     await call('POST', '/api/admin/exams/save', 'tok-owner', {
-      exam: { ...activateJson1.exam, isActive: false }
+      ...activateJson1.exam, isActive: false
     });
     const reactivateRes = await call('POST', '/api/admin/exams/save', 'tok-owner', {
-      exam: { ...activateJson1.exam, isActive: true, liveDate: '2099-01-01T00:00:00.000Z' }
+      ...activateJson1.exam, isActive: true, liveDate: '2099-01-01T00:00:00.000Z'
     });
     const reactivateJson = (await reactivateRes.json()) as { exam: Exam };
     assert.equal(reactivateJson.exam.liveDate, firstLiveDate, 'liveDate must never overwrite once stamped');
@@ -545,7 +545,7 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
     const startRes = await fetchOrCall(worker, env, 'POST', '/api/exams/start', 'tok-exampass', {
       examId: exam.id,
       sessionId: sessData.session.sessionId
-    });
+    }, sessData.session.sessionId);
     assert.equal(startRes.status, 200);
     const startJson = (await startRes.json()) as { attempt: { id: string } };
 
@@ -553,7 +553,7 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
       attemptId: startJson.attempt.id,
       sessionId: sessData.session.sessionId,
       answers: { [q1.id]: 1, [q2.id]: 2 }
-    });
+    }, sessData.session.sessionId);
     assert.equal(submitRes.status, 200);
 
     // Confirm deleted exam filtering helper works
@@ -569,15 +569,15 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
     // Owner soft deletes exam -> excluded from /api/exams, but /api/results & /api/leaderboard remain intact!
     const delRes = await call('POST', `/api/admin/exams/${exam.id}/delete`, 'tok-owner');
     assert.equal(delRes.status, 200);
-    const delJson = (await delRes.json()) as { ok: boolean; preservedHistory: boolean };
-    assert.equal(delJson.ok, true);
-    assert.equal(delJson.preservedHistory, true);
+    const delJson = (await delRes.json()) as { success: boolean; isDeleted: boolean };
+    assert.equal(delJson.success, true);
+    assert.equal(delJson.isDeleted, true);
 
     const examsRes = await call('GET', '/api/exams');
     const examsJson = (await examsRes.json()) as { exams: Exam[] };
     assert.equal(examsJson.exams.some(e => e.id === exam.id), false, 'Deleted exam must not appear in /api/exams');
 
-    const resultsRes = await fetchOrCall(worker, env, 'GET', '/api/results', 'tok-exampass', undefined, sessData.session.sessionId);
+    const resultsRes = await fetchOrCall(worker, env, 'GET', '/api/exams/results', 'tok-exampass', undefined, sessData.session.sessionId);
     assert.equal(resultsRes.status, 200);
     const resultsJson = (await resultsRes.json()) as { results: Array<{ examId: string }> };
     assert.equal(resultsJson.results.some(r => r.examId === exam.id), true, 'Student examResults history MUST stay intact');
@@ -638,46 +638,48 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
       FIREBASE_PROJECT_ID: EXPECTED_FIREBASE_PROJECT_ID
     };
 
-    const syncRes = await fetchOrCall(worker, env, 'POST', '/api/admin/sync-question-cache', 'tok-owner');
+    const syncRes = await fetchOrCall(worker, env, 'POST', '/api/admin/questions/sync-cache', 'tok-owner');
     assert.equal(syncRes.status, 200);
 
     const mSess = await (await fetchOrCall(worker, env, 'POST', '/api/auth/session', 'tok-monthly', { deviceInfo: 'B1' })).json() as { session: { sessionId: string } };
     const pSess = await (await fetchOrCall(worker, env, 'POST', '/api/auth/session', 'tok-promock', { deviceInfo: 'B2' })).json() as { session: { sessionId: string } };
 
-    // ProMock-only (pkg_pro_mock) MUST be denied Subject Practice & Favourites (403)
+    // Pro Mock (pkg_pro_mock) receives all paid capabilities
     const pQueueRes = await fetchOrCall(worker, env, 'GET', '/api/practice/queue?subjectId=sub_cpc', 'tok-promock', undefined, pSess.session.sessionId);
-    assert.equal(pQueueRes.status, 403);
+    assert.equal(pQueueRes.status, 200);
     const pFavRes = await fetchOrCall(worker, env, 'GET', '/api/favourites', 'tok-promock', undefined, pSess.session.sessionId);
-    assert.equal(pFavRes.status, 403);
+    assert.equal(pFavRes.status, 200);
 
     // Mock submission by stu_monthly MUST NOT increment practice progress!
     const startMock = await fetchOrCall(worker, env, 'POST', '/api/exams/start', 'tok-monthly', {
       examId: mockExam.id,
       sessionId: mSess.session.sessionId
-    });
+    }, mSess.session.sessionId);
     const attemptId = ((await startMock.json()) as { attempt: { id: string } }).attempt.id;
     await fetchOrCall(worker, env, 'POST', '/api/exams/submit', 'tok-monthly', {
       attemptId,
       sessionId: mSess.session.sessionId,
       answers: { [pub1.id]: 1, [pub2.id]: 2 }
-    });
+    }, mSess.session.sessionId);
 
     const progAfterMock = await (
       await fetchOrCall(worker, env, 'GET', '/api/practice/progress', 'tok-monthly', undefined, mSess.session.sessionId)
-    ).json() as { subjects: Record<string, { totalPublished: number; completedInCycle: number; uniqueCompleted: number }>; overall: { uniqueCompleted: number; totalPublished: number } };
+    ).json() as {
+      subjects: Array<{ subjectId: string; totalPublished: number; uniqueAnswered: number; percentage: number; cycleAnsweredCount: number; cycleRemainingCount: number }>;
+      overall: { uniqueAnswered: number; totalPublished: number };
+    };
+    const cpcAfterMock = progAfterMock.subjects.find(s => s.subjectId === 'sub_cpc');
+    assert.ok(cpcAfterMock);
+    assert.equal(cpcAfterMock.totalPublished, 2);
+    assert.equal(cpcAfterMock.uniqueAnswered, 0);
+    assert.equal(progAfterMock.overall.uniqueAnswered, 0);
 
-    assert.equal(progAfterMock.subjects.sub_cpc.totalPublished, 2, 'Draft questions must be excluded from published denominator');
-    assert.equal(progAfterMock.subjects.sub_cpc.uniqueCompleted, 0, 'Mock test submission must NEVER inflate Subject Practice uniqueCompleted');
-    assert.equal(progAfterMock.overall.uniqueCompleted, 0);
-
-    // Practice Queue returns ONLY unanswered published questions in cycle (length = 2)
     const qRes1 = await fetchOrCall(worker, env, 'GET', '/api/practice/queue?subjectId=sub_cpc', 'tok-monthly', undefined, mSess.session.sessionId);
-    const qJson1 = (await qRes1.json()) as { questions: Question[]; progress: { completedInCycle: number; totalPublished: number } };
+    const qJson1 = (await qRes1.json()) as { questions: Question[]; totalPublished: number; uniqueAnsweredCount: number; cycleAnsweredCount: number; cycleRemainingCount: number; isCycleComplete: boolean };
     assert.equal(qJson1.questions.length, 2);
-    assert.equal(qJson1.progress.totalPublished, 2);
+    assert.equal(qJson1.totalPublished, 2);
     assert.equal(qJson1.questions.some(q => q.id === draft1.id), false);
 
-    // Check first question -> persists completedInCycle = 1, uniqueCompleted = 1
     const chk1 = await fetchOrCall(worker, env, 'POST', '/api/practice/check', 'tok-monthly', {
       questionId: pub1.id,
       selectedOption: 1
@@ -685,13 +687,13 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
     assert.equal(chk1.status, 200);
 
     const qRes2 = await fetchOrCall(worker, env, 'GET', '/api/practice/queue?subjectId=sub_cpc', 'tok-monthly', undefined, mSess.session.sessionId);
-    const qJson2 = (await qRes2.json()) as { questions: Question[]; progress: { completedInCycle: number; uniqueCompleted: number; cycleComplete: boolean } };
+    const qJson2 = (await qRes2.json()) as { questions: Question[]; totalPublished: number; uniqueAnsweredCount: number; cycleAnsweredCount: number; cycleRemainingCount: number; isCycleComplete: boolean };
     assert.equal(qJson2.questions.length, 1);
     assert.equal(qJson2.questions[0].id, pub2.id);
-    assert.equal(qJson2.progress.completedInCycle, 1);
-    assert.equal(qJson2.progress.uniqueCompleted, 1);
+    assert.equal(qJson2.cycleAnsweredCount, 1);
+    assert.equal(qJson2.uniqueAnsweredCount, 1);
+    assert.equal(qJson2.isCycleComplete, false);
 
-    // Complete second question -> cycleComplete = true (100%)
     await fetchOrCall(worker, env, 'POST', '/api/practice/check', 'tok-monthly', {
       questionId: pub2.id,
       selectedOption: 2
@@ -699,20 +701,37 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
 
     const progComplete = await (
       await fetchOrCall(worker, env, 'GET', '/api/practice/progress', 'tok-monthly', undefined, mSess.session.sessionId)
-    ).json() as { subjects: Record<string, { completedInCycle: number; uniqueCompleted: number; percentage: number; cycleComplete: boolean }> };
-    assert.equal(progComplete.subjects.sub_cpc.cycleComplete, true);
-    assert.equal(progComplete.subjects.sub_cpc.percentage, 100);
+    ).json() as { subjects: Array<{ subjectId: string; uniqueAnswered: number; percentage: number; cycleAnsweredCount: number; cycleRemainingCount: number }> };
+    const cpcComplete = progComplete.subjects.find(s => s.subjectId === 'sub_cpc');
+    assert.ok(cpcComplete);
+    assert.equal(cpcComplete.cycleAnsweredCount, 2);
+    assert.equal(cpcComplete.cycleRemainingCount, 0);
+    assert.equal(cpcComplete.uniqueAnswered, 2);
+    assert.equal(cpcComplete.percentage, 100);
 
-    // Restart cycle -> clears completedInCycle = 0 while preserving uniqueCompleted = 2 (never > 100%)
     const restartRes = await fetchOrCall(worker, env, 'POST', '/api/practice/restart', 'tok-monthly', {
       subjectId: 'sub_cpc'
     }, mSess.session.sessionId);
     assert.equal(restartRes.status, 200);
-    const restartJson = (await restartRes.json()) as { progress: { completedInCycle: number; uniqueCompleted: number; percentage: number; cycleComplete: boolean } };
-    assert.equal(restartJson.progress.completedInCycle, 0);
-    assert.equal(restartJson.progress.uniqueCompleted, 2);
-    assert.equal(restartJson.progress.percentage, 100);
-    assert.equal(restartJson.progress.cycleComplete, false);
+
+    const restartJson = (await restartRes.json()) as {
+      success: boolean; cycleNumber: number; questions: Question[];
+      totalPublished: number; uniqueAnsweredCount: number; cycleAnsweredCount: number;
+      cycleRemainingCount: number; isCycleComplete: boolean;
+    };
+    assert.equal(restartJson.success, true);
+    assert.equal(restartJson.cycleAnsweredCount, 0);
+    assert.equal(restartJson.cycleRemainingCount, 2);
+    assert.equal(restartJson.uniqueAnsweredCount, 2);
+    assert.equal(restartJson.isCycleComplete, false);
+
+    const progAfterRestart = await (
+      await fetchOrCall(worker, env, 'GET', '/api/practice/progress', 'tok-monthly', undefined, mSess.session.sessionId)
+    ).json() as { subjects: Array<{ subjectId: string; percentage: number; cycleAnsweredCount: number }> };
+    const cpcAfterRestart = progAfterRestart.subjects.find(s => s.subjectId === 'sub_cpc');
+    assert.ok(cpcAfterRestart);
+    assert.equal(cpcAfterRestart.percentage, 100);
+    assert.equal(cpcAfterRestart.cycleAnsweredCount, 0);
   });
 
   test('4. Private Favourites CRUD is strictly uid-isolated and capability-gated', async () => {
@@ -742,7 +761,7 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
       FIREBASE_PROJECT_ID: EXPECTED_FIREBASE_PROJECT_ID
     };
 
-    await fetchOrCall(worker, env, 'POST', '/api/admin/sync-question-cache', 'tok-owner');
+    await fetchOrCall(worker, env, 'POST', '/api/admin/questions/sync-cache', 'tok-owner');
     const s1 = ((await (await fetchOrCall(worker, env, 'POST', '/api/auth/session', 'tok-monthly', { deviceInfo: 'D1' })).json()) as { session: { sessionId: string } }).session.sessionId;
     const s2 = ((await (await fetchOrCall(worker, env, 'POST', '/api/auth/session', 'tok-exampass', { deviceInfo: 'D2' })).json()) as { session: { sessionId: string } }).session.sessionId;
 

@@ -465,6 +465,7 @@ describe('Phase 5B — Firebase Staging Compatibility & Isolation', () => {
       email: OWNER_ADMIN_EMAIL,
       email_verified: true,
       iat: nowSec - 30,
+      auth_time: nowSec - 30,
       exp: nowSec + 3600
     });
 
@@ -476,6 +477,7 @@ describe('Phase 5B — Firebase Staging Compatibility & Isolation', () => {
       email: OWNER_ADMIN_EMAIL,
       email_verified: true,
       iat: nowSec - 30,
+      auth_time: nowSec - 30,
       exp: nowSec + 3600
     });
 
@@ -666,6 +668,7 @@ describe('Phase 5B — Firebase Staging Compatibility & Isolation', () => {
       email_verified: true,
       firebase: { sign_in_provider: 'google.com' },
       iat: nowSec - 10,
+      auth_time: nowSec - 10,
       exp: nowSec + 3600
     });
     const prodOwnerOnStagingJwt = await signJwt(kp.privateKey, kp.kid, {
@@ -677,6 +680,7 @@ describe('Phase 5B — Firebase Staging Compatibility & Isolation', () => {
       email_verified: true,
       firebase: { sign_in_provider: 'google.com' },
       iat: nowSec - 10,
+      auth_time: nowSec - 10,
       exp: nowSec + 3600
     });
     const forgedProdAudJwt = await signJwt(kp.privateKey, kp.kid, {
@@ -688,6 +692,7 @@ describe('Phase 5B — Firebase Staging Compatibility & Isolation', () => {
       email_verified: true,
       firebase: { sign_in_provider: 'google.com' },
       iat: nowSec - 10,
+      auth_time: nowSec - 10,
       exp: nowSec + 3600
     });
 
@@ -778,6 +783,7 @@ describe('Phase 5B — Firebase Staging Compatibility & Isolation', () => {
       email_verified: true,
       firebase: { sign_in_provider: 'google.com' },
       iat: nowSec - 10,
+      auth_time: nowSec - 10,
       exp: nowSec + 3600
     });
     const prodOwnerToken = await signJwt(kp.privateKey, kp.kid, {
@@ -789,6 +795,7 @@ describe('Phase 5B — Firebase Staging Compatibility & Isolation', () => {
       email_verified: true,
       firebase: { sign_in_provider: 'google.com' },
       iat: nowSec - 10,
+      auth_time: nowSec - 10,
       exp: nowSec + 3600
     });
 

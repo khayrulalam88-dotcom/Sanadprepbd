@@ -338,6 +338,7 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & 
       aud: EXPECTED_FIREBASE_PROJECT_ID,
       iss: `https://securetoken.google.com/${EXPECTED_FIREBASE_PROJECT_ID}`,
       iat: nowSec - 30,
+      auth_time: nowSec - 30,
       exp: nowSec + 3600,
       ...claims
     });

@@ -463,6 +463,7 @@ describe('Firestore 429 Quota Protection & D1-First Question Bank', () => {
       firebase: { sign_in_provider: 'google.com' },
       name: 'Owner Admin',
       iat,
+      auth_time: iat,
       exp
     });
 
@@ -475,6 +476,7 @@ describe('Firestore 429 Quota Protection & D1-First Question Bank', () => {
       email_verified: true,
       name: 'Student D1',
       iat,
+      auth_time: iat,
       exp
     });
   });

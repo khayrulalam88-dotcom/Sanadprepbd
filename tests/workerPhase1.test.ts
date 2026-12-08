@@ -521,7 +521,7 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 1 Test Suite', async () => {
     });
     await assert.rejects(
       () => verifyFirebaseIdToken(missingAuthTimeToken, { jwksFetcher, nowMs: nowSec * 1000 }),
-      /auth_time is missing or invalid/
+      /auth_time timestamp is missing or invalid/
     );
 
     const futureAuthTimeToken = await signJwt(keyPrimary.privateKey, keyPrimary.kid, {
@@ -530,7 +530,7 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 1 Test Suite', async () => {
     });
     await assert.rejects(
       () => verifyFirebaseIdToken(futureAuthTimeToken, { jwksFetcher, nowMs: nowSec * 1000 }),
-      /auth_time is missing or invalid/
+      /auth_time timestamp is missing or invalid/
     );
 
     // Second call uses cached JWKS (1 fetch total)

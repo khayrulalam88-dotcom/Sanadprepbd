@@ -307,6 +307,7 @@ describe('Student/Admin Login Separation & Payment Audit-Log Recovery', () => {
         iss: `https://securetoken.google.com/${EXPECTED_FIREBASE_PROJECT_ID}`,
         aud: EXPECTED_FIREBASE_PROJECT_ID,
         iat: nowSec - 60,
+        auth_time: nowSec - 60,
         exp: nowSec + 3600,
         ...claims
       });
@@ -522,6 +523,7 @@ describe('Student/Admin Login Separation & Payment Audit-Log Recovery', () => {
       iss: `https://securetoken.google.com/${EXPECTED_FIREBASE_PROJECT_ID}`,
       aud: EXPECTED_FIREBASE_PROJECT_ID,
       iat: nowSec - 60,
+      auth_time: nowSec - 60,
       exp: nowSec + 3600,
       sub: OWNER_ADMIN_UID,
       user_id: OWNER_ADMIN_UID,
@@ -1365,6 +1367,7 @@ describe('Student/Admin Login Separation & Payment Audit-Log Recovery', () => {
       email_verified: true,
       firebase: { sign_in_provider: 'google.com' },
       iat: Math.floor(fixedNowMs / 1000) - 30,
+      auth_time: Math.floor(fixedNowMs / 1000) - 30,
       exp: Math.floor(fixedNowMs / 1000) + 3600
     });
 
@@ -1583,6 +1586,7 @@ describe('Student/Admin Login Separation & Payment Audit-Log Recovery', () => {
       email_verified: true,
       firebase: { sign_in_provider: 'google.com' },
       iat: Math.floor(fixedNowMs / 1000) - 30,
+      auth_time: Math.floor(fixedNowMs / 1000) - 30,
       exp: Math.floor(fixedNowMs / 1000) + 3600
     });
 

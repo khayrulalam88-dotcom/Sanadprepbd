@@ -444,6 +444,7 @@ describe('Phase 4.6 Targeted Bug Fixes & Regression Suite', () => {
       email_verified: true,
       firebase: { sign_in_provider: 'google.com' },
       iat: Math.floor(fixedNowMs / 1000) - 10,
+      auth_time: Math.floor(fixedNowMs / 1000) - 10,
       exp: Math.floor(fixedNowMs / 1000) + 3600
     });
 
@@ -707,6 +708,7 @@ describe('Phase 4.6 Targeted Bug Fixes & Regression Suite', () => {
       email_verified: true,
       firebase: { sign_in_provider: 'google.com' },
       iat: Math.floor(fixedNowMs / 1000) - 10,
+      auth_time: Math.floor(fixedNowMs / 1000) - 10,
       exp: Math.floor(fixedNowMs / 1000) + 3600
     });
 
@@ -718,6 +720,7 @@ describe('Phase 4.6 Targeted Bug Fixes & Regression Suite', () => {
       email: 'free@example.com',
       email_verified: true,
       iat: Math.floor(fixedNowMs / 1000) - 10,
+      auth_time: Math.floor(fixedNowMs / 1000) - 10,
       exp: Math.floor(fixedNowMs / 1000) + 3600
     });
 
@@ -934,6 +937,7 @@ describe('Phase 4.6 Targeted Bug Fixes & Regression Suite', () => {
       email_verified: true,
       firebase: { sign_in_provider: 'google.com' },
       iat: Math.floor(fixedNowMs / 1000) - 10,
+      auth_time: Math.floor(fixedNowMs / 1000) - 10,
       exp: Math.floor(fixedNowMs / 1000) + 3600
     });
 
@@ -945,6 +949,7 @@ describe('Phase 4.6 Targeted Bug Fixes & Regression Suite', () => {
       email: 'multi@example.com',
       email_verified: true,
       iat: Math.floor(fixedNowMs / 1000) - 10,
+      auth_time: Math.floor(fixedNowMs / 1000) - 10,
       exp: Math.floor(fixedNowMs / 1000) + 3600
     });
 
@@ -1157,6 +1162,7 @@ describe('Phase 4.6 Targeted Bug Fixes & Regression Suite', () => {
       email: 'attacker@example.com',
       email_verified: true,
       iat: Math.floor(fixedNowMs / 1000) - 10,
+      auth_time: Math.floor(fixedNowMs / 1000) - 10,
       exp: Math.floor(fixedNowMs / 1000) + 3600
     });
 
@@ -1168,6 +1174,7 @@ describe('Phase 4.6 Targeted Bug Fixes & Regression Suite', () => {
       email: 'fake-admin@example.com',
       email_verified: true,
       iat: Math.floor(fixedNowMs / 1000) - 10,
+      auth_time: Math.floor(fixedNowMs / 1000) - 10,
       exp: Math.floor(fixedNowMs / 1000) + 3600
     });
 
@@ -1179,6 +1186,7 @@ describe('Phase 4.6 Targeted Bug Fixes & Regression Suite', () => {
       email: OWNER_ADMIN_EMAIL,
       email_verified: false,
       iat: Math.floor(fixedNowMs / 1000) - 10,
+      auth_time: Math.floor(fixedNowMs / 1000) - 10,
       exp: Math.floor(fixedNowMs / 1000) + 3600
     });
 
@@ -1191,6 +1199,7 @@ describe('Phase 4.6 Targeted Bug Fixes & Regression Suite', () => {
       email_verified: true,
       firebase: { sign_in_provider: 'google.com' },
       iat: Math.floor(fixedNowMs / 1000) - 10,
+      auth_time: Math.floor(fixedNowMs / 1000) - 10,
       exp: Math.floor(fixedNowMs / 1000) + 3600
     });
 

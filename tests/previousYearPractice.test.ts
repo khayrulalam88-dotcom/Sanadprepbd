@@ -451,7 +451,7 @@ class FakeAdminFirestore {
   }
 }
 
-describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity)', () => {
+describe('Feature 1 - Previous Year Question Practice (Worker & Express Parity)', () => {
   beforeEach(() => {
     clearFirebaseJwksCacheForTests();
     clearRateLimitBucketsForTests();
@@ -519,7 +519,7 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
     );
     assert.equal(adminCheckRes.status, 403);
 
-    // Monthly student without PYQ entitlement is blocked 403 on PYQ practice routes
+    // Monthly paid student has PYQ practice access
     const sessMRes = await handler(
       new Request('https://api.example.com/api/auth/session', {
         method: 'POST',
@@ -538,7 +538,7 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
           env
         )
       ).status,
-      403
+      200
     );
 
     // Owner Admin seeds published + draft PYQs
@@ -547,12 +547,12 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
         id: 'pyq_cpc_2022',
         examYear: 2022,
         subjectId: 'sub_cpc',
-        questionBn: 'সিপিসি ২০২২ সহজ প্রশ্ন?',
+        questionBn: 'αª╕αª┐αª¬αª┐αª╕αª┐ αº¿αºªαº¿αº¿ αª╕αª╣αª£ αª¬αºìαª░αª╢αºìαª¿?',
         questionEn: 'CPC 2022 Easy Question?',
-        optionsBn: ['ক', 'খ', 'গ', 'ঘ'],
+        optionsBn: ['αªò', 'αªû', 'αªù', 'αªÿ'],
         optionsEn: ['Opt A', 'Opt B', 'Opt C', 'Opt D'],
         correctOptionIndex: 1,
-        explanationBn: 'ব্যাখ্যা সিপিসি ধারা ১১।',
+        explanationBn: 'αª¼αºìαª»αª╛αªûαºìαª»αª╛ αª╕αª┐αª¬αª┐αª╕αª┐ αªºαª╛αª░αª╛ αººαººαÑñ',
         explanationEn: 'Explanation CPC Sec 11.',
         legalReference: 'CPC Sec 11',
         difficulty: 'easy',
@@ -562,11 +562,11 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
         id: 'pyq_cpc_2020',
         examYear: 2020,
         subjectId: 'sub_cpc',
-        questionBn: 'সিপিসি ২০২০ কঠিন প্রশ্ন?',
+        questionBn: 'αª╕αª┐αª¬αª┐αª╕αª┐ αº¿αºªαº¿αºª αªòαªáαª┐αª¿ αª¬αºìαª░αª╢αºìαª¿?',
         questionEn: 'CPC 2020 Hard Question?',
-        optionsBn: ['১', '২', '৩', '৪'],
+        optionsBn: ['αºº', 'αº¿', 'αº⌐', 'αº¬'],
         correctOptionIndex: 2,
-        explanationBn: 'ব্যাখ্যা সিপিসি আদেশ ৩৯।',
+        explanationBn: 'αª¼αºìαª»αª╛αªûαºìαª»αª╛ αª╕αª┐αª¬αª┐αª╕αª┐ αªåαªªαºçαª╢ αº⌐αº»αÑñ',
         legalReference: 'CPC Order 39',
         difficulty: 'hard',
         status: 'published'
@@ -575,11 +575,11 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
         id: 'pyq_penal_2023',
         examYear: 2023,
         subjectId: 'sub_penal',
-        questionBn: 'দণ্ডবিধি ২০২৩ মাঝারি প্রশ্ন?',
+        questionBn: 'αªªαªúαºìαªíαª¼αª┐αªºαª┐ αº¿αºªαº¿αº⌐ αª«αª╛αª¥αª╛αª░αª┐ αª¬αºìαª░αª╢αºìαª¿?',
         questionEn: 'Penal Code 2023 Medium Question?',
-        optionsBn: ['১', '২', '৩', '৪'],
+        optionsBn: ['αºº', 'αº¿', 'αº⌐', 'αº¬'],
         correctOptionIndex: 0,
-        explanationBn: 'ব্যাখ্যা দণ্ডবিধি ধারা ৩০০।',
+        explanationBn: 'αª¼αºìαª»αª╛αªûαºìαª»αª╛ αªªαªúαºìαªíαª¼αª┐αªºαª┐ αªºαª╛αª░αª╛ αº⌐αºªαºªαÑñ',
         legalReference: 'PC Sec 300',
         difficulty: 'medium',
         status: 'published'
@@ -588,10 +588,10 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
         id: 'pyq_cpc_draft_2024',
         examYear: 2024,
         subjectId: 'sub_cpc',
-        questionBn: 'খসড়া প্রশ্ন (ছাত্রের দেখা উচিত নয়)',
-        optionsBn: ['১', '২', '৩', '৪'],
+        questionBn: 'αªûαª╕αªíαª╝αª╛ αª¬αºìαª░αª╢αºìαª¿ (αª¢αª╛αªñαºìαª░αºçαª░ αªªαºçαªûαª╛ αªëαªÜαª┐αªñ αª¿αª»αª╝)',
+        optionsBn: ['αºº', 'αº¿', 'αº⌐', 'αº¬'],
         correctOptionIndex: 3,
-        explanationBn: 'গোপন ব্যাখ্যা',
+        explanationBn: 'αªùαºïαª¬αª¿ αª¼αºìαª»αª╛αªûαºìαª»αª╛',
         difficulty: 'medium',
         status: 'draft'
       }
@@ -771,7 +771,7 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
     assert.equal(attemptJson.attempt.items.length, 2);
     assert.equal(attemptJson.attempt.items[0].correctOptionIndex, 1);
     assert.equal(attemptJson.attempt.items[0].isCorrect, true);
-    assert.equal(attemptJson.attempt.items[0].explanationBn, 'ব্যাখ্যা সিপিসি ধারা ১১।');
+    assert.equal(attemptJson.attempt.items[0].explanationBn, 'αª¼αºìαª»αª╛αªûαºìαª»αª╛ αª╕αª┐αª¬αª┐αª╕αª┐ αªºαª╛αª░αª╛ αººαººαÑñ');
 
     // Meta userStats updated for Student A only
     const metaAfterRes = await handler(
@@ -829,9 +829,9 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
       id: 'exp_pyq_1',
       examYear: 2021,
       subjectId: 'sub_sra',
-      questionBn: 'সুনির্দিষ্ট প্রতিকার আইন ধারা ১২?',
+      questionBn: 'αª╕αºüαª¿αª┐αª░αºìαªªαª┐αª╖αºìαªƒ αª¬αºìαª░αªñαª┐αªòαª╛αª░ αªåαªçαª¿ αªºαª╛αª░αª╛ αººαº¿?',
       questionEn: 'Specific Relief Act Sec 12?',
-      optionsBn: ['ক', 'খ', 'গ', 'ঘ'],
+      optionsBn: ['αªò', 'αªû', 'αªù', 'αªÿ'],
       difficulty: 'medium',
       status: 'published',
       createdAt: '2026-11-01T00:00:00.000Z',
@@ -839,7 +839,7 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
     });
     fakeDb.rawSet('previousYearQuestionKeys/exp_pyq_1', {
       correctOptionIndex: 2,
-      explanationBn: 'ধারা ১২ অনুযায়ী চুক্তি প্রবলের ডিক্রি।',
+      explanationBn: 'αªºαª╛αª░αª╛ αººαº¿ αªàαª¿αºüαª»αª╛αºƒαºÇ αªÜαºüαªòαºìαªñαª┐ αª¬αºìαª░αª¼αª▓αºçαª░ αªíαª┐αªòαºìαª░αª┐αÑñ',
       explanationEn: 'Sec 12 specific performance.',
       legalReference: 'SRA Sec 12'
     });
@@ -847,8 +847,8 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
       id: 'exp_pyq_draft',
       examYear: 2022,
       subjectId: 'sub_sra',
-      questionBn: 'খসড়া প্রশ্ন',
-      optionsBn: ['১', '২', '৩', '৪'],
+      questionBn: 'αªûαª╕αªíαª╝αª╛ αª¬αºìαª░αª╢αºìαª¿',
+      optionsBn: ['αºº', 'αº¿', 'αº⌐', 'αº¬'],
       difficulty: 'easy',
       status: 'draft',
       createdAt: '2026-11-01T00:00:00.000Z',
@@ -930,7 +930,7 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
       assert.equal(attJson.attempt.netScore, 1);
       assert.equal(attJson.attempt.items[0].correctOptionIndex, 2);
       assert.equal(attJson.attempt.items[0].isCorrect, true);
-      assert.equal(attJson.attempt.items[0].explanationBn, 'ধারা ১২ অনুযায়ী চুক্তি প্রবলের ডিক্রি।');
+      assert.equal(attJson.attempt.items[0].explanationBn, 'αªºαª╛αª░αª╛ αººαº¿ αªàαª¿αºüαª»αª╛αºƒαºÇ αªÜαºüαªòαºìαªñαª┐ αª¬αºìαª░αª¼αª▓αºçαª░ αªíαª┐αªòαºìαª░αª┐αÑñ');
 
       const crossRes = await fetch(`${baseUrl}/api/previous-year-practice/history/${attJson.attempt.id}`, {
         headers: { Authorization: 'Bearer tok_b', 'x-session-id': sidB }
@@ -982,10 +982,10 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
         id: 'pyq_sec_cpc_2022_a',
         examYear: 2022,
         subjectId: 'sub_cpc',
-        questionBn: 'সিপিসি ২০২২ প্রশ্ন ক',
-        optionsBn: ['ক', 'খ', 'গ', 'ঘ'],
+        questionBn: 'αª╕αª┐αª¬αª┐αª╕αª┐ αº¿αºªαº¿αº¿ αª¬αºìαª░αª╢αºìαª¿ αªò',
+        optionsBn: ['αªò', 'αªû', 'αªù', 'αªÿ'],
         correctOptionIndex: 1,
-        explanationBn: 'ব্যাখ্যা ক',
+        explanationBn: 'αª¼αºìαª»αª╛αªûαºìαª»αª╛ αªò',
         difficulty: 'easy',
         status: 'published'
       },
@@ -993,10 +993,10 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
         id: 'pyq_sec_cpc_2022_b',
         examYear: 2022,
         subjectId: 'sub_cpc',
-        questionBn: 'সিপিসি ২০২২ প্রশ্ন খ',
-        optionsBn: ['ক', 'খ', 'গ', 'ঘ'],
+        questionBn: 'αª╕αª┐αª¬αª┐αª╕αª┐ αº¿αºªαº¿αº¿ αª¬αºìαª░αª╢αºìαª¿ αªû',
+        optionsBn: ['αªò', 'αªû', 'αªù', 'αªÿ'],
         correctOptionIndex: 0,
-        explanationBn: 'ব্যাখ্যা খ',
+        explanationBn: 'αª¼αºìαª»αª╛αªûαºìαª»αª╛ αªû',
         difficulty: 'medium',
         status: 'published'
       },
@@ -1004,10 +1004,10 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
         id: 'pyq_sec_cpc_2020_a',
         examYear: 2020,
         subjectId: 'sub_cpc',
-        questionBn: 'সিপিসি ২০২০ প্রশ্ন',
-        optionsBn: ['ক', 'খ', 'গ', 'ঘ'],
+        questionBn: 'αª╕αª┐αª¬αª┐αª╕αª┐ αº¿αºªαº¿αºª αª¬αºìαª░αª╢αºìαª¿',
+        optionsBn: ['αªò', 'αªû', 'αªù', 'αªÿ'],
         correctOptionIndex: 2,
-        explanationBn: 'ব্যাখ্যা গ',
+        explanationBn: 'αª¼αºìαª»αª╛αªûαºìαª»αª╛ αªù',
         difficulty: 'hard',
         status: 'published'
       },
@@ -1015,10 +1015,10 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
         id: 'pyq_sec_penal_2022_a',
         examYear: 2022,
         subjectId: 'sub_penal',
-        questionBn: 'দণ্ডবিধি ২০২২ প্রশ্ন',
-        optionsBn: ['ক', 'খ', 'গ', 'ঘ'],
+        questionBn: 'αªªαªúαºìαªíαª¼αª┐αªºαª┐ αº¿αºªαº¿αº¿ αª¬αºìαª░αª╢αºìαª¿',
+        optionsBn: ['αªò', 'αªû', 'αªù', 'αªÿ'],
         correctOptionIndex: 3,
-        explanationBn: 'ব্যাখ্যা ঘ',
+        explanationBn: 'αª¼αºìαª»αª╛αªûαºìαª»αª╛ αªÿ',
         difficulty: 'medium',
         status: 'published'
       },
@@ -1026,10 +1026,10 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
         id: 'pyq_sec_cpc_2022_draft',
         examYear: 2022,
         subjectId: 'sub_cpc',
-        questionBn: 'খসড়া প্রশ্ন',
-        optionsBn: ['ক', 'খ', 'গ', 'ঘ'],
+        questionBn: 'αªûαª╕αªíαª╝αª╛ αª¬αºìαª░αª╢αºìαª¿',
+        optionsBn: ['αªò', 'αªû', 'αªù', 'αªÿ'],
         correctOptionIndex: 0,
-        explanationBn: 'ব্যাখ্যা',
+        explanationBn: 'αª¼αºìαª»αª╛αªûαºìαª»αª╛',
         difficulty: 'easy',
         status: 'draft'
       }
@@ -1227,8 +1227,8 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
       id: 'exp_sec_sra_2021',
       examYear: 2021,
       subjectId: 'sub_sra',
-      questionBn: 'এসআরএ ২০২১ প্রশ্ন ১',
-      optionsBn: ['ক', 'খ', 'গ', 'ঘ'],
+      questionBn: 'αªÅαª╕αªåαª░αªÅ αº¿αºªαº¿αºº αª¬αºìαª░αª╢αºìαª¿ αºº',
+      optionsBn: ['αªò', 'αªû', 'αªù', 'αªÿ'],
       difficulty: 'medium',
       status: 'published',
       createdAt: '2026-11-01T00:00:00.000Z',
@@ -1236,15 +1236,15 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
     });
     fakeDb.rawSet('previousYearQuestionKeys/exp_sec_sra_2021', {
       correctOptionIndex: 2,
-      explanationBn: 'ব্যাখ্যা ১',
+      explanationBn: 'αª¼αºìαª»αª╛αªûαºìαª»αª╛ αºº',
       legalReference: 'SRA Sec 12'
     });
     fakeDb.rawSet('previousYearQuestions/exp_sec_sra_2022', {
       id: 'exp_sec_sra_2022',
       examYear: 2022,
       subjectId: 'sub_sra',
-      questionBn: 'এসআরএ ২০২২ প্রশ্ন ২',
-      optionsBn: ['ক', 'খ', 'গ', 'ঘ'],
+      questionBn: 'αªÅαª╕αªåαª░αªÅ αº¿αºªαº¿αº¿ αª¬αºìαª░αª╢αºìαª¿ αº¿',
+      optionsBn: ['αªò', 'αªû', 'αªù', 'αªÿ'],
       difficulty: 'easy',
       status: 'published',
       createdAt: '2026-11-01T00:00:00.000Z',
@@ -1252,15 +1252,15 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
     });
     fakeDb.rawSet('previousYearQuestionKeys/exp_sec_sra_2022', {
       correctOptionIndex: 0,
-      explanationBn: 'ব্যাখ্যা ২',
+      explanationBn: 'αª¼αºìαª»αª╛αªûαºìαª»αª╛ αº¿',
       legalReference: 'SRA Sec 9'
     });
     fakeDb.rawSet('previousYearQuestions/exp_sec_cpc_2021', {
       id: 'exp_sec_cpc_2021',
       examYear: 2021,
       subjectId: 'sub_cpc',
-      questionBn: 'সিপিসি ২০২১',
-      optionsBn: ['ক', 'খ', 'গ', 'ঘ'],
+      questionBn: 'αª╕αª┐αª¬αª┐αª╕αª┐ αº¿αºªαº¿αºº',
+      optionsBn: ['αªò', 'αªû', 'αªù', 'αªÿ'],
       difficulty: 'easy',
       status: 'published',
       createdAt: '2026-11-01T00:00:00.000Z',
@@ -1268,7 +1268,7 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
     });
     fakeDb.rawSet('previousYearQuestionKeys/exp_sec_cpc_2021', {
       correctOptionIndex: 1,
-      explanationBn: 'ব্যাখ্যা সিপিসি',
+      explanationBn: 'αª¼αºìαª»αª╛αªûαºìαª»αª╛ αª╕αª┐αª¬αª┐αª╕αª┐',
       legalReference: 'CPC Sec 9'
     });
 

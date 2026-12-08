@@ -470,6 +470,7 @@ describe('Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Vis
     email_verified: true,
     firebase: { sign_in_provider: 'google.com' },
     iat: Math.floor(fixedNowMs / 1000) - 30,
+    auth_time: Math.floor(fixedNowMs / 1000) - 30,
     exp: Math.floor(fixedNowMs / 1000) + 3600
   });
 
@@ -481,6 +482,7 @@ describe('Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Vis
     email: 'student@example.com',
     email_verified: true,
     iat: Math.floor(fixedNowMs / 1000) - 30,
+    auth_time: Math.floor(fixedNowMs / 1000) - 30,
     exp: Math.floor(fixedNowMs / 1000) + 3600
   });
 

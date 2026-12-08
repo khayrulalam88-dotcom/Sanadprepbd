@@ -371,6 +371,7 @@ describe('Sanad Prep BD — Final Production Readiness & Publish Verification Su
       email_verified: true,
       firebase: { sign_in_provider: 'google.com' },
       iat: Math.floor(fixedNowMs / 1000) - 10,
+      auth_time: Math.floor(fixedNowMs / 1000) - 10,
       exp: Math.floor(fixedNowMs / 1000) + 3600
     });
 
@@ -621,6 +622,7 @@ describe('Sanad Prep BD — Final Production Readiness & Publish Verification Su
       email: 'farhana@example.com',
       email_verified: true,
       iat: Math.floor(fixedNowMs / 1000) - 10,
+      auth_time: Math.floor(fixedNowMs / 1000) - 10,
       exp: Math.floor(fixedNowMs / 1000) + 3600
     });
 

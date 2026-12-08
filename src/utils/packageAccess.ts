@@ -110,12 +110,12 @@ export function evaluatePackageAccess(params: {
       fullMock: true,
       questionBank: true,
       subjectPractice: true,
-      pyqPractice: false,
+      pyqPractice: true,
       favourites: true
     };
   }
 
-  // Legacy Pro Mock Pass (৳300 / 90 days) or legacy pro doc without packageId: Model Tests ONLY
+  // Legacy Pro Mock Pass or legacy pro document without packageId: all paid capabilities
   if (
     resolvedPackageId === 'pkg_pro_mock' ||
     resolvedLevel === 'pro_mock' ||
@@ -127,10 +127,10 @@ export function evaluatePackageAccess(params: {
       packageId: resolvedPackageId || 'pkg_pro_mock',
       accessLevel: 'pro_mock',
       fullMock: true,
-      questionBank: false,
-      subjectPractice: false,
-      pyqPractice: false,
-      favourites: false
+      questionBank: true,
+      subjectPractice: true,
+      pyqPractice: true,
+      favourites: true
     };
   }
 

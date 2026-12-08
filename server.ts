@@ -94,6 +94,7 @@ import {
   listFavouriteQuestionsExpress,
   addFavouriteQuestionExpress,
   removeFavouriteQuestionExpress,
+  ExamSnapshotValidationError,
   loadExamSnapshotQuestionsExpress,
   loadExamSnapshotQuestionsAndKeysExpress,
   type MemoryMirror
@@ -223,7 +224,10 @@ function sendRouteError(
   defaultCode = 'DATABASE_ERROR',
   defaultMessage = 'Database operation failed.'
 ) {
-  if (err instanceof HttpError) {
+  if (err instanceof ExamSnapshotValidationError) {
+      return res.status(err.status).json({ error: err.code, message: err.message });
+    }
+    if (err instanceof HttpError) {
     return res.status(err.status).json({ error: err.code, message: err.message });
   }
   if (isAlreadyExistsError(err)) {
@@ -948,14 +952,14 @@ export function createSanadPrepApp(options?: {
           targetExam.questionSource === 'unified_snapshot';
         let list: Question[];
         if (isSnapshotExam) {
-          list = await loadExamSnapshotQuestionsExpress(
-            targetExam.questionIds || [],
-            targetExam.id,
+          list = await loadExamSnapshotQuestionsExpress({
+            examId: targetExam.id,
+            expectedQuestionIds: targetExam.questionIds || [],
             mirror,
             db,
-            allowMemoryFallback,
-            useFirestore()
-          );
+            useFirestoreDb: useFirestore(),
+            allowMemoryFallback
+          });
           if (subjectId) list = list.filter(q => q.subjectId === subjectId);
           if (search) {
             list = list.filter(
@@ -4133,14 +4137,14 @@ export function createSanadPrepApp(options?: {
         exam.questionSource === 'unified_snapshot';
       let examQuestions: Question[];
       if (isSnapshotExam) {
-        examQuestions = await loadExamSnapshotQuestionsExpress(
-          exam.questionIds || [],
-          exam.id,
+        examQuestions = await loadExamSnapshotQuestionsExpress({
+          examId: exam.id,
+          expectedQuestionIds: exam.questionIds || [],
           mirror,
           db,
-          allowMemoryFallback,
-          useFirestore()
-        );
+          useFirestoreDb: useFirestore(),
+          allowMemoryFallback
+        });
       } else {
         const allQuestions = await getSanitizedQuestionsAuthoritative(
           mirror,
@@ -4437,11 +4441,14 @@ export function createSanadPrepApp(options?: {
 
           const examRef = db.collection('exams').doc(attempt.examId);
           const examSnap = await tx.get(examRef);
-          if (!examSnap.exists) {
+          const fallbackSubExam = !examSnap.exists
+            ? SUBJECT_PRACTICE_TESTS.find(e => e.id === attempt.examId)
+            : undefined;
+          if (!examSnap.exists && !fallbackSubExam) {
             throw new HttpError(404, 'EXAM_NOT_FOUND', 'Exam not found.');
           }
-          const examData = examSnap.data() as Omit<Exam, 'id'>;
-          const resolvedExamId = examSnap.id;
+          const resolvedExamId = examSnap.exists ? examSnap.id : fallbackSubExam!.id;
+          const examData = (examSnap.exists ? examSnap.data() : fallbackSubExam!) as Omit<Exam, 'id'>;
           const exam: Exam = {
             ...examData,
             id: resolvedExamId,
@@ -4462,6 +4469,18 @@ export function createSanadPrepApp(options?: {
 
           let authoritativeQuestions: ServerQuestion[] = [];
           if (isSnapshotExam) {
+    if (
+      !Array.isArray(resolvedIds) ||
+      resolvedIds.length === 0 ||
+      resolvedIds.some((id: unknown) => typeof id !== 'string' || !id.trim()) ||
+      new Set(resolvedIds).size !== resolvedIds.length
+    ) {
+      throw new HttpError(
+        503,
+        'QUESTIONS_UNAVAILABLE',
+        'The authoritative exam question list is invalid or incomplete.'
+      );
+    }
             if (resolvedIds.length > 0 && resolvedIds.length <= 200) {
               const [qSnaps, kSnaps] = await Promise.all([
                 Promise.all(
@@ -4478,7 +4497,13 @@ export function createSanadPrepApp(options?: {
               for (let i = 0; i < resolvedIds.length; i++) {
                 const qS = qSnaps[i];
                 const kS = kSnaps[i];
-                if (!qS.exists) continue;
+                if (!qS.exists) {
+          throw new HttpError(
+            503,
+            'QUESTIONS_UNAVAILABLE',
+            'An authoritative exam question snapshot is unavailable.'
+          );
+        }
                 const qBase = qS.data() as Partial<ServerQuestion> & { questionId?: string };
                 const kData = kS.exists ? (kS.data() as Partial<ServerQuestion>) : undefined;
                 const rawCorrectIdx = kData?.correctOptionIndex ?? qBase.correctOptionIndex;
@@ -4503,16 +4528,22 @@ export function createSanadPrepApp(options?: {
                 });
               }
             } else {
-              authoritativeQuestions = await loadExamSnapshotQuestionsAndKeysExpress(
-                resolvedIds,
-                resolvedExamId,
+              authoritativeQuestions = await loadExamSnapshotQuestionsAndKeysExpress({
+                examId: resolvedExamId,
+                expectedQuestionIds: resolvedIds,
                 mirror,
                 db,
-                allowMemoryFallback,
-                true
-              );
+                useFirestoreDb: true,
+                allowMemoryFallback
+              });
             }
-          } else if (resolvedIds.length > 0 && resolvedIds.length <= 200) {
+    if (authoritativeQuestions.length !== resolvedIds.length) {
+      throw new HttpError(
+        503,
+        'QUESTIONS_UNAVAILABLE',
+        'The authoritative exam question snapshot is incomplete.'
+      );
+    }} else if (resolvedIds.length > 0 && resolvedIds.length <= 200) {
             // Read questions and questionKeys atomically inside transaction
             const [qSnaps, kSnaps] = await Promise.all([
               Promise.all(resolvedIds.map(qId => tx.get(db.collection('questions').doc(qId)))),
@@ -4634,7 +4665,9 @@ export function createSanadPrepApp(options?: {
       if (attempt.status !== 'in_progress') {
         return res.status(400).json({ error: 'ALREADY_SUBMITTED', message: 'Attempt has already been submitted.' });
       }
-      const exam = mirror.exams.find(e => e.id === attempt.examId);
+      const exam =
+        mirror.exams.find(e => e.id === attempt.examId) ||
+        SUBJECT_PRACTICE_TESTS.find(e => e.id === attempt.examId);
       if (!exam) {
         return res.status(404).json({ error: 'EXAM_NOT_FOUND', message: 'Exam not found.' });
       }
@@ -4642,14 +4675,14 @@ export function createSanadPrepApp(options?: {
         exam.questionSource === 'previous_year_snapshot' ||
         exam.questionSource === 'unified_snapshot';
       const examQuestions = isSnapshotExam
-        ? await loadExamSnapshotQuestionsAndKeysExpress(
-            exam.questionIds || [],
-            exam.id,
+        ? await loadExamSnapshotQuestionsAndKeysExpress({
+            examId: exam.id,
+            expectedQuestionIds: exam.questionIds || [],
             mirror,
             db,
-            allowMemoryFallback,
-            false
-          )
+            useFirestoreDb: false,
+            allowMemoryFallback
+          })
         : (getQuestionsForExam(exam, mirror.questions) as ServerQuestion[]);
       const { sanitizedAnswers, submittedAt, nextAttemptStatus, effectiveTimedOut, newResult, leaderboardEntry } =
         buildEvaluation(attempt, exam, examQuestions);
