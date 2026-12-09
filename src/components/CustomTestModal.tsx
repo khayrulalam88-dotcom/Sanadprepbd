@@ -142,7 +142,7 @@ export const CustomTestModal: React.FC<CustomTestModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-xs animate-in fade-in overflow-y-auto">
       <div 
-        className="bg-white rounded-3xl max-w-xl w-full shadow-2xl border border-slate-200 overflow-hidden my-8"
+        className="bg-white dark:bg-slate-900 rounded-3xl max-w-xl w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden my-8"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -164,7 +164,7 @@ export const CustomTestModal: React.FC<CustomTestModalProps> = ({
           </div>
           <button 
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition cursor-pointer"
+            className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -173,14 +173,14 @@ export const CustomTestModal: React.FC<CustomTestModalProps> = ({
         {/* Content Body */}
         <div className="p-6 space-y-6 max-h-[75vh] overflow-y-auto text-xs sm:text-sm">
           {errorMsg && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-semibold text-xs">
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-200 font-semibold text-xs">
               {errorMsg}
             </div>
           )}
           
           {/* Custom Test Name */}
           <div className="space-y-1.5">
-            <label className="font-bold text-slate-800 block text-xs">
+            <label className="font-bold text-slate-800 dark:text-slate-100 block text-xs">
               {t('মডেল টেস্টের নাম / শিরোনাম (ঐচ্ছিক):', 'Model Test Title (Optional):')}
             </label>
             <input 
@@ -190,7 +190,7 @@ export const CustomTestModal: React.FC<CustomTestModalProps> = ({
               placeholder={hasPreSelected 
                 ? `কাস্টম মডেল টেস্ট (${preSelectedQuestionIds.length} টি প্রশ্ন)` 
                 : 'যেমন: দেওয়ানী ও ফৌজদারী কুইক টেস্ট - ১'}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-[#102A43] focus:ring-1 focus:ring-[#102A43] outline-none text-xs text-slate-900"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 focus:border-[#102A43] dark:focus:border-[#D4AF37] focus:ring-1 focus:ring-[#102A43] outline-none text-xs text-slate-900 dark:text-white"
             />
           </div>
 
@@ -200,13 +200,13 @@ export const CustomTestModal: React.FC<CustomTestModalProps> = ({
               {/* Subject Selection */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <label className="font-bold text-slate-800 block text-xs">
+                  <label className="font-bold text-slate-800 dark:text-slate-100 block text-xs">
                     {t('আইন বা বিষয় নির্বাচন করুন:', 'Select Subjects:')}
                   </label>
                   <button
                     type="button"
                     onClick={handleSelectAllSubjects}
-                    className="text-[11px] font-bold text-[#102A43] hover:underline cursor-pointer"
+                    className="text-[11px] font-bold text-[#102A43] dark:text-[#D4AF37] hover:underline cursor-pointer"
                   >
                     {selectedSubjectIds.length === subjects.length 
                       ? t('সব বাদ দিন', 'Deselect All') 
@@ -224,8 +224,8 @@ export const CustomTestModal: React.FC<CustomTestModalProps> = ({
                         onClick={() => toggleSubject(s.id)}
                         className={`p-2.5 rounded-xl border text-left transition flex items-center justify-between gap-2 cursor-pointer ${
                           isSelected 
-                            ? 'bg-amber-50 border-[#D4AF37] text-[#102A43] font-bold' 
-                            : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                            ? 'bg-amber-50 dark:bg-amber-950/40 border-[#D4AF37] text-[#102A43] dark:text-amber-200 font-bold' 
+                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
                         }`}
                       >
                         <span className="text-xs truncate">{s.nameBn}</span>
@@ -243,7 +243,7 @@ export const CustomTestModal: React.FC<CustomTestModalProps> = ({
 
               {/* Question Count */}
               <div className="space-y-2">
-                <label className="font-bold text-slate-800 block text-xs">
+                <label className="font-bold text-slate-800 dark:text-slate-100 block text-xs">
                   {t('প্রশ্ন সংখ্যা নির্বাচন করুন:', 'Number of Questions:')}
                 </label>
                 <div className="grid grid-cols-5 gap-2">
@@ -252,10 +252,10 @@ export const CustomTestModal: React.FC<CustomTestModalProps> = ({
                       key={cnt}
                       type="button"
                       onClick={() => setQuestionCount(cnt)}
-                      className={`py-2 rounded-xl border text-center font-bold text-xs transition cursor-pointer ${
+                      className={`py-2 rounded-xl border text-center font-bold text-xs transition cursor-pointer tabular-nums ${
                         questionCount === cnt 
-                          ? 'bg-[#102A43] text-white border-[#102A43]' 
-                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                          ? 'bg-[#102A43] text-white border-[#102A43] dark:border-[#D4AF37]' 
+                          : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
                       }`}
                     >
                       {cnt} {t('টি', '')}
@@ -266,7 +266,7 @@ export const CustomTestModal: React.FC<CustomTestModalProps> = ({
 
               {/* Difficulty Level */}
               <div className="space-y-2">
-                <label className="font-bold text-slate-800 block text-xs">
+                <label className="font-bold text-slate-800 dark:text-slate-100 block text-xs">
                   {t('কঠিনতার মাত্রা (Difficulty):', 'Difficulty Level:')}
                 </label>
                 <div className="grid grid-cols-4 gap-2 text-xs">
@@ -282,8 +282,8 @@ export const CustomTestModal: React.FC<CustomTestModalProps> = ({
                       onClick={() => setDifficultyFilter(diff.id as any)}
                       className={`py-2 rounded-xl border text-center font-bold text-xs transition cursor-pointer ${
                         difficultyFilter === diff.id 
-                          ? 'bg-amber-100 text-amber-900 border-[#D4AF37]' 
-                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                          ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 border-[#D4AF37]' 
+                          : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
                       }`}
                     >
                       {language === 'bn' ? diff.labelBn : diff.labelEn}
@@ -293,14 +293,14 @@ export const CustomTestModal: React.FC<CustomTestModalProps> = ({
               </div>
             </>
           ) : (
-            <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center justify-between">
+            <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-xs text-emerald-900 dark:text-emerald-200 flex items-center justify-between">
               <div>
                 <p className="font-bold">{t('প্রশ্ন সম্ভার থেকে সরাসরি নির্বাচিত', 'Directly Selected from Repository')}</p>
-                <p className="text-[11px] text-emerald-700 mt-0.5">
+                <p className="text-[11px] text-emerald-700 dark:text-emerald-300 mt-0.5">
                   {t(`আপনি প্রশ্ন সম্ভার থেকে ${preSelectedQuestionIds.length}টি প্রশ্ন বাছাই করেছেন।`, `You have chosen ${preSelectedQuestionIds.length} specific questions.`)}
                 </p>
               </div>
-              <span className="px-3 py-1 bg-emerald-600 text-white rounded-xl font-mono font-bold text-xs">
+              <span className="px-3 py-1 bg-emerald-600 text-white rounded-xl font-mono font-bold text-xs tabular-nums">
                 {preSelectedQuestionIds.length} MCQs
               </span>
             </div>
@@ -308,7 +308,7 @@ export const CustomTestModal: React.FC<CustomTestModalProps> = ({
 
           {/* Exam Duration */}
           <div className="space-y-2">
-            <label className="font-bold text-slate-800 block text-xs">
+            <label className="font-bold text-slate-800 dark:text-slate-100 block text-xs">
               {t('পরীক্ষার সময়সীমা (মিনিট):', 'Exam Duration (Minutes):')}
             </label>
             <div className="grid grid-cols-4 gap-2">
@@ -317,10 +317,10 @@ export const CustomTestModal: React.FC<CustomTestModalProps> = ({
                   key={mins}
                   type="button"
                   onClick={() => setDurationMinutes(mins)}
-                  className={`py-2 rounded-xl border text-center font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                  className={`py-2 rounded-xl border text-center font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 tabular-nums ${
                     durationMinutes === mins 
-                      ? 'bg-[#102A43] text-[#D4AF37] border-[#102A43]' 
-                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                      ? 'bg-[#102A43] text-[#D4AF37] border-[#102A43] dark:border-[#D4AF37]' 
+                      : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
                   }`}
                 >
                   <Clock className="w-3.5 h-3.5 text-[#D4AF37]" />
@@ -332,7 +332,7 @@ export const CustomTestModal: React.FC<CustomTestModalProps> = ({
 
           {/* Negative Marking Configuration */}
           <div className="space-y-2">
-            <label className="font-bold text-slate-800 block text-xs">
+            <label className="font-bold text-slate-800 dark:text-slate-100 block text-xs">
               {t('নেগেটিভ মার্কিং পদ্ধতি:', 'Negative Marking Scheme:')}
             </label>
             <div className="grid grid-cols-2 gap-2 text-xs">
@@ -341,13 +341,13 @@ export const CustomTestModal: React.FC<CustomTestModalProps> = ({
                 onClick={() => setNegativeMarkRatio(0.25)}
                 className={`p-3 rounded-xl border text-left font-bold transition cursor-pointer flex items-center justify-between ${
                   negativeMarkRatio === 0.25 
-                    ? 'bg-amber-50 border-[#D4AF37] text-[#102A43]' 
-                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                    ? 'bg-amber-50 dark:bg-amber-950/40 border-[#D4AF37] text-[#102A43] dark:text-amber-200' 
+                    : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
                 }`}
               >
                 <div>
                   <p className="font-bold text-xs">{t('অফিসিয়াল বার কাউন্সিল (-০.২৫)', 'Official Bar Council (-0.25)')}</p>
-                  <p className="text-[11px] font-normal text-slate-500 mt-0.5">ভুল উত্তরের জন্য ০.২৫ নম্বর কাটা যাবে</p>
+                  <p className="text-[11px] font-normal text-slate-500 dark:text-slate-400 mt-0.5">ভুল উত্তরের জন্য ০.২৫ নম্বর কাটা যাবে</p>
                 </div>
                 {negativeMarkRatio === 0.25 && <CheckCircle2 className="w-4 h-4 text-[#D4AF37]" />}
               </button>
@@ -357,13 +357,13 @@ export const CustomTestModal: React.FC<CustomTestModalProps> = ({
                 onClick={() => setNegativeMarkRatio(0)}
                 className={`p-3 rounded-xl border text-left font-bold transition cursor-pointer flex items-center justify-between ${
                   negativeMarkRatio === 0 
-                    ? 'bg-amber-50 border-[#D4AF37] text-[#102A43]' 
-                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                    ? 'bg-amber-50 dark:bg-amber-950/40 border-[#D4AF37] text-[#102A43] dark:text-amber-200' 
+                    : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
                 }`}
               >
                 <div>
                   <p className="font-bold text-xs">{t('নো নেগেটিভ মার্কিং (০.০০)', 'No Negative Marking (0.00)')}</p>
-                  <p className="text-[11px] font-normal text-slate-500 mt-0.5">অনুশীলনের জন্য কোনো মার্ক কাটা যাবে না</p>
+                  <p className="text-[11px] font-normal text-slate-500 dark:text-slate-400 mt-0.5">অনুশীলনের জন্য কোনো মার্ক কাটা যাবে না</p>
                 </div>
                 {negativeMarkRatio === 0 && <CheckCircle2 className="w-4 h-4 text-[#D4AF37]" />}
               </button>
@@ -372,9 +372,9 @@ export const CustomTestModal: React.FC<CustomTestModalProps> = ({
 
           {/* Link to manual Question Bank if they want to cherry pick */}
           {!hasPreSelected && (
-            <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-              <div className="text-xs text-slate-600">
-                <span className="font-bold text-[#102A43] block">{t('নির্দিষ্ট প্রশ্ন বাছাই করতে চান?', 'Want to choose individual questions?')}</span>
+            <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
+              <div className="text-xs text-slate-600 dark:text-slate-300">
+                <span className="font-bold text-[#102A43] dark:text-white block">{t('নির্দিষ্ট প্রশ্ন বাছাই করতে চান?', 'Want to choose individual questions?')}</span>
                 <span>{t('প্রশ্ন সম্ভার থেকে টিকচিহ্ন দিয়ে নিজের মতো করে মডেল টেস্ট তৈরি করুন।', 'Browse the Question Bank and select questions manually.')}</span>
               </div>
               <button
@@ -383,7 +383,7 @@ export const CustomTestModal: React.FC<CustomTestModalProps> = ({
                   onClose();
                   setActiveScreen('question_bank');
                 }}
-                className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-[#102A43] font-bold text-xs hover:bg-slate-100 transition shrink-0 cursor-pointer flex items-center gap-1"
+                className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-[#102A43] dark:text-[#D4AF37] font-bold text-xs hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0 cursor-pointer flex items-center gap-1"
               >
                 <span>{t('প্রশ্ন সম্ভার খুলুন', 'Open Bank')}</span>
                 <ArrowRight className="w-3 h-3" />
@@ -394,11 +394,11 @@ export const CustomTestModal: React.FC<CustomTestModalProps> = ({
         </div>
 
         {/* Footer Actions */}
-        <div className="p-5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-3">
+        <div className="p-5 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-3">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs hover:bg-white transition cursor-pointer"
+            className="px-4 py-2.5 min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs hover:bg-white dark:hover:bg-slate-800 transition cursor-pointer"
           >
             {t('বাতিল', 'Cancel')}
           </button>
@@ -407,7 +407,7 @@ export const CustomTestModal: React.FC<CustomTestModalProps> = ({
             type="button"
             disabled={isStarting}
             onClick={() => void handleStartExam()}
-            className="px-6 py-2.5 rounded-xl bg-[#102A43] hover:bg-[#243B53] disabled:opacity-60 text-[#D4AF37] border border-[#D4AF37] font-black text-xs sm:text-sm transition flex items-center gap-2 shadow-md cursor-pointer"
+            className="px-6 py-2.5 min-h-[40px] rounded-xl bg-[#102A43] hover:bg-[#243B53] disabled:opacity-60 text-[#D4AF37] border border-[#D4AF37] font-black text-xs sm:text-sm transition flex items-center gap-2 shadow-md cursor-pointer"
           >
             <Play className="w-4 h-4 fill-current text-[#D4AF37]" />
             <span>

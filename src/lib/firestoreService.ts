@@ -246,7 +246,7 @@ export async function fetchExamsFromFirestore(hasPaidAccess = false): Promise<Ex
       items.push({
         id: docSnap.id,
         ...data,
-        isActive: data.isActive !== undefined ? data.isActive : (!data.isPaid || docSnap.id === 'exam_model_test_01'),
+        isActive: data.isActive !== undefined ? data.isActive : !data.isPaid,
         scheduledDate: data.scheduledDate || undefined
       });
     });

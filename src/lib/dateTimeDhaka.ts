@@ -258,3 +258,42 @@ export function getModelTestLiveStatusDisplay(
     dateLineText
   };
 }
+
+export function formatFreeTrialRemainingDhaka(
+  expiresAt?: string | null,
+  nowMs: number = Date.now(),
+  language: Language = 'bn'
+): string {
+  if (!expiresAt) {
+    return language === 'bn' ? 'মেয়াদ উত্তীর্ণ' : 'Expired';
+  }
+  const expiresMs = Date.parse(expiresAt);
+  if (!Number.isFinite(expiresMs) || expiresMs <= nowMs) {
+    return language === 'bn' ? 'মেয়াদ উত্তীর্ণ' : 'Expired';
+  }
+  const diffMs = expiresMs - nowMs;
+  const totalSeconds = Math.floor(diffMs / 1000);
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  if (language === 'bn') {
+    if (days > 0) {
+      return `${days} দিন ${hours} ঘণ্টা ${minutes} মিনিট বাকি`;
+    }
+    if (hours > 0) {
+      return `${hours} ঘণ্টা ${minutes} মিনিট বাকি`;
+    }
+    return `${minutes} মিনিট ${String(seconds).padStart(2, '0')} সেকেন্ড বাকি`;
+  }
+
+  if (days > 0) {
+    return `${days}d ${hours}h ${minutes}m left`;
+  }
+  if (hours > 0) {
+    return `${hours}h ${minutes}m left`;
+  }
+  return `${minutes}m ${String(seconds).padStart(2, '0')}s left`;
+}
+

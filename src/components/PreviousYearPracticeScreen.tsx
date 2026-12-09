@@ -278,14 +278,14 @@ export const PreviousYearPracticeScreen: React.FC = () => {
   if (!isLoggedIn) {
     return (
       <div className="max-w-xl mx-auto py-16 text-center space-y-4">
-        <div className="bg-white rounded-3xl border border-slate-200 p-8 shadow-sm space-y-4">
+        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-8 shadow-sm space-y-4">
           <div className="w-14 h-14 rounded-2xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center mx-auto">
             <History className="w-7 h-7" />
           </div>
-          <h2 className="text-xl font-black text-[#102A43]">
+          <h2 className="text-xl font-black text-[#102A43] dark:text-slate-100">
             {t('বিগত বছরের প্রশ্ন অনুশীলন (২০১২+)', 'Previous Year Question Practice (2012+)')}
           </h2>
-          <p className="text-xs sm:text-sm text-slate-600">
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
             {t(
               'বিগত বার কাউন্সিল পরীক্ষার প্রশ্নসমূহ বিষয় ও সাল অনুযায়ী অনুশীলন করতে অনুগ্রহ করে প্রথমে লগইন করুন অথবা নতুন অ্যাকাউন্ট তৈরি করুন।',
               'Please sign in or create a new account to practice published Bar Council previous year questions (2012+).'
@@ -295,7 +295,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
             <button
               type="button"
               onClick={() => openAuthModal('signin')}
-              className="px-5 py-2.5 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
             >
               <LogIn className="w-3.5 h-3.5" />
               <span>{t('লগইন করুন', 'Log In')}</span>
@@ -303,7 +303,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
             <button
               type="button"
               onClick={() => openAuthModal('signup')}
-              className="px-5 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#b89528] text-[#102A43] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#b89528] text-[#102A43] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
             >
               <UserPlus className="w-3.5 h-3.5" />
               <span>{t('রেজিস্ট্রেশন করুন', 'Register')}</span>
@@ -311,7 +311,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveScreen('subjects')}
-              className="px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer"
+              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs cursor-pointer"
             >
               {t('বিষয়সমূহে ফিরে যান', 'Back to Subjects')}
             </button>
@@ -329,24 +329,24 @@ export const PreviousYearPracticeScreen: React.FC = () => {
 
     return (
       <div className="max-w-xl mx-auto py-16 text-center space-y-4">
-        <div className="bg-white rounded-3xl border border-amber-200 p-8 shadow-sm space-y-4">
-          <div className="w-14 h-14 rounded-2xl bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center mx-auto">
+        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-amber-200 dark:border-amber-800/60 p-8 shadow-sm space-y-4">
+          <div className="w-14 h-14 rounded-2xl bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60 flex items-center justify-center mx-auto">
             <Lock className="w-7 h-7" />
           </div>
-          <span className="inline-block px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-[11px] font-bold">
+          <span className="inline-block px-3 py-1 rounded-full bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-200 text-[11px] font-bold">
             {t('লং কোর্স ও এক্সাম পাস ফিচার', 'Long Course & Exam Pass Feature')}
           </span>
-          <h2 className="text-xl font-black text-[#102A43]">
+          <h2 className="text-xl font-black text-[#102A43] dark:text-slate-100">
             {t('বিগত বছরের প্রশ্ন অনুশীলন (২০১২+) লক করা আছে', 'Previous Year Question Practice is Locked')}
           </h2>
-          <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
             {getPackageAccessDenialMessage('pyqPractice', language, isProSubscribed)}
           </p>
           <div className="flex flex-wrap justify-center gap-3 pt-2">
             <button
               type="button"
               onClick={() => openSubscriptionModal(preferredPkg?.id)}
-              className="px-6 py-2.5 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
             >
               <Crown className="w-4 h-4" />
               <span>{t('লং কোর্স বা এক্সাম পাস দেখুন', 'Upgrade Subscription')}</span>
@@ -354,7 +354,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveScreen('subjects')}
-              className="px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer"
+              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs cursor-pointer"
             >
               {t('বিষয়সমূহে ফিরে যান', 'Back to Subjects')}
             </button>
@@ -402,15 +402,15 @@ export const PreviousYearPracticeScreen: React.FC = () => {
             <div className="grid grid-cols-3 gap-2.5 bg-white/10 border border-white/15 rounded-2xl p-3.5 shrink-0 text-center">
               <div>
                 <div className="text-[10px] text-slate-300 uppercase">{t('প্রকাশিত', 'Published')}</div>
-                <div className="text-lg font-black text-[#D4AF37] font-mono">{meta.totalPublished}</div>
+                <div className="text-lg font-black text-[#D4AF37] font-mono tabular-nums">{meta.totalPublished}</div>
               </div>
               <div>
                 <div className="text-[10px] text-slate-300 uppercase">{t('চেষ্টা', 'Attempts')}</div>
-                <div className="text-lg font-black text-white font-mono">{meta.userStats.totalAttempts}</div>
+                <div className="text-lg font-black text-white font-mono tabular-nums">{meta.userStats.totalAttempts}</div>
               </div>
               <div>
                 <div className="text-[10px] text-slate-300 uppercase">{t('সঠিকতা', 'Accuracy')}</div>
-                <div className="text-lg font-black text-emerald-400 font-mono">{meta.userStats.accuracy}%</div>
+                <div className="text-lg font-black text-emerald-400 font-mono tabular-nums">{meta.userStats.accuracy}%</div>
               </div>
             </div>
           )}
@@ -446,7 +446,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
       </div>
 
       {metaError && (
-        <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold">
+        <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200 text-xs font-semibold">
           {metaError}
         </div>
       )}
@@ -454,13 +454,13 @@ export const PreviousYearPracticeScreen: React.FC = () => {
       {activeTab === 'practice' ? (
         <div className="space-y-6">
           {/* Filters Panel */}
-          <div className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
-            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
-              <div className="flex items-center gap-2 font-bold text-[#102A43] text-sm">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-xs space-y-4">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-2 font-bold text-[#102A43] dark:text-slate-100 text-sm">
                 <Filter className="w-4 h-4 text-[#D4AF37]" />
                 <span>{t('বিষয়, সাল ও কঠিনতা ফিল্টার', 'Filter by Subject, Year & Difficulty')}</span>
               </div>
-              <span className="text-xs font-semibold text-slate-500">
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
                 {metaLoading
                   ? t('লোড হচ্ছে...', 'Loading...')
                   : t(`${totalMatching} টি প্রশ্ন পাওয়া গেছে`, `${totalMatching} matching questions`)}
@@ -470,13 +470,13 @@ export const PreviousYearPracticeScreen: React.FC = () => {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {/* Subject Filter */}
               <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1.5">
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1.5">
                   {t('আইন বিষয় (Subject)', 'Statutory Subject')}
                 </label>
                 <select
                   value={subjectId}
                   onChange={e => setSubjectId(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-800 focus:ring-2 focus:ring-[#102A43]"
+                  className="w-full min-h-[42px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-[#102A43] dark:focus:ring-[#D4AF37]"
                 >
                   <option value="all">
                     {t('সকল ৭টি আইন বিষয়', 'All 7 Statutory Subjects')} ({meta?.totalPublished ?? 0})
@@ -494,7 +494,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
 
               {/* Difficulty Filter */}
               <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1.5">
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1.5">
                   {t('প্রশ্নের মান (Difficulty)', 'Difficulty Level')}
                 </label>
                 <div className="grid grid-cols-4 gap-2">
@@ -510,10 +510,10 @@ export const PreviousYearPracticeScreen: React.FC = () => {
                       key={d.id}
                       type="button"
                       onClick={() => setDifficulty(d.id)}
-                      className={`py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                      className={`min-h-[40px] py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
                         difficulty === d.id
-                          ? 'bg-[#102A43] text-[#D4AF37] border-[#102A43]'
-                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                          ? 'bg-[#102A43] text-[#D4AF37] border-[#102A43] dark:border-[#D4AF37]'
+                          : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                       }`}
                     >
                       {language === 'bn' ? d.bn : d.en}
@@ -526,8 +526,8 @@ export const PreviousYearPracticeScreen: React.FC = () => {
             {/* Year Selector: All Years vs Single/Multi Year */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                  <Calendar className="w-3.5 h-3.5 text-[#102A43]" />
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5 text-[#102A43] dark:text-[#D4AF37]" />
                   <span>{t('পরীক্ষার সাল নির্বাচন (একক, একাধিক বা সকল সাল ২০১২+)', 'Exam Years (All 2012+, Single, or Multi-Year)')}</span>
                 </label>
                 {selectedYears.length > 0 && yearMode === 'custom' && (
@@ -537,7 +537,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
                       setSelectedYears([]);
                       setYearMode('all');
                     }}
-                    className="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer"
+                    className="text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
                   >
                     {t('সকল সাল সিলেক্ট করুন', 'Reset to All Years')}
                   </button>
@@ -551,10 +551,10 @@ export const PreviousYearPracticeScreen: React.FC = () => {
                     setYearMode('all');
                     setSelectedYears([]);
                   }}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                  className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
                     yearMode === 'all' || selectedYears.length === 0
-                      ? 'bg-[#102A43] text-[#D4AF37] border-[#102A43]'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      ? 'bg-[#102A43] text-[#D4AF37] border-[#102A43] dark:border-[#D4AF37]'
+                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
                   }`}
                 >
                   {t('সকল সাল (২০১২+)', 'All Years (2012+)')}
@@ -571,16 +571,16 @@ export const PreviousYearPracticeScreen: React.FC = () => {
                       key={yr}
                       type="button"
                       onClick={() => toggleYear(yr)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-mono font-bold border transition cursor-pointer flex items-center gap-1.5 ${
+                      className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-mono tabular-nums font-bold border transition cursor-pointer flex items-center gap-1.5 ${
                         isSelected
-                          ? 'bg-[#102A43] text-white border-[#102A43]'
-                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-[#102A43]'
+                          ? 'bg-[#102A43] text-white border-[#102A43] dark:border-[#D4AF37]'
+                          : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-[#102A43] dark:hover:border-[#D4AF37]'
                       }`}
                     >
                       <span>{yr}</span>
                       <span
-                        className={`text-[10px] px-1.5 py-0.2 rounded-full ${
-                          isSelected ? 'bg-[#D4AF37] text-[#102A43]' : 'bg-slate-200 text-slate-600'
+                        className={`text-[10px] px-1.5 py-0.2 rounded-full tabular-nums ${
+                          isSelected ? 'bg-[#D4AF37] text-[#102A43]' : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
                         }`}
                       >
                         {count}
@@ -623,29 +623,29 @@ export const PreviousYearPracticeScreen: React.FC = () => {
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-center">
                 <div className="bg-white/10 rounded-2xl p-3 border border-white/10">
                   <div className="text-[11px] text-slate-300">{t('মোট প্রশ্ন', 'Total Questions')}</div>
-                  <div className="text-xl font-black font-mono mt-0.5">{submittedAttempt.totalQuestions}</div>
+                  <div className="text-xl font-black font-mono tabular-nums mt-0.5">{submittedAttempt.totalQuestions}</div>
                 </div>
                 <div className="bg-emerald-500/20 rounded-2xl p-3 border border-emerald-400/30">
                   <div className="text-[11px] text-emerald-200">{t('সঠিক', 'Correct')}</div>
-                  <div className="text-xl font-black font-mono text-emerald-300 mt-0.5">
+                  <div className="text-xl font-black font-mono tabular-nums text-emerald-300 mt-0.5">
                     {submittedAttempt.correctCount}
                   </div>
                 </div>
                 <div className="bg-rose-500/20 rounded-2xl p-3 border border-rose-400/30">
                   <div className="text-[11px] text-rose-200">{t('ভুল', 'Incorrect')}</div>
-                  <div className="text-xl font-black font-mono text-rose-300 mt-0.5">
+                  <div className="text-xl font-black font-mono tabular-nums text-rose-300 mt-0.5">
                     {submittedAttempt.incorrectCount}
                   </div>
                 </div>
                 <div className="bg-amber-500/20 rounded-2xl p-3 border border-amber-400/30">
                   <div className="text-[11px] text-amber-200">{t('নেট স্কোর', 'Net Score')}</div>
-                  <div className="text-xl font-black font-mono text-[#D4AF37] mt-0.5">
+                  <div className="text-xl font-black font-mono tabular-nums text-[#D4AF37] mt-0.5">
                     {submittedAttempt.netScore}
                   </div>
                 </div>
                 <div className="bg-white/10 rounded-2xl p-3 border border-white/10">
                   <div className="text-[11px] text-slate-300">{t('নির্ভুলতা', 'Accuracy')}</div>
-                  <div className="text-xl font-black font-mono text-white mt-0.5">
+                  <div className="text-xl font-black font-mono tabular-nums text-white mt-0.5">
                     {submittedAttempt.accuracyPercentage}%
                   </div>
                 </div>
@@ -654,29 +654,29 @@ export const PreviousYearPracticeScreen: React.FC = () => {
           )}
 
           {questionsError && (
-            <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold">
+            <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200 text-xs font-semibold">
               {questionsError}
             </div>
           )}
 
           {submitError && (
-            <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold">
+            <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200 text-xs font-semibold">
               {submitError}
             </div>
           )}
 
           {/* Action Sticky Bar */}
           {questions.length > 0 && !submittedAttempt && (
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="text-xs text-slate-600 flex flex-wrap items-center gap-3">
-                <span className="font-bold text-[#102A43]">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center gap-3 tabular-nums">
+                <span className="font-bold text-[#102A43] dark:text-slate-100">
                   {t(`লোডকৃত প্রশ্ন: ${questions.length} টি`, `Loaded: ${questions.length} Questions`)}
                 </span>
                 <span>•</span>
-                <span className="font-bold text-emerald-700">
+                <span className="font-bold text-emerald-700 dark:text-emerald-400">
                   {t(`উত্তর দেওয়া হয়েছে: ${answeredCount} টি`, `Answered: ${answeredCount}`)}
                 </span>
-                <span className="text-[11px] text-slate-400">
+                <span className="text-[11px] text-slate-400 dark:text-slate-500">
                   {t('(সাবমিটের পর উত্তর ও ব্যাখ্যা প্রদর্শিত হবে)', '(Answer keys & explanations unlock after submit)')}
                 </span>
               </div>
@@ -685,7 +685,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleResetSession}
-                  className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer"
+                  className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs cursor-pointer"
                 >
                   {t('রিসেট', 'Reset')}
                 </button>
@@ -693,7 +693,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
                   type="button"
                   disabled={submittingAttempt || answeredCount === 0}
                   onClick={() => void handleSubmitPractice()}
-                  className="px-5 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] disabled:opacity-50 text-[#D4AF37] border border-[#D4AF37] font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  className="min-h-[40px] px-5 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] disabled:opacity-50 text-[#D4AF37] border border-[#D4AF37] font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-xs"
                 >
                   {submittingAttempt && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <Sparkles className="w-3.5 h-3.5" />
@@ -705,17 +705,17 @@ export const PreviousYearPracticeScreen: React.FC = () => {
 
           {/* Questions List */}
           {questionsLoading && questions.length === 0 ? (
-            <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center space-y-2 text-slate-500">
-              <Loader2 className="w-7 h-7 animate-spin mx-auto text-[#102A43]" />
+            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-12 text-center space-y-2 text-slate-500 dark:text-slate-400">
+              <Loader2 className="w-7 h-7 animate-spin mx-auto text-[#102A43] dark:text-[#D4AF37]" />
               <p className="text-xs font-semibold">{t('বিগত বছরের প্রশ্ন লোড হচ্ছে...', 'Loading previous year questions...')}</p>
             </div>
           ) : questions.length === 0 ? (
-            <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center space-y-2 text-slate-500">
-              <Scale className="w-10 h-10 mx-auto text-slate-300" />
-              <h3 className="font-bold text-slate-700 text-sm">
+            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-12 text-center space-y-2 text-slate-500 dark:text-slate-400">
+              <Scale className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600" />
+              <h3 className="font-bold text-slate-700 dark:text-slate-200 text-sm">
                 {t('নির্বাচিত ফিল্টারে কোনো প্রকাশিত বিগত বছরের প্রশ্ন পাওয়া যায়নি।', 'No published previous year questions found for this filter.')}
               </h3>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-400 dark:text-slate-500">
                 {t('অনুগ্রহ করে অন্য সাল বা বিষয় নির্বাচন করুন।', 'Try switching to All Years (2012+) or another subject.')}
               </p>
             </div>
@@ -739,29 +739,29 @@ export const PreviousYearPracticeScreen: React.FC = () => {
                 return (
                   <div
                     key={q.id}
-                    className={`bg-white rounded-3xl border p-5 sm:p-6 shadow-xs space-y-4 ${
+                    className={`bg-white dark:bg-slate-900 rounded-3xl border p-5 sm:p-6 shadow-xs space-y-4 ${
                       hasGradedKey
                         ? gradedResult.isCorrect
-                          ? 'border-emerald-300'
-                          : 'border-rose-300'
-                        : 'border-slate-200'
+                          ? 'border-emerald-300 dark:border-emerald-700/70'
+                          : 'border-rose-300 dark:border-rose-700/70'
+                        : 'border-slate-200 dark:border-slate-800'
                     }`}
                   >
                     {/* Question Meta Header */}
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="px-2.5 py-0.5 rounded-full bg-[#102A43] text-[#D4AF37] text-[11px] font-mono font-bold">
+                        <span className="px-2.5 py-0.5 rounded-full bg-[#102A43] text-[#D4AF37] text-[11px] font-mono tabular-nums font-bold">
                           #{qIdx + 1}
                         </span>
-                        <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-mono font-bold">
+                        <span className="px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700/60 text-[11px] font-mono tabular-nums font-bold">
                           Bar Council {q.examYear}
                         </span>
                         {subInfo && (
-                          <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-bold">
+                          <span className="px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-bold">
                             {language === 'bn' ? subInfo.nameBn : subInfo.nameEn}
                           </span>
                         )}
-                        <span className="px-2 py-0.5 rounded bg-slate-50 border border-slate-200 text-[10px] font-semibold uppercase text-slate-500">
+                        <span className="px-2 py-0.5 rounded bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400">
                           {q.difficulty}
                         </span>
                       </div>
@@ -770,8 +770,8 @@ export const PreviousYearPracticeScreen: React.FC = () => {
                         <span
                           className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold flex items-center gap-1 ${
                             gradedResult.isCorrect
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-rose-100 text-rose-800'
+                              ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                              : 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300'
                           }`}
                         >
                           {gradedResult.isCorrect ? (
@@ -790,7 +790,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
                     </div>
 
                     {/* Question Stem */}
-                    <h3 className="text-sm sm:text-base font-bold text-[#102A43] leading-relaxed">
+                    <h3 className="text-sm sm:text-base font-bold text-[#102A43] dark:text-slate-100 leading-relaxed">
                       {questionTitle}
                     </h3>
 
@@ -809,14 +809,14 @@ export const PreviousYearPracticeScreen: React.FC = () => {
                             type="button"
                             disabled={Boolean(submittedAttempt)}
                             onClick={() => handleSelectOption(q.id, optIdx)}
-                            className={`p-3 rounded-2xl border text-left text-xs sm:text-sm font-medium transition flex items-start gap-2.5 cursor-pointer disabled:cursor-default ${
+                            className={`min-h-[44px] p-3 rounded-2xl border text-left text-xs sm:text-sm font-medium transition flex items-start gap-2.5 cursor-pointer disabled:cursor-default ${
                               isCorrectOpt
-                                ? 'bg-emerald-50 border-emerald-500 text-emerald-950 font-bold'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500 text-emerald-950 dark:text-emerald-200 font-bold'
                                 : isWrongSelected
-                                  ? 'bg-rose-50 border-rose-400 text-rose-950 font-bold'
+                                  ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-400 text-rose-950 dark:text-rose-200 font-bold'
                                   : isSelected
-                                    ? 'bg-[#102A43]/5 border-[#102A43] text-[#102A43] font-bold'
-                                    : 'bg-slate-50/70 border-slate-200 text-slate-700 hover:border-slate-400'
+                                    ? 'bg-[#102A43]/5 dark:bg-[#D4AF37]/15 border-[#102A43] dark:border-[#D4AF37] text-[#102A43] dark:text-[#D4AF37] font-bold'
+                                    : 'bg-slate-50/70 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-slate-400 dark:hover:border-slate-500'
                             }`}
                           >
                             <span
@@ -827,7 +827,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
                                     ? 'bg-rose-600 text-white'
                                     : isSelected
                                       ? 'bg-[#102A43] text-[#D4AF37]'
-                                      : 'bg-white border border-slate-300 text-slate-600'
+                                      : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300'
                               }`}
                             >
                               {['A', 'B', 'C', 'D'][optIdx] || optIdx + 1}
@@ -840,18 +840,18 @@ export const PreviousYearPracticeScreen: React.FC = () => {
 
                     {/* Post-Submission Explanation */}
                     {hasGradedKey && (
-                      <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs space-y-1.5">
-                        <div className="font-bold text-[#102A43] flex items-center gap-1.5">
+                      <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs space-y-1.5">
+                        <div className="font-bold text-[#102A43] dark:text-[#D4AF37] flex items-center gap-1.5">
                           <Info className="w-4 h-4 text-[#D4AF37]" />
                           <span>{t('আইনগত ব্যাখ্যা ও রেফারেন্স:', 'Legal Explanation & Reference:')}</span>
                         </div>
-                        <p className="text-slate-700 leading-relaxed">
+                        <p className="text-slate-700 dark:text-slate-300 leading-relaxed">
                           {language === 'bn'
                             ? gradedResult.explanationBn || gradedResult.explanationEn || t('ব্যাখ্যা উপলব্ধ নেই।', 'No explanation recorded.')
                             : gradedResult.explanationEn || gradedResult.explanationBn || 'No explanation recorded.'}
                         </p>
                         {gradedResult.legalReference && (
-                          <p className="text-[11px] font-mono font-semibold text-emerald-800 pt-1">
+                          <p className="text-[11px] font-mono font-semibold text-emerald-800 dark:text-emerald-300 pt-1">
                             {t('ধারা/রেফারেন্স:', 'Reference:')} {gradedResult.legalReference}
                           </p>
                         )}
@@ -867,7 +867,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
                     type="button"
                     disabled={questionsLoading}
                     onClick={() => void loadQuestions({ offset: questions.length, append: true })}
-                    className="px-6 py-2.5 rounded-xl bg-white border border-slate-300 hover:border-[#102A43] text-[#102A43] font-bold text-xs cursor-pointer shadow-xs"
+                    className="min-h-[42px] px-6 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:border-[#102A43] dark:hover:border-[#D4AF37] text-[#102A43] dark:text-slate-100 font-bold text-xs cursor-pointer shadow-xs"
                   >
                     {questionsLoading ? t('লোড হচ্ছে...', 'Loading...') : t('আরও প্রশ্ন লোড করুন', 'Load More Questions')}
                   </button>
@@ -879,12 +879,12 @@ export const PreviousYearPracticeScreen: React.FC = () => {
       ) : (
         /* Practice History Tab */
         <div className="space-y-4">
-          <div className="bg-white rounded-3xl border border-slate-200 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h2 className="font-bold text-[#102A43] text-base">
+              <h2 className="font-bold text-[#102A43] dark:text-slate-100 text-base">
                 {t('সংরক্ষিত অনুশীলন ইতিহাস', 'Saved Previous Year Practice History')}
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 {t('শুধুমাত্র আপনার নিজের অনুশীলন রেকর্ড এখানে প্রদর্শিত হয়।', 'Only your own verified previous-year practice attempts are shown here.')}
               </p>
             </div>
@@ -892,7 +892,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
             <select
               value={historySubjectFilter}
               onChange={e => setHistorySubjectFilter(e.target.value)}
-              className="p-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white"
+              className="min-h-[40px] p-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100"
             >
               <option value="all">{t('সকল বিষয়', 'All Subjects')}</option>
               {subjects.map(sub => (
@@ -904,20 +904,20 @@ export const PreviousYearPracticeScreen: React.FC = () => {
           </div>
 
           {historyError && (
-            <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold">
+            <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200 text-xs font-semibold">
               {historyError}
             </div>
           )}
 
           {historyLoading ? (
-            <div className="bg-white rounded-3xl border border-slate-200 p-10 text-center text-slate-500 text-xs">
-              <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-[#102A43]" />
+            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-10 text-center text-slate-500 dark:text-slate-400 text-xs">
+              <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-[#102A43] dark:text-[#D4AF37]" />
               {t('ইতিহাস লোড হচ্ছে...', 'Loading history...')}
             </div>
           ) : historyAttempts.length === 0 ? (
-            <div className="bg-white rounded-3xl border border-slate-200 p-10 text-center text-slate-500 text-xs space-y-2">
-              <Clock className="w-8 h-8 mx-auto text-slate-300" />
-              <p className="font-bold text-slate-700">
+            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-10 text-center text-slate-500 dark:text-slate-400 text-xs space-y-2">
+              <Clock className="w-8 h-8 mx-auto text-slate-300 dark:text-slate-600" />
+              <p className="font-bold text-slate-700 dark:text-slate-200">
                 {t('এখনো কোনো বিগত বছরের প্রশ্ন অনুশীলন সাবমিট করা হয়নি।', 'No previous year practice attempts submitted yet.')}
               </p>
             </div>
@@ -926,30 +926,30 @@ export const PreviousYearPracticeScreen: React.FC = () => {
               {historyAttempts.map(att => (
                 <div
                   key={att.id}
-                  className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-[#102A43] text-sm">
+                      <span className="font-bold text-[#102A43] dark:text-slate-100 text-sm">
                         {att.subjectId === 'all'
                           ? t('সকল ৭টি আইন বিষয়', 'All 7 Statutory Subjects')
                           : language === 'bn'
                             ? att.subjectNameBn || att.subjectId
                             : att.subjectNameEn || att.subjectId}
                       </span>
-                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-mono font-bold">
+                      <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-900 dark:text-amber-200 text-[10px] font-mono tabular-nums font-bold">
                         {att.years && att.years.length > 0 ? att.years.join(', ') : '2012+'}
                       </span>
                     </div>
-                    <div className="text-xs text-slate-500 flex flex-wrap items-center gap-3">
+                    <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-3 tabular-nums">
                       <span>{new Date(att.submittedAt).toLocaleString()}</span>
-                      <span className="text-emerald-700 font-bold">
+                      <span className="text-emerald-700 dark:text-emerald-400 font-bold">
                         {t('সঠিক:', 'Correct:')} {att.correctCount}/{att.totalQuestions}
                       </span>
-                      <span className="text-rose-600 font-bold">
+                      <span className="text-rose-600 dark:text-rose-400 font-bold">
                         {t('ভুল:', 'Incorrect:')} {att.incorrectCount}
                       </span>
-                      <span className="font-mono font-bold text-[#102A43]">
+                      <span className="font-mono font-bold text-[#102A43] dark:text-[#D4AF37]">
                         {t('নেট স্কোর:', 'Net:')} {att.netScore} ({att.accuracyPercentage}%)
                       </span>
                     </div>
@@ -959,7 +959,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
                     type="button"
                     disabled={detailLoading}
                     onClick={() => void handleOpenAttemptDetail(att.id)}
-                    className="px-4 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] font-bold text-xs cursor-pointer shrink-0"
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] font-bold text-xs cursor-pointer shrink-0"
                   >
                     {t('বিস্তারিত দেখুন', 'View Breakdown')}
                   </button>
@@ -977,23 +977,23 @@ export const PreviousYearPracticeScreen: React.FC = () => {
           onClick={() => setDetailAttempt(null)}
         >
           <div
-            className="bg-white rounded-3xl max-w-3xl w-full p-6 shadow-2xl border border-slate-200 max-h-[88vh] overflow-y-auto space-y-4"
+            className="bg-white dark:bg-slate-900 rounded-3xl max-w-3xl w-full p-6 shadow-2xl border border-slate-200 dark:border-slate-800 max-h-[88vh] overflow-y-auto space-y-4"
             onClick={e => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <div>
-                <h3 className="font-black text-[#102A43] text-lg">
+                <h3 className="font-black text-[#102A43] dark:text-slate-100 text-lg">
                   {t('অনুশীলন বিস্তারিত ফলাফল', 'Practice Attempt Breakdown')}
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                   {new Date(detailAttempt.submittedAt).toLocaleString()} • {t('নেট স্কোর:', 'Net Score:')}{' '}
-                  <strong>{detailAttempt.netScore}</strong> ({detailAttempt.accuracyPercentage}%)
+                  <strong className="text-slate-900 dark:text-slate-100">{detailAttempt.netScore}</strong> ({detailAttempt.accuracyPercentage}%)
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setDetailAttempt(null)}
-                className="p-1.5 rounded-full hover:bg-slate-100 text-slate-500 cursor-pointer"
+                className="p-2 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1004,38 +1004,42 @@ export const PreviousYearPracticeScreen: React.FC = () => {
                 <div
                   key={item.questionId}
                   className={`p-4 rounded-2xl border text-xs space-y-2 ${
-                    item.isCorrect ? 'bg-emerald-50/40 border-emerald-200' : 'bg-rose-50/40 border-rose-200'
+                    item.isCorrect
+                      ? 'bg-emerald-50/40 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/60'
+                      : 'bg-rose-50/40 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800/60'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono font-bold text-[#102A43]">
+                    <span className="font-mono tabular-nums font-bold text-[#102A43] dark:text-slate-100">
                       #{idx + 1} • {item.examYear}
                     </span>
                     <span
                       className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${
-                        item.isCorrect ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                        item.isCorrect
+                          ? 'bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300'
+                          : 'bg-rose-100 dark:bg-rose-900/50 text-rose-800 dark:text-rose-300'
                       }`}
                     >
                       {item.isCorrect ? t('সঠিক', 'Correct') : t('ভুল', 'Incorrect')}
                     </span>
                   </div>
-                  <p className="font-bold text-slate-900">
+                  <p className="font-bold text-slate-900 dark:text-slate-100">
                     {language === 'bn' ? item.questionBn : item.questionEn || item.questionBn}
                   </p>
-                  <div className="text-slate-600 flex flex-wrap gap-4">
+                  <div className="text-slate-600 dark:text-slate-300 flex flex-wrap gap-4 tabular-nums">
                     <span>
                       {t('আপনার উত্তর:', 'Your Answer:')}{' '}
                       <strong>{['A', 'B', 'C', 'D'][item.selectedOption] ?? item.selectedOption}</strong>
                     </span>
                     {typeof item.correctOptionIndex === 'number' && (
-                      <span className="text-emerald-800">
+                      <span className="text-emerald-800 dark:text-emerald-300">
                         {t('সঠিক উত্তর:', 'Correct:')}{' '}
                         <strong>{['A', 'B', 'C', 'D'][item.correctOptionIndex] ?? item.correctOptionIndex}</strong>
                       </span>
                     )}
                   </div>
                   {(item.explanationBn || item.explanationEn) && (
-                    <p className="text-slate-600 bg-white p-2.5 rounded-xl border border-slate-100">
+                    <p className="text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 p-2.5 rounded-xl border border-slate-100 dark:border-slate-700">
                       {language === 'bn' ? item.explanationBn || item.explanationEn : item.explanationEn || item.explanationBn}
                     </p>
                   )}

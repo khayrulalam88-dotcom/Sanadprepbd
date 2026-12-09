@@ -1,17 +1,25 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
-    --font-bengali: 'Hind Siliguri', 'Inter', system-ui, -apple-system, sans-serif;
+    --font-bengali: 'Hind Siliguri', 'Noto Sans Bengali', 'Inter', system-ui, -apple-system, sans-serif;
     --color-primary: #102A43;
     --color-secondary: #243B53;
     --color-gold: #D4AF37;
     --color-bg: #F5F7FA;
+    --color-surface: #FFFFFF;
     --color-text: #243447;
     --color-success: #218838;
     --color-error: #C62828;
   }
-  
+
+  .dark {
+    --color-bg: #020617;
+    --color-surface: #0F172A;
+    --color-text: #E2E8F0;
+  }
+
   body {
     font-family: var(--font-bengali);
     background-color: var(--color-bg);
@@ -51,6 +59,56 @@
 .bg-error-600 { background-color: #C62828; }
 .border-error-500 { border-color: #C62828; }
 
+/* Study Material Web Reader formatting */
+.sanad-mat-page-section {
+  padding-bottom: 1rem;
+  margin-bottom: 1.25rem;
+  border-bottom: 1px dashed rgba(148, 163, 184, 0.35);
+}
+.sanad-mat-page-badge {
+  display: inline-block;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  opacity: 0.72;
+  margin-bottom: 0.5rem;
+}
+.sanad-mat-heading {
+  font-weight: 800;
+  margin: 0.75rem 0 0.4rem;
+  line-height: 1.45;
+}
+.sanad-mat-section-ref {
+  font-weight: 700;
+  margin: 0.55rem 0 0.35rem;
+  padding: 0.35rem 0.65rem;
+  border-left: 3px solid #D4AF37;
+  background: rgba(212, 175, 55, 0.08);
+  border-radius: 0.35rem;
+}
+.sanad-mat-paragraph,
+.sanad-mat-ocr-text {
+  margin: 0.45rem 0;
+  line-height: 1.8;
+  white-space: pre-wrap;
+}
+.sanad-mat-table-wrap {
+  overflow-x: auto;
+  margin: 0.75rem 0;
+}
+.sanad-mat-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9em;
+}
+.sanad-mat-table td,
+.sanad-mat-table th {
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  padding: 0.45rem 0.6rem;
+  text-align: left;
+  vertical-align: top;
+}
+
 /* Custom scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
@@ -59,10 +117,20 @@
 ::-webkit-scrollbar-track {
   background: #f1f5f9;
 }
+html.dark ::-webkit-scrollbar-track {
+  background: #0f172a;
+}
 ::-webkit-scrollbar-thumb {
   background: #cbd5e1;
   border-radius: 4px;
 }
+html.dark ::-webkit-scrollbar-thumb {
+  background: #334155;
+}
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
 }
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}
+

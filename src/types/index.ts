@@ -1,5 +1,8 @@
 export type Language = 'bn' | 'en';
 
+export type ThemeMode = 'light' | 'dark' | 'system';
+export type ResolvedTheme = 'light' | 'dark';
+
 export type AppScreen =
   | 'landing'
   | 'dashboard'
@@ -13,7 +16,38 @@ export type AppScreen =
   | 'subjects'
   | 'history'
   | 'question_bank'
-  | 'favourites';
+  | 'favourites'
+  | 'study_materials'
+  | 'drafting'
+  | 'problem_solution'
+  | 'verification_exam'
+  | 'profile';
+
+export type CanonicalSubjectId =
+  | 'sub_cpc'
+  | 'sub_sra'
+  | 'sub_crpc'
+  | 'sub_penal'
+  | 'sub_evidence'
+  | 'sub_limitation'
+  | 'sub_bar_ethics';
+
+export type NonSubjectSectionId = 'sec_drafting' | 'sec_problem_solution';
+export type ContentSectionId = CanonicalSubjectId | NonSubjectSectionId;
+export type ContentSectionCategory = 'law_subject' | 'drafting' | 'problem_solution';
+
+export interface ContentSection {
+  id: ContentSectionId;
+  code: string;
+  nameBn: string;
+  nameEn: string;
+  category: ContentSectionCategory;
+  descriptionBn: string;
+  descriptionEn: string;
+  displayOrder: number;
+  isLawSubject: boolean;
+  subjectId?: CanonicalSubjectId;
+}
 
 export type UserRole = 'student' | 'question_manager' | 'admin';
 
@@ -28,12 +62,14 @@ export interface UserSubscription {
   packageNameEn: string;
   pricePaid: number;
   paymentRequestId: string;
-  paymentMethod: 'bKash' | 'Nagad';
+  paymentMethod: 'bKash' | 'Nagad' | 'Promo';
   transactionId: string;
   activatedAt: string; // ISO string
   expiresAt: string; // ISO string
   validityType: 'days' | 'exam_date';
   status: 'active' | 'expired' | 'cancelled';
+  source?: 'payment' | 'admin_manual' | 'verification_promo';
+  promoGrantId?: string;
   targetExamDateSnapshot?: string;
   originalPrice?: number;
   discountAmount?: number;
@@ -56,6 +92,33 @@ export interface StudentSession {
   revokedReason?: string;
 }
 
+export const FREE_TRIAL_DURATION_HOURS = 72;
+export const FREE_TRIAL_DURATION_MS = FREE_TRIAL_DURATION_HOURS * 60 * 60 * 1000;
+export const FREE_TRIAL_PACKAGE_ID = 'pkg_free_trial_72h';
+
+export type FreeTrialStatus = 'active' | 'expired' | 'not_applicable' | 'ineligible';
+
+export interface FreeTrialAccess {
+  eligible: boolean;
+  status: FreeTrialStatus;
+  trialGranted: boolean;
+  registeredAt: string | null;
+  activatedAt: string | null;
+  expiresAt: string | null;
+  durationHours: number;
+  remainingMs: number;
+  isExpired: boolean;
+  denialReason?: string | null;
+}
+
+export interface PromoAccessSummary {
+  active: boolean;
+  grantNumber?: number;
+  grantedAt?: string;
+  expiresAt?: string;
+  attemptId?: string;
+}
+
 export interface UserProfile {
   uid: string;
   name: string;
@@ -68,6 +131,8 @@ export interface UserProfile {
   activePackageNameBn?: string;
   activePackageNameEn?: string;
   currentSubscription?: UserSubscription;
+  freeTrial?: FreeTrialAccess | null;
+  promoAccess?: PromoAccessSummary | null;
   currentSessionId?: string;
   createdAt: string;
   avatarUrl?: string;
@@ -564,4 +629,262 @@ export interface PublicLeaderboardEntry {
   timeSpentSeconds: number;
   completedAt: string; // ISO string
 }
+
+export interface ContentChapter {
+  id: string;
+  sectionId: ContentSectionId;
+  titleBn: string;
+  titleEn: string;
+  descriptionBn?: string;
+  descriptionEn?: string;
+  displayOrder: number;
+  published: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ContentTopic {
+  id: string;
+  sectionId: ContentSectionId;
+  chapterId: string;
+  titleBn: string;
+  titleEn: string;
+  descriptionBn?: string;
+  descriptionEn?: string;
+  displayOrder: number;
+  published: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type MaterialExtractionMethod = 'manual' | 'digital_pdf' | 'ocr_pdf' | 'hybrid_pdf' | 'csv';
+
+export interface StudyMaterialBlock {
+  id: string;
+  pageNumber: number;
+  heading?: string;
+  blockType: 'heading' | 'paragraph' | 'section_ref' | 'table' | 'ocr_text';
+  text: string;
+  rows?: string[][];
+  extractionMethod: 'digital' | 'ocr';
+  confidence?: number;
+  needsReview?: boolean;
+}
+
+export interface StudyMaterial {
+  id: string;
+  sectionId: ContentSectionId;
+  chapterId?: string;
+  topicId?: string;
+  titleBn: string;
+  titleEn: string;
+  summaryBn?: string;
+  summaryEn?: string;
+  contentHtml: string;
+  plainText: string;
+  blocks: StudyMaterialBlock[];
+  sourceFileName?: string;
+  pageCount: number;
+  extractionMethod: MaterialExtractionMethod;
+  ocrLanguage?: string;
+  averageConfidence?: number;
+  lowConfidencePages: number[];
+  needsManualReview: boolean;
+  approvedByAdmin: boolean;
+  approvedAt?: string;
+  published: boolean;
+  pdfJobId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PdfProcessingJob {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  byteSize: number;
+  status: 'uploaded' | 'processing' | 'needs_review' | 'approved' | 'rejected' | 'failed';
+  pageCount: number;
+  digitalPages: number;
+  ocrPages: number;
+  averageConfidence: number;
+  lowConfidencePages: number[];
+  errorMessage?: string;
+  materialId?: string;
+  sectionId?: ContentSectionId;
+  chapterId?: string;
+  topicId?: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MaterialBookmark {
+  id: string;
+  userId: string;
+  materialId: string;
+  blockId?: string;
+  note?: string;
+  createdAt: string;
+}
+
+export interface MaterialReadingProgress {
+  userId: string;
+  materialId: string;
+  lastBlockId?: string;
+  progressPercentage: number;
+  completed: boolean;
+  updatedAt: string;
+}
+
+export type DraftingCategory =
+  | 'plaint'
+  | 'written_statement'
+  | 'affidavit'
+  | 'application_petition'
+  | 'legal_notice';
+
+export interface DraftingItem {
+  id: string;
+  sectionId: 'sec_drafting';
+  chapterId?: string;
+  topicId?: string;
+  category: DraftingCategory;
+  titleBn: string;
+  titleEn: string;
+  scenarioBn?: string;
+  scenarioEn?: string;
+  templateTextBn: string;
+  templateTextEn: string;
+  explanationBn: string;
+  explanationEn: string;
+  statutoryBasis?: string;
+  published: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProblemSolutionItem {
+  id: string;
+  sectionId: 'sec_problem_solution';
+  chapterId?: string;
+  topicId?: string;
+  relatedSubjectId?: CanonicalSubjectId;
+  titleBn: string;
+  titleEn: string;
+  scenarioBn: string;
+  scenarioEn: string;
+  applicableProvisions: string;
+  reasoningStepsBn: string[];
+  reasoningStepsEn: string[];
+  modelAnswerBn: string;
+  modelAnswerEn: string;
+  explanationBn: string;
+  explanationEn: string;
+  published: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VerificationExamConfig {
+  id: string;
+  titleBn: string;
+  titleEn: string;
+  descriptionBn: string;
+  descriptionEn: string;
+  durationMinutes: number;
+  questionIds: string[];
+  promoGrantLimit: number;
+  requireConsent: boolean;
+  requireCompletedExam: boolean;
+  minAnsweredCount: number;
+  minScorePercentage: number | null;
+  allowDuplicateAttempt: boolean;
+  isActive: boolean;
+  updatedAt: string;
+  updatedBy?: string;
+}
+
+export interface VerificationParticipant {
+  id: string;
+  fullName: string;
+  mobile: string;
+  normalizedMobile: string;
+  email: string;
+  normalizedEmail: string;
+  institution?: string;
+  educationLevel?: string;
+  userId?: string;
+  consentAccepted: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VerificationAttempt {
+  id: string;
+  participantId: string;
+  configId: string;
+  userId?: string;
+  fullName: string;
+  mobile: string;
+  email: string;
+  startTime: string;
+  deadlineTime: string;
+  submittedTime?: string;
+  status: 'in_progress' | 'submitted' | 'timed_out';
+  answers: Record<string, number>;
+  totalQuestions: number;
+  answeredCount: number;
+  correctCount?: number;
+  incorrectCount?: number;
+  unansweredCount?: number;
+  finalScore?: number;
+  percentage?: number;
+  eligibleForPromo?: boolean;
+  promoGranted?: boolean;
+  lastSavedAt: string;
+  questions?: Question[];
+}
+
+export interface VerificationPromoGrant {
+  id: string;
+  participantId: string;
+  attemptId: string;
+  userId?: string;
+  fullName: string;
+  mobile: string;
+  email: string;
+  grantNumber: number;
+  status: 'granted' | 'revoked';
+  durationDays: number;
+  grantedAt: string;
+  expiresAt: string;
+  grantedBy: string;
+  notes?: string;
+}
+
+export type CsvImportTargetType =
+  | 'chapters_topics'
+  | 'study_materials'
+  | 'drafting_items'
+  | 'problem_solutions'
+  | 'general_questions'
+  | 'previous_year_questions';
+
+export interface CsvImportLog {
+  id: string;
+  targetType: CsvImportTargetType;
+  sectionId: ContentSectionId;
+  fileName: string;
+  totalRows: number;
+  validRows: number;
+  importedCount: number;
+  duplicateCount: number;
+  failedCount: number;
+  status: 'completed' | 'partial' | 'failed';
+  errorSummary?: string;
+  createdBy: string;
+  createdAt: string;
+}
+
 

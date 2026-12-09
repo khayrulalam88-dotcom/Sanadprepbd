@@ -391,7 +391,7 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
       onClick={() => !isCreating && onClose()}
     >
       <div
-        className="bg-white rounded-3xl max-w-3xl w-full shadow-2xl border border-slate-200 overflow-hidden my-6 flex flex-col max-h-[92vh]"
+        className="bg-white dark:bg-slate-900 rounded-3xl max-w-3xl w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden my-6 flex flex-col max-h-[92vh]"
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
@@ -401,7 +401,7 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
               <Sparkles className="w-6 h-6" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-[#D4AF37] text-[#102A43] uppercase tracking-wider">
                   UNIFIED MODEL TEST
                 </span>
@@ -418,69 +418,69 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
           <button
             type="button"
             onClick={() => !isCreating && onClose()}
-            className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition cursor-pointer shrink-0"
+            className="min-h-[36px] min-w-[36px] rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="p-5 sm:p-6 overflow-y-auto space-y-5 flex-1 text-slate-800 text-xs sm:text-sm">
+        <div className="p-5 sm:p-6 overflow-y-auto space-y-5 flex-1 text-slate-800 dark:text-slate-100 text-xs sm:text-sm">
           {createError && (
-            <div className="p-4 rounded-2xl bg-rose-50 border-2 border-rose-300 text-rose-900 font-bold flex items-center gap-2.5">
-              <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
+            <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border-2 border-rose-300 dark:border-rose-800/60 text-rose-900 dark:text-rose-200 font-bold flex items-center gap-2.5">
+              <AlertCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0" />
               <span>{createError}</span>
             </div>
           )}
 
           {createdSuccessMsg && (
-            <div className="p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-500 text-emerald-900 font-bold flex items-center gap-2.5">
-              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+            <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border-2 border-emerald-500 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200 font-bold flex items-center gap-2.5">
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
               <span>{createdSuccessMsg}</span>
             </div>
           )}
 
           {/* Section 1: Titles */}
-          <div className="space-y-3 bg-slate-50 p-4 rounded-2xl border border-slate-200">
-            <h4 className="font-bold text-[#102A43] flex items-center gap-2 text-sm">
+          <div className="space-y-3 bg-slate-50 dark:bg-slate-800/60 p-4 rounded-2xl border border-slate-200 dark:border-slate-700">
+            <h4 className="font-bold text-[#102A43] dark:text-slate-100 flex items-center gap-2 text-sm">
               <BookOpen className="w-4 h-4 text-[#D4AF37]" />
               <span>{t('১. মডেল টেস্টের শিরোনাম', '1. Model Test Titles')}</span>
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+                <label className="block text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400 mb-1">
                   {t('বাংলা শিরোনাম', 'Bangla Title')}
                 </label>
                 <input
                   type="text"
                   value={examTitleBn}
                   onChange={e => setExamTitleBn(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white font-semibold"
+                  className="w-full min-h-[40px] px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+                <label className="block text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400 mb-1">
                   {t('ইংরেজি শিরোনাম', 'English Title')}
                 </label>
                 <input
                   type="text"
                   value={examTitleEn}
                   onChange={e => setExamTitleEn(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white font-semibold"
+                  className="w-full min-h-[40px] px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold"
                 />
               </div>
             </div>
           </div>
 
           {/* Section 2: Question Source & Selection Mode */}
-          <div className="space-y-4 bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+          <div className="space-y-4 bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <h4 className="font-bold text-[#102A43] flex items-center gap-2 text-sm">
+              <h4 className="font-bold text-[#102A43] dark:text-slate-100 flex items-center gap-2 text-sm">
                 <Layers className="w-4 h-4 text-[#D4AF37]" />
                 <span>{t('২. প্রশ্নের উৎস ও বাছাই পদ্ধতি', '2. Question Source & Selection')}</span>
               </h4>
-              <div className="text-[11px] font-bold text-slate-600 flex items-center gap-2">
-                {loadingPool && <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#102A43]" />}
+              <div className="text-[11px] font-bold text-slate-600 dark:text-slate-300 flex items-center gap-2 tabular-nums">
+                {loadingPool && <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#102A43] dark:text-[#D4AF37]" />}
                 <span>
                   {t(
                     `উপলব্ধ পুল: ${poolTotal}টি (সাধারণ ${poolGeneralTotal} + বিগত বছর ${poolPyqTotal})`,
@@ -515,10 +515,10 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
                   key={src.id}
                   type="button"
                   onClick={() => setQuestionSourceMode(src.id)}
-                  className={`px-3 py-2.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                  className={`min-h-[40px] px-3 py-2.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
                     questionSourceMode === src.id
-                      ? 'bg-[#102A43] text-[#D4AF37] border-[#102A43] shadow-xs'
-                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      ? 'bg-[#102A43] text-[#D4AF37] border-[#102A43] dark:border-[#D4AF37] shadow-xs'
+                      : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                   }`}
                 >
                   {language === 'bn' ? src.bn : src.en}
@@ -527,14 +527,14 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
             </div>
 
             {/* Selection Mode Switcher */}
-            <div className="flex flex-wrap items-center gap-2 p-1 rounded-xl bg-slate-100 border border-slate-200 text-xs">
+            <div className="flex flex-wrap items-center gap-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs">
               <button
                 type="button"
                 onClick={() => setSelectionMode('random')}
-                className={`flex-1 px-3 py-1.5 rounded-lg font-bold transition cursor-pointer ${
+                className={`flex-1 min-h-[36px] px-3 py-1.5 rounded-lg font-bold transition cursor-pointer ${
                   selectionMode === 'random'
                     ? 'bg-[#102A43] text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 {t('যাদৃচ্ছিক নির্বাচন (Random)', 'Random Mix')}
@@ -542,10 +542,10 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectionMode('filtered')}
-                className={`flex-1 px-3 py-1.5 rounded-lg font-bold transition cursor-pointer ${
+                className={`flex-1 min-h-[36px] px-3 py-1.5 rounded-lg font-bold transition cursor-pointer ${
                   selectionMode === 'filtered'
                     ? 'bg-[#102A43] text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 {t('ফিল্টারকৃত সব প্রশ্ন', 'All Filtered')}
@@ -553,15 +553,15 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectionMode('manual')}
-                className={`flex-1 px-3 py-1.5 rounded-lg font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                className={`flex-1 min-h-[36px] px-3 py-1.5 rounded-lg font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
                   selectionMode === 'manual'
                     ? 'bg-[#102A43] text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <span>{t('নির্দিষ্ট প্রশ্ন বাছাই', 'Pick Exact MCQs')}</span>
                 {manualSelectedIds.size > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full bg-[#D4AF37] text-[#102A43] text-[10px] font-black">
+                  <span className="px-1.5 py-0.2 rounded-full bg-[#D4AF37] text-[#102A43] text-[10px] font-black tabular-nums">
                     {manualSelectedIds.size}
                   </span>
                 )}
@@ -570,9 +570,9 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
 
             {/* Year Selector when Previous Year is part of Source */}
             {questionSourceMode !== 'general' && (
-              <div className="p-3 rounded-2xl bg-amber-50/60 border border-amber-200 space-y-2">
+              <div className="p-3 rounded-2xl bg-amber-50/60 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-800/50 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold uppercase text-amber-900 flex items-center gap-1.5">
+                  <span className="text-[11px] font-bold uppercase text-amber-900 dark:text-amber-300 flex items-center gap-1.5">
                     <History className="w-3.5 h-3.5" />
                     <span>
                       {t(
@@ -585,7 +585,7 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setSelectedYears([])}
-                      className="text-[11px] font-bold text-rose-700 hover:underline cursor-pointer"
+                      className="text-[11px] font-bold text-rose-700 dark:text-rose-400 hover:underline cursor-pointer"
                     >
                       {t('সব সাল রিসেট', 'Reset Years')}
                     </button>
@@ -600,10 +600,10 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
                         key={yr}
                         type="button"
                         onClick={() => toggleYear(yr)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold border transition cursor-pointer ${
+                        className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold border transition cursor-pointer tabular-nums ${
                           active
-                            ? 'bg-[#102A43] text-[#D4AF37] border-[#102A43]'
-                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                            ? 'bg-[#102A43] text-[#D4AF37] border-[#102A43] dark:border-[#D4AF37]'
+                            : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                         }`}
                       >
                         {yr}
@@ -617,12 +617,12 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
                       value={customYearInput}
                       onChange={e => setCustomYearInput(e.target.value)}
                       placeholder="2028"
-                      className="w-16 px-2 py-1 rounded-lg border border-slate-300 text-[11px] font-mono bg-white"
+                      className="w-16 min-h-[32px] px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 text-[11px] font-mono bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 tabular-nums"
                     />
                     <button
                       type="button"
                       onClick={handleAddCustomYear}
-                      className="px-2 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-[11px] font-bold text-[#102A43] cursor-pointer"
+                      className="min-h-[32px] px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-[11px] font-bold text-[#102A43] dark:text-slate-100 cursor-pointer"
                     >
                       +
                     </button>
@@ -636,7 +636,7 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
               <div className="space-y-4">
                 <div>
                   <div className="flex items-center justify-between mb-2">
-                    <label className="text-[11px] font-bold uppercase text-slate-500">
+                    <label className="text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400">
                       {t('সিলেবাসের ৭টি বিষয় নির্বাচন করুন', 'Select Official Subjects')}
                     </label>
                     <button
@@ -648,7 +648,7 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
                             : subjects.map(s => s.id)
                         )
                       }
-                      className="text-xs text-[#102A43] font-bold hover:underline cursor-pointer"
+                      className="text-xs text-[#102A43] dark:text-[#D4AF37] font-bold hover:underline cursor-pointer"
                     >
                       {selectedSubjectIds.length === subjects.length
                         ? t('রিসেট', 'Reset')
@@ -666,23 +666,23 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
                           onClick={() => toggleSubject(s.id)}
                           className={`p-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition ${
                             isSelected
-                              ? 'bg-amber-50/50 border-[#D4AF37] shadow-xs'
-                              : 'bg-slate-50 border-slate-200 opacity-60 hover:opacity-100'
+                              ? 'bg-amber-50/50 dark:bg-amber-950/25 border-[#D4AF37] shadow-xs'
+                              : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 opacity-60 hover:opacity-100'
                           }`}
                         >
                           <div className="flex items-center gap-2">
                             <div
-                              className={`w-4 h-4 rounded flex items-center justify-center text-white ${
-                                isSelected ? 'bg-[#102A43]' : 'bg-slate-300'
+                              className={`w-4 h-4 rounded flex items-center justify-center text-white shrink-0 ${
+                                isSelected ? 'bg-[#102A43]' : 'bg-slate-300 dark:bg-slate-600'
                               }`}
                             >
                               {isSelected && <Check className="w-3 h-3" />}
                             </div>
-                            <span className="font-bold text-xs text-slate-900">
+                            <span className="font-bold text-xs text-slate-900 dark:text-slate-100">
                               {s.code} — {language === 'bn' ? s.nameBn : s.nameEn}
                             </span>
                           </div>
-                          <span className="text-[11px] font-mono font-bold text-slate-600 bg-white px-2 py-0.5 rounded border border-slate-200">
+                          <span className="text-[11px] font-mono font-bold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 tabular-nums">
                             {count}
                           </span>
                         </div>
@@ -693,13 +693,13 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+                    <label className="block text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400 mb-1">
                       {t('কঠিনতা ফিল্টার', 'Difficulty Filter')}
                     </label>
                     <select
                       value={difficultyFilter}
                       onChange={e => setDifficultyFilter(e.target.value as 'all' | QuestionDifficulty)}
-                      className="w-full p-2.5 rounded-xl border border-slate-300 text-xs bg-white font-semibold"
+                      className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold"
                     >
                       <option value="all">{t('সব কঠিনতা', 'All Difficulties')}</option>
                       <option value="easy">Easy</option>
@@ -709,7 +709,7 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
                   </div>
 
                   {selectionMode === 'filtered' && (
-                    <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-900 flex items-center">
+                    <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 text-xs font-bold text-emerald-900 dark:text-emerald-200 flex items-center tabular-nums">
                       {t(
                         `ফিল্টারকৃত মোট ${poolTotal}টি প্রশ্ন (সর্বোচ্চ ৫০০টি) যুক্ত হবে।`,
                         `All ${Math.min(500, poolTotal)} matching questions will be added.`
@@ -719,14 +719,14 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
                 </div>
 
                 {selectionMode === 'random' && (
-                  <div className="space-y-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+                  <div className="space-y-3 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
                     {questionSourceMode === 'combined' && (
-                      <label className="inline-flex items-center gap-2 text-xs font-bold text-[#102A43] cursor-pointer">
+                      <label className="inline-flex items-center gap-2 text-xs font-bold text-[#102A43] dark:text-[#D4AF37] cursor-pointer">
                         <input
                           type="checkbox"
                           checked={useSourceSplit}
                           onChange={e => setUseSourceSplit(e.target.checked)}
-                          className="rounded accent-[#102A43]"
+                          className="rounded accent-[#102A43] dark:accent-[#D4AF37]"
                         />
                         <span>
                           {t(
@@ -740,7 +740,7 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
                     {questionSourceMode === 'combined' && useSourceSplit ? (
                       <div className="grid grid-cols-2 gap-3">
                         <div>
-                          <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                             {t('সাধারণ ব্যাংক প্রশ্ন সংখ্যা', 'General Bank Count')}
                           </label>
                           <input
@@ -749,11 +749,11 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
                             max={500}
                             value={generalCount}
                             onChange={e => setGeneralCount(Math.max(0, Number(e.target.value) || 0))}
-                            className="w-full p-2.5 rounded-xl border border-slate-300 font-mono font-bold text-xs bg-white"
+                            className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 font-mono font-bold text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 tabular-nums"
                           />
                         </div>
                         <div>
-                          <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                             {t('বিগত বছরের প্রশ্ন সংখ্যা', 'Previous Year Count')}
                           </label>
                           <input
@@ -762,13 +762,13 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
                             max={500}
                             value={pyqCount}
                             onChange={e => setPyqCount(Math.max(0, Number(e.target.value) || 0))}
-                            className="w-full p-2.5 rounded-xl border border-slate-300 font-mono font-bold text-xs bg-white"
+                            className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 font-mono font-bold text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 tabular-nums"
                           />
                         </div>
                       </div>
                     ) : (
                       <div>
-                        <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1.5">
+                        <label className="block text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400 mb-1.5">
                           {t('প্রশ্নের সংখ্যা (Random Count)', 'Random Question Count')}
                         </label>
                         <div className="grid grid-cols-5 gap-2">
@@ -777,10 +777,10 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
                               key={cnt}
                               type="button"
                               onClick={() => setRandomCount(cnt)}
-                              className={`py-2 rounded-xl font-black text-xs border cursor-pointer ${
+                              className={`min-h-[38px] py-2 rounded-xl font-black text-xs border cursor-pointer tabular-nums transition ${
                                 randomCount === cnt
-                                  ? 'bg-[#102A43] text-[#D4AF37] border-[#102A43]'
-                                  : 'bg-white text-slate-700 border-slate-300'
+                                  ? 'bg-[#102A43] text-[#D4AF37] border-[#102A43] dark:border-[#D4AF37]'
+                                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
                               }`}
                             >
                               {cnt}
@@ -792,7 +792,7 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
                             max={500}
                             value={randomCount}
                             onChange={e => setRandomCount(Math.max(1, Math.min(500, Number(e.target.value) || 1)))}
-                            className="px-2 py-2 rounded-xl border border-slate-300 font-mono font-bold text-xs text-center bg-white"
+                            className="min-h-[38px] px-2 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-mono font-bold text-xs text-center bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 tabular-nums"
                           />
                         </div>
                       </div>
@@ -805,22 +805,22 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
             {/* MANUAL PICK FROM UNIFIED POOL */}
             {selectionMode === 'manual' && (
               <div className="space-y-3 pt-1">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/60 p-3 rounded-xl border border-slate-200 dark:border-slate-700">
                   <div className="flex items-center gap-2 flex-1">
                     <div className="relative flex-1">
-                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-3" />
                       <input
                         type="text"
                         placeholder={t('প্রশ্ন বা ধারা খুঁজুন...', 'Search questions...')}
                         value={manualSearch}
                         onChange={e => setManualSearch(e.target.value)}
-                        className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                        className="w-full min-h-[38px] pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
                       />
                     </div>
                     <select
                       value={manualSubjectFilter}
                       onChange={e => setManualSubjectFilter(e.target.value)}
-                      className="py-1.5 px-2 rounded-lg border border-slate-300 text-xs bg-white font-semibold"
+                      className="min-h-[38px] py-1.5 px-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold"
                     >
                       <option value="all">{t('সকল বিষয়', 'All Subjects')}</option>
                       {subjects.map(s => (
@@ -832,14 +832,14 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0 text-xs">
-                    <span className="font-bold text-[#102A43]">
+                    <span className="font-bold text-[#102A43] dark:text-slate-200 tabular-nums">
                       {t('নির্বাচিত:', 'Selected:')} <strong>{manualSelectedIds.size}</strong>
                     </span>
                     {manualSelectedIds.size > 0 && (
                       <button
                         type="button"
                         onClick={() => setManualSelectedIds(new Set())}
-                        className="text-rose-600 hover:underline font-bold cursor-pointer"
+                        className="text-rose-600 dark:text-rose-400 hover:underline font-bold cursor-pointer"
                       >
                         {t('মুছুন', 'Clear')}
                       </button>
@@ -847,9 +847,9 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
                   </div>
                 </div>
 
-                <div className="max-h-60 overflow-y-auto space-y-1.5 border border-slate-200 rounded-xl p-2 divide-y divide-slate-100">
+                <div className="max-h-60 overflow-y-auto space-y-1.5 border border-slate-200 dark:border-slate-700 rounded-xl p-2 divide-y divide-slate-100 dark:divide-slate-800">
                   {poolItems.length === 0 ? (
-                    <p className="text-center text-xs text-slate-500 py-4">
+                    <p className="text-center text-xs text-slate-500 dark:text-slate-400 py-4">
                       {loadingPool ? t('লোড হচ্ছে...', 'Loading...') : t('কোনো প্রশ্ন পাওয়া যায়নি।', 'No questions found.')}
                     </p>
                   ) : (
@@ -861,36 +861,36 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
                           key={`${q.bankType}_${q.id}`}
                           onClick={() => toggleManualQuestion(q.id)}
                           className={`p-2 rounded-lg flex items-start gap-2.5 cursor-pointer transition ${
-                            isChecked ? 'bg-amber-50/80 border border-amber-300' : 'hover:bg-slate-50'
+                            isChecked ? 'bg-amber-50/80 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-700/60' : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
                           }`}
                         >
                           <input
                             type="checkbox"
                             checked={isChecked}
                             onChange={() => {}}
-                            className="mt-1 rounded text-[#102A43] focus:ring-[#102A43]"
+                            className="mt-1 rounded text-[#102A43] dark:accent-[#D4AF37] focus:ring-[#102A43]"
                           />
                           <div className="space-y-0.5 flex-1 min-w-0">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span
-                                className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
+                                className={`text-[10px] font-bold px-1.5 py-0.2 rounded tabular-nums ${
                                   q.bankType === 'previous_year'
-                                    ? 'bg-amber-100 text-amber-900'
-                                    : 'bg-emerald-100 text-emerald-900'
+                                    ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-900 dark:text-amber-200'
+                                    : 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-300'
                                 }`}
                               >
                                 {q.bankType === 'previous_year' ? `PYQ ${q.examYear || ''}` : 'General'}
                               </span>
-                              <span className="font-mono text-[10px] font-bold text-slate-700 bg-slate-100 px-1.5 py-0.2 rounded">
+                              <span className="font-mono text-[10px] font-bold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.2 rounded">
                                 {sub?.code || 'LAW'}
                               </span>
                               {q.legalReference && (
-                                <span className="text-[10px] text-slate-600 bg-slate-50 px-1.5 py-0.2 rounded border border-slate-200">
+                                <span className="text-[10px] text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 px-1.5 py-0.2 rounded border border-slate-200 dark:border-slate-700">
                                   {q.legalReference}
                                 </span>
                               )}
                             </div>
-                            <p className="text-xs font-semibold text-slate-900 truncate">
+                            <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
                               {language === 'bn' ? q.questionBn : q.questionEn || q.questionBn}
                             </p>
                           </div>
@@ -900,7 +900,7 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-center justify-between text-xs text-slate-600">
+                <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300 tabular-nums">
                   <span>
                     {t(
                       `পৃষ্ঠা ${manualCurrentPage} / ${manualTotalPages} (মোট ${poolTotal}টি)`,
@@ -916,7 +916,7 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
                         setManualOffset(prevOff);
                         void loadUnifiedPool(prevOff);
                       }}
-                      className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white font-bold disabled:opacity-40 cursor-pointer flex items-center gap-1"
+                      className="min-h-[34px] px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold disabled:opacity-40 cursor-pointer flex items-center gap-1"
                     >
                       <ChevronLeft className="w-3.5 h-3.5" />
                       <span>{t('পূর্ববর্তী', 'Prev')}</span>
@@ -929,7 +929,7 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
                         setManualOffset(nextOff);
                         void loadUnifiedPool(nextOff);
                       }}
-                      className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white font-bold disabled:opacity-40 cursor-pointer flex items-center gap-1"
+                      className="min-h-[34px] px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold disabled:opacity-40 cursor-pointer flex items-center gap-1"
                     >
                       <span>{t('পরবর্তী', 'Next')}</span>
                       <ChevronRight className="w-3.5 h-3.5" />
@@ -941,14 +941,14 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
           </div>
 
           {/* Section 3: Time & Scoring Rules */}
-          <div className="space-y-3 bg-slate-50 p-4 rounded-2xl border border-slate-200">
-            <h4 className="font-bold text-[#102A43] flex items-center gap-2 text-sm">
+          <div className="space-y-3 bg-slate-50 dark:bg-slate-800/60 p-4 rounded-2xl border border-slate-200 dark:border-slate-700">
+            <h4 className="font-bold text-[#102A43] dark:text-slate-100 flex items-center gap-2 text-sm">
               <Clock className="w-4 h-4 text-[#D4AF37]" />
               <span>{t('৩. পরীক্ষার সময়সীমা ও স্কোরিং বিধি', '3. Duration & Scoring Rules')}</span>
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+                <label className="block text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400 mb-1">
                   {t('পরীক্ষার সময়সীমা (মিনিট)', 'Duration (Minutes)')}
                 </label>
                 <div className="grid grid-cols-4 gap-1.5">
@@ -957,10 +957,10 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
                       key={mins}
                       type="button"
                       onClick={() => setDurationMinutes(mins)}
-                      className={`py-2 rounded-xl text-xs font-black transition border cursor-pointer ${
+                      className={`min-h-[38px] py-2 rounded-xl text-xs font-black transition border cursor-pointer tabular-nums ${
                         durationMinutes === mins
-                          ? 'bg-[#102A43] text-white border-[#102A43]'
-                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                          ? 'bg-[#102A43] text-white border-[#102A43] dark:border-[#D4AF37]'
+                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                       }`}
                     >
                       {mins} মি.
@@ -970,7 +970,7 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+                <label className="block text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400 mb-1">
                   {t('নেগেটিভ মার্কিং অনুপাত', 'Negative Mark Ratio')}
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
@@ -983,10 +983,10 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
                       key={neg.val}
                       type="button"
                       onClick={() => setNegativeMarkRatio(neg.val)}
-                      className={`py-2 rounded-xl text-xs font-bold transition border cursor-pointer ${
+                      className={`min-h-[38px] py-2 rounded-xl text-xs font-bold transition border cursor-pointer tabular-nums ${
                         negativeMarkRatio === neg.val
-                          ? 'bg-[#102A43] text-white border-[#102A43]'
-                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                          ? 'bg-[#102A43] text-white border-[#102A43] dark:border-[#D4AF37]'
+                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                       }`}
                     >
                       {neg.label}
@@ -998,8 +998,8 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
           </div>
 
           {/* Section 4: Access Tier & Launch Schedule */}
-          <div className="space-y-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-            <h4 className="font-bold text-[#102A43] flex items-center gap-2 text-sm">
+          <div className="space-y-3 bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
+            <h4 className="font-bold text-[#102A43] dark:text-slate-100 flex items-center gap-2 text-sm">
               <ShieldCheck className="w-4 h-4 text-[#D4AF37]" />
               <span>{t('৪. এক্সেস ক্যাটাগরি ও প্রকাশ নীতি', '4. Access Tier & Schedule')}</span>
             </h4>
@@ -1007,66 +1007,66 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
               <div className="space-y-2">
                 <div
                   onClick={() => setIsPaid(true)}
-                  className={`p-3 rounded-xl border flex items-center justify-between cursor-pointer ${
-                    isPaid ? 'bg-amber-50 border-[#D4AF37]' : 'bg-slate-50 border-slate-200'
+                  className={`p-3 rounded-xl border flex items-center justify-between cursor-pointer transition ${
+                    isPaid ? 'bg-amber-50 dark:bg-amber-950/30 border-[#D4AF37]' : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700'
                   }`}
                 >
                   <div className="flex items-center gap-2">
-                    <Lock className="w-4 h-4 text-[#102A43]" />
-                    <span className="font-bold text-xs">{t('পেইড মডেল টেস্ট (Pro)', 'Paid Pro Test')}</span>
+                    <Lock className="w-4 h-4 text-[#102A43] dark:text-[#D4AF37]" />
+                    <span className="font-bold text-xs text-slate-900 dark:text-slate-100">{t('পেইড মডেল টেস্ট (Pro)', 'Paid Pro Test')}</span>
                   </div>
-                  <input type="radio" checked={isPaid} onChange={() => {}} />
+                  <input type="radio" checked={isPaid} onChange={() => {}} className="accent-[#102A43] dark:accent-[#D4AF37]" />
                 </div>
                 <div
                   onClick={() => setIsPaid(false)}
-                  className={`p-3 rounded-xl border flex items-center justify-between cursor-pointer ${
-                    !isPaid ? 'bg-emerald-50 border-emerald-500' : 'bg-slate-50 border-slate-200'
+                  className={`p-3 rounded-xl border flex items-center justify-between cursor-pointer transition ${
+                    !isPaid ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-500' : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700'
                   }`}
                 >
                   <div className="flex items-center gap-2">
-                    <Gift className="w-4 h-4 text-emerald-700" />
-                    <span className="font-bold text-xs">{t('ফ্রি সবার জন্য', 'Free for All')}</span>
+                    <Gift className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                    <span className="font-bold text-xs text-slate-900 dark:text-slate-100">{t('ফ্রি সবার জন্য', 'Free for All')}</span>
                   </div>
-                  <input type="radio" checked={!isPaid} onChange={() => {}} />
+                  <input type="radio" checked={!isPaid} onChange={() => {}} className="accent-[#102A43] dark:accent-[#D4AF37]" />
                 </div>
               </div>
 
               <div className="space-y-2">
                 <div
                   onClick={() => setLaunchStatus('live_now')}
-                  className={`p-3 rounded-xl border flex items-center justify-between cursor-pointer ${
+                  className={`p-3 rounded-xl border flex items-center justify-between cursor-pointer transition ${
                     launchStatus === 'live_now'
-                      ? 'bg-emerald-50 border-emerald-500'
-                      : 'bg-slate-50 border-slate-200'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-500'
+                      : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700'
                   }`}
                 >
                   <div className="flex items-center gap-2">
-                    <Play className="w-4 h-4 text-emerald-700 fill-current" />
-                    <span className="font-bold text-xs">{t('তৎক্ষণাৎ লাইভ চালু করুন', 'Launch Live Now')}</span>
+                    <Play className="w-4 h-4 text-emerald-700 dark:text-emerald-400 fill-current" />
+                    <span className="font-bold text-xs text-slate-900 dark:text-slate-100">{t('তৎক্ষণাৎ লাইভ চালু করুন', 'Launch Live Now')}</span>
                   </div>
-                  <input type="radio" checked={launchStatus === 'live_now'} onChange={() => {}} />
+                  <input type="radio" checked={launchStatus === 'live_now'} onChange={() => {}} className="accent-[#102A43] dark:accent-[#D4AF37]" />
                 </div>
                 <div
                   onClick={() => setLaunchStatus('scheduled')}
-                  className={`p-3 rounded-xl border space-y-2 cursor-pointer ${
+                  className={`p-3 rounded-xl border space-y-2 cursor-pointer transition ${
                     launchStatus === 'scheduled'
-                      ? 'bg-amber-50 border-[#D4AF37]'
-                      : 'bg-slate-50 border-slate-200'
+                      ? 'bg-amber-50 dark:bg-amber-950/30 border-[#D4AF37]'
+                      : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700'
                   }`}
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <Calendar className="w-4 h-4 text-[#102A43]" />
-                      <span className="font-bold text-xs">{t('ভবিষ্যতের তারিখে শিডিউল', 'Schedule Date')}</span>
+                      <Calendar className="w-4 h-4 text-[#102A43] dark:text-[#D4AF37]" />
+                      <span className="font-bold text-xs text-slate-900 dark:text-slate-100">{t('ভবিষ্যতের তারিখে শিডিউল', 'Schedule Date')}</span>
                     </div>
-                    <input type="radio" checked={launchStatus === 'scheduled'} onChange={() => {}} />
+                    <input type="radio" checked={launchStatus === 'scheduled'} onChange={() => {}} className="accent-[#102A43] dark:accent-[#D4AF37]" />
                   </div>
                   {launchStatus === 'scheduled' && (
                     <input
                       type="datetime-local"
                       value={scheduledDate}
                       onChange={e => setScheduledDate(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs bg-white font-mono"
+                      className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono tabular-nums"
                     />
                   )}
                 </div>
@@ -1076,12 +1076,12 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="p-4 sm:p-5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
+        <div className="p-4 sm:p-5 bg-slate-50 dark:bg-slate-800/80 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
           <button
             type="button"
             disabled={isCreating}
             onClick={onClose}
-            className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-100 font-bold text-xs cursor-pointer"
+            className="min-h-[40px] px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 font-bold text-xs cursor-pointer transition"
           >
             {t('বাতিল করুন', 'Cancel')}
           </button>
@@ -1090,7 +1090,7 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
             type="button"
             disabled={isCreating}
             onClick={() => void handleCreateExam(false)}
-            className="px-6 py-2.5 rounded-xl bg-[#102A43] hover:bg-[#243B53] disabled:opacity-60 text-[#D4AF37] border border-[#D4AF37] font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+            className="min-h-[42px] px-6 py-2.5 rounded-xl bg-[#102A43] hover:bg-[#243B53] disabled:opacity-60 text-[#D4AF37] border border-[#D4AF37] font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer transition"
           >
             <Save className="w-4 h-4 text-[#D4AF37]" />
             <span>

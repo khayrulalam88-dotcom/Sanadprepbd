@@ -41,7 +41,8 @@ import {
   Receipt,
   History,
   Percent,
-  Megaphone
+  Megaphone,
+  BookOpen
 } from 'lucide-react';
 import { Question, QuestionDifficulty, QuestionStatus, Exam, SubscriptionPackage, ExamDateConfig } from '../types';
 import { BulkImportModal } from './BulkImportModal';
@@ -50,6 +51,7 @@ import { AdminCreateExamModal, type AdminCreateExamModalContext } from './AdminC
 import { UnifiedQuestionBankAdmin, type UnifiedQuestionBankCreatorContext } from './UnifiedQuestionBankAdmin';
 import { AdminDiscountsTab } from './AdminDiscountsTab';
 import { AdminNoticesTab } from './AdminNoticesTab';
+import { AdminContentTab } from './AdminContentTab';
 import { auth, OWNER_ADMIN_EMAIL, isVerifiedOwnerAccount, resolveFrontendOwnerAdminUid } from '../lib/firebase';
 import { buildManualQuestionInput } from '../lib/adminQuestionHelpers';
 import { buildExamResultsCsv } from '../utils/csvExport';
@@ -114,7 +116,7 @@ export const AdminPanel: React.FC = () => {
 
   const [isSyncingEdgeCache, setIsSyncingEdgeCache] = useState<boolean>(false);
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'packages' | 'discounts' | 'notices' | 'subscribers' | 'payments' | 'questions' | 'previous_year_bank' | 'exams' | 'sessions' | 'audit'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'packages' | 'discounts' | 'notices' | 'content' | 'subscribers' | 'payments' | 'questions' | 'previous_year_bank' | 'exams' | 'sessions' | 'audit'>('overview');
 
   // 8 Authoritative Admin Overview Metrics (Section 5 Requirement)
   const totalStudents = React.useMemo(() => {
@@ -747,26 +749,26 @@ export const AdminPanel: React.FC = () => {
   if (!isOwnerAuthenticated) {
     return (
       <div className="max-w-md mx-auto py-16 px-4 text-center">
-        <div className="bg-white rounded-3xl border border-slate-200 shadow-xl p-8 space-y-4">
-          <div className="w-16 h-16 rounded-2xl bg-rose-50 text-rose-600 border border-rose-200 mx-auto flex items-center justify-center shadow-xs">
+        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xl p-8 space-y-4">
+          <div className="w-16 h-16 rounded-2xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800/60 mx-auto flex items-center justify-center shadow-xs">
             <Lock className="w-8 h-8" />
           </div>
-          <span className="inline-block text-[11px] font-bold tracking-wider uppercase text-rose-700 bg-rose-50 px-3 py-1 rounded-full border border-rose-200">
+          <span className="inline-block text-[11px] font-bold tracking-wider uppercase tabular-nums text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50 px-3 py-1 rounded-full border border-rose-200 dark:border-rose-800/60">
             403 • Access Restricted
           </span>
-          <h2 className="text-xl font-black text-slate-900 mt-2">
+          <h2 className="text-xl font-black text-slate-900 dark:text-slate-100 mt-2">
             {t('অননুমোদিত প্রবেশাধিকার', 'Access Restricted')}
           </h2>
-          <p className="text-xs text-slate-600 leading-relaxed">
+          <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
             This admin panel and question manager are strictly restricted to the verified Super Administrator. Access is forbidden for other accounts.
           </p>
           {language === 'bn' && (
-            <p className="text-[11px] text-slate-500 leading-relaxed">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
               এই প্রশাসনিক প্যানেল ও প্রশ্ন ব্যবস্থাপনা শুধুমাত্র প্রধান প্রশাসকের যাচাইকৃত অ্যাকাউন্টের জন্য সংরক্ষিত। অন্যান্য শিক্ষার্থী বা পরীক্ষার্থীদের জন্য এই অংশে প্রবেশের অনুমতি নেই।
             </p>
           )}
           {adminLoginError && (
-            <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold text-left">
+            <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200 text-xs font-semibold text-left">
               {adminLoginError}
             </div>
           )}
@@ -775,14 +777,14 @@ export const AdminPanel: React.FC = () => {
               type="button"
               onClick={handleAdminGoogleVerify}
               disabled={adminLoginLoading}
-              className="w-full py-3 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs transition cursor-pointer shadow-sm disabled:opacity-60"
+              className="w-full min-h-[42px] py-3 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs transition cursor-pointer shadow-sm disabled:opacity-60"
             >
               {adminLoginLoading ? t('যাচাই করা হচ্ছে...', 'Verifying...') : 'Verify Super Admin via Google'}
             </button>
             <button
               type="button"
               onClick={() => setActiveScreen('dashboard')}
-              className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition cursor-pointer"
+              className="w-full min-h-[40px] py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs transition cursor-pointer"
             >
               Return to Student Dashboard
             </button>
@@ -796,7 +798,7 @@ export const AdminPanel: React.FC = () => {
   if (!isAdmin && !isQuestionManager) {
     return (
       <div className="max-w-md mx-auto py-12 px-4">
-        <div className="bg-white rounded-3xl border border-slate-200 shadow-xl overflow-hidden p-8 space-y-6">
+        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xl overflow-hidden p-8 space-y-6">
           <div className="text-center space-y-3">
             <div className="w-16 h-16 rounded-2xl bg-[#102A43] text-[#D4AF37] border-2 border-[#D4AF37]/40 mx-auto flex items-center justify-center shadow-md">
               <Lock className="w-8 h-8" />
@@ -805,18 +807,18 @@ export const AdminPanel: React.FC = () => {
               <span className="text-[11px] font-bold tracking-wider uppercase text-[#D4AF37] bg-[#102A43] px-3 py-1 rounded-full">
                 Sanad Prep BD Admin Portal
               </span>
-              <h2 className="text-2xl font-black text-slate-900 mt-2">
+              <h2 className="text-2xl font-black text-slate-900 dark:text-slate-100 mt-2">
                 {t('প্রশাসনিক নিয়ন্ত্রণ কেন্দ্র', 'Admin Control Portal')}
               </h2>
-              <p className="text-xs text-slate-500 mt-1">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                 {t('স্বাগতম মো: খাইরুল আলম। অ্যাডমিন প্যানেলে প্রবেশ করতে গুগল দিয়ে প্রধান প্রশাসকের অ্যাকাউন্ট যাচাই করুন।', 'Welcome Khayrul Alam. Please verify via Google Sign-In to enter Admin Mode.')}
               </p>
             </div>
           </div>
 
           {adminLoginError && (
-            <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200 text-xs font-semibold flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
               <span>{adminLoginError}</span>
             </div>
           )}
@@ -826,7 +828,7 @@ export const AdminPanel: React.FC = () => {
               type="button"
               onClick={handleAdminGoogleVerify}
               disabled={adminLoginLoading}
-              className="w-full py-3 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs transition flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:opacity-50"
+              className="w-full min-h-[42px] py-3 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs transition flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:opacity-50"
             >
               <ShieldCheck className="w-4 h-4 text-[#D4AF37]" />
               <span>{adminLoginLoading ? t('যাচাই করা হচ্ছে...', 'Verifying...') : 'Verify Super Admin via Google'}</span>
@@ -834,7 +836,7 @@ export const AdminPanel: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveScreen('dashboard')}
-              className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition cursor-pointer"
+              className="w-full min-h-[40px] py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs transition cursor-pointer"
             >
               Return to Student Dashboard
             </button>
@@ -865,7 +867,7 @@ export const AdminPanel: React.FC = () => {
         <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={handleAdminLogout}
-            className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition flex items-center gap-1.5 border border-slate-600 cursor-pointer"
+            className="min-h-[38px] px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition flex items-center gap-1.5 border border-slate-600 cursor-pointer"
             title="Log out to Student View"
           >
             <span>{t('লগআউট', 'Logout')}</span>
@@ -874,7 +876,7 @@ export const AdminPanel: React.FC = () => {
           {isAdmin && (
             <button
               onClick={handleExportCSV}
-              className="px-4 py-2 rounded-xl bg-[#243B53] hover:bg-[#1A365D] text-[#D4AF37] text-xs font-bold transition flex items-center gap-1.5 border border-slate-600 cursor-pointer"
+              className="min-h-[38px] px-4 py-2 rounded-xl bg-[#243B53] hover:bg-[#1A365D] text-[#D4AF37] text-xs font-bold transition flex items-center gap-1.5 border border-slate-600 cursor-pointer"
             >
               <Download className="w-4 h-4" />
               <span>{t('ফলাফল CSV ডাউনলোড', 'Export Results CSV')}</span>
@@ -884,11 +886,11 @@ export const AdminPanel: React.FC = () => {
       </div>
 
       {/* Tabs Navigation */}
-      <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
+      <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-2 overflow-x-auto">
         <button
           onClick={() => setActiveTab('overview')}
-          className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap cursor-pointer ${
-            activeTab === 'overview' ? 'bg-[#102A43] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+          className={`min-h-[38px] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap cursor-pointer ${
+            activeTab === 'overview' ? 'bg-[#102A43] dark:bg-[#D4AF37] text-white dark:text-[#102A43] shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
           {t('পরিসংখ্যান', 'Overview')}
@@ -900,8 +902,8 @@ export const AdminPanel: React.FC = () => {
               setActiveTab('packages');
               void refreshAdminPackages();
             }}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'packages' ? 'bg-[#102A43] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+            className={`min-h-[38px] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'packages' ? 'bg-[#102A43] dark:bg-[#D4AF37] text-white dark:text-[#102A43] shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
             <Layers className="w-4 h-4" />
@@ -915,8 +917,8 @@ export const AdminPanel: React.FC = () => {
               setActiveTab('discounts');
               void refreshAdminPackages();
             }}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'discounts' ? 'bg-[#102A43] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+            className={`min-h-[38px] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'discounts' ? 'bg-[#102A43] dark:bg-[#D4AF37] text-white dark:text-[#102A43] shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
             <Percent className="w-4 h-4" />
@@ -927,8 +929,8 @@ export const AdminPanel: React.FC = () => {
         {isAdmin && (
           <button
             onClick={() => setActiveTab('notices')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'notices' ? 'bg-[#102A43] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+            className={`min-h-[38px] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'notices' ? 'bg-[#102A43] dark:bg-[#D4AF37] text-white dark:text-[#102A43] shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
             <Megaphone className="w-4 h-4" />
@@ -938,9 +940,21 @@ export const AdminPanel: React.FC = () => {
 
         {isAdmin && (
           <button
+            onClick={() => setActiveTab('content')}
+            className={`min-h-[38px] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'content' ? 'bg-[#102A43] dark:bg-[#D4AF37] text-white dark:text-[#102A43] shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <BookOpen className="w-4 h-4" />
+            <span>{t('স্টাডি কন্টেন্ট ও PDF', 'Study Content & CSV')}</span>
+          </button>
+        )}
+
+        {isAdmin && (
+          <button
             onClick={() => setActiveTab('subscribers')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'subscribers' ? 'bg-[#102A43] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+            className={`min-h-[38px] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap flex items-center gap-1.5 tabular-nums cursor-pointer ${
+              activeTab === 'subscribers' ? 'bg-[#102A43] dark:bg-[#D4AF37] text-white dark:text-[#102A43] shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
             <Users className="w-4 h-4" />
@@ -951,14 +965,14 @@ export const AdminPanel: React.FC = () => {
         {isAdmin && (
           <button
             onClick={() => setActiveTab('payments')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'payments' ? 'bg-[#102A43] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+            className={`min-h-[38px] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'payments' ? 'bg-[#102A43] dark:bg-[#D4AF37] text-white dark:text-[#102A43] shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
             <CreditCard className="w-4 h-4" />
             <span>{t('পেমেন্ট যাচাই (bKash/Nagad)', 'Payments')}</span>
             {paymentRequests.filter(p => p.status === 'pending').length > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[10px] font-bold">
+              <span className="px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[10px] font-bold tabular-nums">
                 {paymentRequests.filter(p => p.status === 'pending').length}
               </span>
             )}
@@ -968,8 +982,8 @@ export const AdminPanel: React.FC = () => {
         {isAdmin && (
           <button
             onClick={() => setActiveTab('sessions')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'sessions' ? 'bg-[#102A43] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+            className={`min-h-[38px] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'sessions' ? 'bg-[#102A43] dark:bg-[#D4AF37] text-white dark:text-[#102A43] shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
             <Smartphone className="w-4 h-4" />
@@ -980,8 +994,8 @@ export const AdminPanel: React.FC = () => {
         {isQuestionManager && (
           <button
             onClick={() => setActiveTab('questions')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'questions' ? 'bg-[#102A43] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+            className={`min-h-[38px] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'questions' ? 'bg-[#102A43] dark:bg-[#D4AF37] text-white dark:text-[#102A43] shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
             <FileQuestion className="w-4 h-4" />
@@ -992,8 +1006,8 @@ export const AdminPanel: React.FC = () => {
         {isQuestionManager && (
           <button
             onClick={() => setActiveTab('exams')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'exams' ? 'bg-[#102A43] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+            className={`min-h-[38px] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'exams' ? 'bg-[#102A43] dark:bg-[#D4AF37] text-white dark:text-[#102A43] shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
             <Award className="w-4 h-4" />
@@ -1004,8 +1018,8 @@ export const AdminPanel: React.FC = () => {
         {isAdmin && (
           <button
             onClick={() => setActiveTab('audit')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'audit' ? 'bg-[#102A43] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+            className={`min-h-[38px] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'audit' ? 'bg-[#102A43] dark:bg-[#D4AF37] text-white dark:text-[#102A43] shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
             <Clock className="w-4 h-4" />
@@ -1015,15 +1029,15 @@ export const AdminPanel: React.FC = () => {
       </div>
 
       {adminActionError && (
-        <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm font-semibold flex items-center justify-between gap-3">
+        <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200 text-xs sm:text-sm font-semibold flex items-center justify-between gap-3">
           <span className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
             <span>{adminActionError}</span>
           </span>
           <button
             type="button"
             onClick={() => setAdminActionError('')}
-            className="text-rose-700 hover:text-rose-900 font-bold cursor-pointer"
+            className="min-h-[32px] min-w-[32px] flex items-center justify-center text-rose-700 dark:text-rose-300 hover:text-rose-900 dark:hover:text-rose-100 font-bold cursor-pointer"
           >
             ✕
           </button>
@@ -1031,15 +1045,15 @@ export const AdminPanel: React.FC = () => {
       )}
 
       {adminActionSuccess && (
-        <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs sm:text-sm font-semibold flex items-center justify-between gap-3">
+        <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-900 dark:text-emerald-200 text-xs sm:text-sm font-semibold flex items-center justify-between gap-3">
           <span className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span>{adminActionSuccess}</span>
           </span>
           <button
             type="button"
             onClick={() => setAdminActionSuccess('')}
-            className="text-emerald-700 hover:text-emerald-900 font-bold cursor-pointer"
+            className="min-h-[32px] min-w-[32px] flex items-center justify-center text-emerald-700 dark:text-emerald-300 hover:text-emerald-900 dark:hover:text-emerald-100 font-bold cursor-pointer"
           >
             ✕
           </button>
@@ -1093,67 +1107,67 @@ export const AdminPanel: React.FC = () => {
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             
             {/* Metric 1: Total Students */}
-            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
+            <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs flex items-center justify-between">
               <div>
-                <span className="text-xs text-slate-500 font-semibold">{t('মোট শিক্ষার্থী', 'Total Students')}</span>
-                <p className="text-2xl font-black text-[#102A43] mt-1">{totalStudents}</p>
+                <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold">{t('মোট শিক্ষার্থী', 'Total Students')}</span>
+                <p className="text-2xl font-black text-[#102A43] dark:text-slate-100 mt-1 tabular-nums">{totalStudents}</p>
               </div>
-              <div className="w-10 h-10 rounded-xl bg-slate-100 text-[#102A43] flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#102A43] dark:text-[#D4AF37] flex items-center justify-center shrink-0">
                 <Users className="w-5 h-5" />
               </div>
             </div>
 
             {/* Metric 2: Active Subscribers */}
-            <div className="bg-white p-5 rounded-2xl border border-emerald-200 shadow-xs flex items-center justify-between bg-emerald-50/20">
+            <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-emerald-200 dark:border-emerald-800/60 shadow-xs flex items-center justify-between bg-emerald-50/20 dark:bg-emerald-950/20">
               <div>
-                <span className="text-xs text-emerald-800 font-semibold">{t('সক্রিয় সাবস্ক্রাইবার', 'Active Subscribers')}</span>
-                <p className="text-2xl font-black text-emerald-700 mt-1">{activeSubscribers}</p>
+                <span className="text-xs text-emerald-800 dark:text-emerald-300 font-semibold">{t('সক্রিয় সাবস্ক্রাইবার', 'Active Subscribers')}</span>
+                <p className="text-2xl font-black text-emerald-700 dark:text-emerald-400 mt-1 tabular-nums">{activeSubscribers}</p>
               </div>
-              <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
                 <ShieldCheck className="w-5 h-5" />
               </div>
             </div>
 
             {/* Metric 3: Pending Payments */}
-            <div className="bg-white p-5 rounded-2xl border border-amber-200 shadow-xs flex items-center justify-between bg-amber-50/30">
+            <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-amber-200 dark:border-amber-800/60 shadow-xs flex items-center justify-between bg-amber-50/30 dark:bg-amber-950/20">
               <div>
-                <span className="text-xs text-amber-800 font-semibold">{t('অপেক্ষমান পেমেন্ট', 'Pending Payments')}</span>
-                <p className="text-2xl font-black text-amber-600 mt-1">{pendingPayments}</p>
+                <span className="text-xs text-amber-800 dark:text-amber-300 font-semibold">{t('অপেক্ষমান পেমেন্ট', 'Pending Payments')}</span>
+                <p className="text-2xl font-black text-amber-600 dark:text-amber-400 mt-1 tabular-nums">{pendingPayments}</p>
               </div>
-              <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
                 <Clock className="w-5 h-5" />
               </div>
             </div>
 
             {/* Metric 4: Approved Payments */}
-            <div className="bg-white p-5 rounded-2xl border border-emerald-200 shadow-xs flex items-center justify-between">
+            <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-emerald-200 dark:border-emerald-800/60 shadow-xs flex items-center justify-between">
               <div>
-                <span className="text-xs text-slate-500 font-semibold">{t('অনুমোদিত পেমেন্ট', 'Approved Payments')}</span>
-                <p className="text-2xl font-black text-emerald-800 mt-1">{approvedPayments}</p>
+                <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold">{t('অনুমোদিত পেমেন্ট', 'Approved Payments')}</span>
+                <p className="text-2xl font-black text-emerald-800 dark:text-emerald-400 mt-1 tabular-nums">{approvedPayments}</p>
               </div>
-              <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
                 <CheckCircle2 className="w-5 h-5" />
               </div>
             </div>
 
             {/* Metric 5: Rejected Payments */}
-            <div className="bg-white p-5 rounded-2xl border border-rose-200 shadow-xs flex items-center justify-between bg-rose-50/30">
+            <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-rose-200 dark:border-rose-800/60 shadow-xs flex items-center justify-between bg-rose-50/30 dark:bg-rose-950/20">
               <div>
-                <span className="text-xs text-rose-800 font-semibold">{t('বাতিলকৃত পেমেন্ট', 'Rejected Payments')}</span>
-                <p className="text-2xl font-black text-rose-700 mt-1">{rejectedPayments}</p>
+                <span className="text-xs text-rose-800 dark:text-rose-300 font-semibold">{t('বাতিলকৃত পেমেন্ট', 'Rejected Payments')}</span>
+                <p className="text-2xl font-black text-rose-700 dark:text-rose-400 mt-1 tabular-nums">{rejectedPayments}</p>
               </div>
-              <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-900/50 text-rose-700 dark:text-rose-300 flex items-center justify-center shrink-0">
                 <XCircle className="w-5 h-5" />
               </div>
             </div>
 
             {/* Metric 6: Expired Subscriptions */}
-            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
+            <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs flex items-center justify-between">
               <div>
-                <span className="text-xs text-slate-500 font-semibold">{t('মেয়াদোত্তীর্ণ সাবস্ক্রিপশন', 'Expired Subscriptions')}</span>
-                <p className="text-2xl font-black text-slate-600 mt-1">{expiredSubscriptions}</p>
+                <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold">{t('মেয়াদোত্তীর্ণ সাবস্ক্রিপশন', 'Expired Subscriptions')}</span>
+                <p className="text-2xl font-black text-slate-600 dark:text-slate-300 mt-1 tabular-nums">{expiredSubscriptions}</p>
               </div>
-              <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 flex items-center justify-center shrink-0">
                 <Clock className="w-5 h-5" />
               </div>
             </div>
@@ -1162,7 +1176,7 @@ export const AdminPanel: React.FC = () => {
             <div className="bg-gradient-to-br from-[#102A43] to-[#243B53] text-white p-5 rounded-2xl border border-[#D4AF37]/40 shadow-xs flex items-center justify-between col-span-2 md:col-span-1">
               <div>
                 <span className="text-xs text-[#D4AF37] font-bold">{t('মোট সংগৃহীত রাজস্ব', 'Total Verified Revenue')}</span>
-                <p className="text-2xl font-black text-white mt-1">৳{totalVerifiedRevenue.toLocaleString()}</p>
+                <p className="text-2xl font-black text-white mt-1 tabular-nums">৳{totalVerifiedRevenue.toLocaleString()}</p>
               </div>
               <div className="w-10 h-10 rounded-xl bg-[#D4AF37]/20 text-[#D4AF37] flex items-center justify-center shrink-0">
                 <Coins className="w-5 h-5" />
@@ -1170,51 +1184,51 @@ export const AdminPanel: React.FC = () => {
             </div>
 
             {/* Metric 8: Quick Stats Summary / Active Ratio */}
-            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between col-span-2 md:col-span-1">
+            <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs flex items-center justify-between col-span-2 md:col-span-1">
               <div>
-                <span className="text-xs text-slate-500 font-semibold">{t('পেইড কনভার্শন অনুপাত', 'Subscribers Ratio')}</span>
-                <p className="text-2xl font-black text-[#102A43] mt-1">
+                <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold">{t('পেইড কনভার্শন অনুপাত', 'Subscribers Ratio')}</span>
+                <p className="text-2xl font-black text-[#102A43] dark:text-slate-100 mt-1 tabular-nums">
                   {totalStudents > 0 ? `${Math.round((activeSubscribers / totalStudents) * 100)}%` : '0%'}
                 </p>
               </div>
-              <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 flex items-center justify-center shrink-0">
                 <TrendingUp className="w-5 h-5" />
               </div>
             </div>
           </div>
 
           {/* Monthly Revenue Report (Section 5 Requirement) */}
-          <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-xs space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
                   <Receipt className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-black text-slate-900 text-base">
+                  <h3 className="font-black text-slate-900 dark:text-slate-100 text-base">
                     {t('মাসিক রাজস্ব প্রতিবেদন (Monthly Revenue Report)', 'Monthly Verified Revenue Report')}
                   </h3>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     {t('অনুমোদিত পেমেন্ট ও প্যাকেজভিত্তিক আয়ের মাসিক পরিসংখ্যান', 'Month-by-month verified revenue & package breakdowns')}
                   </p>
                 </div>
               </div>
 
               <div className="flex items-center gap-2">
-                <span className="px-3 py-1 rounded-full text-xs font-mono font-bold bg-[#102A43] text-[#D4AF37]">
+                <span className="px-3 py-1 rounded-full text-xs font-mono tabular-nums font-bold bg-[#102A43] text-[#D4AF37]">
                   {t('সর্বমোট রাজস্ব:', 'Total:')} ৳{totalVerifiedRevenue.toLocaleString()}
                 </span>
               </div>
             </div>
 
             {monthlyRevenueReport.length === 0 ? (
-              <div className="py-8 text-center text-slate-400 text-xs">
+              <div className="py-8 text-center text-slate-400 dark:text-slate-500 text-xs">
                 {t('কোনো অনুমোদিত পেমেন্ট রেকর্ড নেই। নতুন পেমেন্ট অনুমোদনের পর এখানে স্বয়ংক্রিয়ভাবে মাসিক প্রতিবেদন প্রদর্শিত হবে।', 'No approved payment records yet.')}
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-slate-700 font-bold uppercase text-[11px] border-b border-slate-200">
+                <table className="w-full text-left text-xs tabular-nums">
+                  <thead className="bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 font-bold uppercase text-[11px] border-b border-slate-200 dark:border-slate-700">
                     <tr>
                       <th className="p-3">{t('মাস (Month)', 'Month')}</th>
                       <th className="p-3">{t('মোট রাজস্ব (Revenue)', 'Total Revenue')}</th>
@@ -1224,30 +1238,30 @@ export const AdminPanel: React.FC = () => {
                       <th className="p-3">{t('প্যাকেজ বিস্তার', 'Packages')}</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {monthlyRevenueReport.map((m) => (
-                      <tr key={m.monthKey} className="hover:bg-slate-50/80 transition">
-                        <td className="p-3 font-mono font-bold text-[#102A43]">
+                      <tr key={m.monthKey} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition">
+                        <td className="p-3 font-mono font-bold text-[#102A43] dark:text-slate-100">
                           {m.monthKey}
                         </td>
-                        <td className="p-3 font-mono font-black text-emerald-700 text-sm">
+                        <td className="p-3 font-mono font-black text-emerald-700 dark:text-emerald-400 text-sm">
                           ৳{m.totalRevenue.toLocaleString()}
                         </td>
                         <td className="p-3">
-                          <span className="px-2 py-0.5 rounded bg-slate-100 font-mono font-bold text-slate-800">
+                          <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono font-bold text-slate-800 dark:text-slate-200">
                             {m.approvedCount} টি
                           </span>
                         </td>
-                        <td className="p-3 font-mono text-slate-600">
+                        <td className="p-3 font-mono text-slate-600 dark:text-slate-300">
                           ৳{m.bkashAmount.toLocaleString()}
                         </td>
-                        <td className="p-3 font-mono text-slate-600">
+                        <td className="p-3 font-mono text-slate-600 dark:text-slate-300">
                           ৳{m.nagadAmount.toLocaleString()}
                         </td>
                         <td className="p-3">
                           <div className="flex flex-wrap gap-1">
                             {Object.entries(m.packages).map(([pkg, cnt]) => (
-                              <span key={pkg} className="px-2 py-0.5 bg-slate-100 rounded text-[10px] text-slate-700 font-medium">
+                              <span key={pkg} className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 rounded text-[10px] text-slate-700 dark:text-slate-300 font-medium">
                                 {pkg}: <strong>{cnt}</strong>
                               </span>
                             ))}
@@ -1262,21 +1276,21 @@ export const AdminPanel: React.FC = () => {
           </div>
 
           {/* Quick Target Exam Date Card */}
-          <div className="bg-white rounded-2xl border border-[#D4AF37]/50 p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-[#D4AF37]/50 p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <div className="flex items-center gap-2 mb-1">
                 <span className="px-2.5 py-0.5 rounded-full bg-[#102A43] text-[#D4AF37] text-xs font-bold">
                   Target Exam Schedule
                 </span>
-                <span className="text-xs text-slate-500">
+                <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                   Timezone: {examDateConfig.timezone}
                 </span>
               </div>
-              <h3 className="font-bold text-slate-900 text-lg">
+              <h3 className="font-bold text-slate-900 dark:text-slate-100 text-lg tabular-nums">
                 {formatBarCouncilExamDateDhaka(examDateConfig.targetExamDate, language, true) ||
                   t('বার কাউন্সিল পরীক্ষার তারিখ এখনো ঘোষণা হয়নি', 'Bar Council exam date has not been announced yet')}
               </h3>
-              <p className="text-xs text-slate-600 mt-0.5">
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                 {t('পলিসি:', 'Policy:')} {examDateConfig.examDatePolicy === 'extend_all' 
                   ? t('তারিখ পরিবর্তনে বিদ্যমান সকল পরীক্ষার্থীর মেয়াদ স্বয়ংক্রিয়ভাবে সমন্বয় হবে (Affects All)', 'Affects all existing and new Exam Pass subscribers') 
                   : t('শুধুমাত্র নতুন ক্রয়ের ক্ষেত্রে প্রযোজ্য (New Only)', 'Affects new purchases only')}
@@ -1285,15 +1299,15 @@ export const AdminPanel: React.FC = () => {
 
             <button
               onClick={() => setActiveTab('packages')}
-              className="px-4 py-2 rounded-xl bg-[#102A43] text-[#D4AF37] text-xs font-bold transition hover:bg-[#243B53] shrink-0"
+              className="min-h-[38px] px-4 py-2 rounded-xl bg-[#102A43] text-[#D4AF37] border border-[#D4AF37]/40 text-xs font-bold transition hover:bg-[#243B53] shrink-0 cursor-pointer"
             >
               {t('কনফিগারেশন পরিবর্তন করুন', 'Edit Exam Config')}
             </button>
           </div>
 
           {/* Subject Weightage */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs">
-            <h3 className="font-bold text-slate-900 text-base mb-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-xs">
+            <h3 className="font-bold text-slate-900 dark:text-slate-100 text-base mb-4">
               {t('আইনভিত্তিক প্রশ্ন সংখ্যা ও সিলেবাস ভারসাম্য', 'Subject Question Distribution & Weightage')}
             </h3>
 
@@ -1304,13 +1318,13 @@ export const AdminPanel: React.FC = () => {
                     ? subjectQuestionCounts[s.id]
                     : questions.filter(q => q.subjectId === s.id).length;
                 return (
-                  <div key={s.id} className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-100 text-xs sm:text-sm">
-                    <span className="font-bold text-slate-800">
+                  <div key={s.id} className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 text-xs sm:text-sm">
+                    <span className="font-bold text-slate-800 dark:text-slate-200">
                       {language === 'bn' ? s.nameBn : s.nameEn} ({s.code})
                     </span>
-                    <div className="flex items-center gap-3">
-                      <span className="text-slate-500">{t('সিলেবাস ওজন:', 'Weight:')} {s.marksWeight}%</span>
-                      <span className="px-2.5 py-1 bg-white font-mono font-bold rounded border border-slate-200">
+                    <div className="flex items-center gap-3 tabular-nums">
+                      <span className="text-slate-500 dark:text-slate-400">{t('সিলেবাস ওজন:', 'Weight:')} {s.marksWeight}%</span>
+                      <span className="px-2.5 py-1 bg-white dark:bg-slate-900 font-mono font-bold rounded border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100">
                         {count} {t('প্রশ্ন', 'questions')}
                       </span>
                     </div>
@@ -1327,24 +1341,24 @@ export const AdminPanel: React.FC = () => {
         <div className="space-y-6">
           
           {/* Section 2.1: Target Bar Council Exam Date & Policy Form */}
-          <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-xs space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center">
                   <Calendar className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-slate-900 text-base">
+                  <h3 className="font-bold text-slate-900 dark:text-slate-100 text-base">
                     {t('টার্গেট বার কাউন্সিল পরীক্ষার তারিখ ও এক্সাম পাস পলিসি', 'Target Bar Council Exam Date & Exam Pass Policy')}
                   </h3>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     {t('অফিসিয়াল সময় অঞ্চল: Asia/Dhaka (বাংলাদেশ মান সময়, UTC+6)', 'Official Timezone: Asia/Dhaka (Bangladesh Standard Time, UTC+6)')}
                   </p>
                 </div>
               </div>
 
               {examConfigSaved && (
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 text-xs font-bold">
                   <Check className="w-3.5 h-3.5" />
                   <span>{t('সফলভাবে সংরক্ষিত হয়েছে!', 'Updated & Synced!')}</span>
                 </div>
@@ -1355,14 +1369,14 @@ export const AdminPanel: React.FC = () => {
               {/* Target Date (Optional / Announcement-based) */}
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="font-bold text-slate-700 block">
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block">
                     {t('টার্গেট পরীক্ষার তারিখ ও সময় (ঐচ্ছিক)', 'Target Exam Date & Time (Optional)')}
                   </label>
                   {targetExamDateInput && (
                     <button
                       type="button"
                       onClick={handleClearExamDateConfig}
-                      className="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer"
+                      className="text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
                     >
                       {t('অঘোষিত রাখুন / মুছুন', 'Clear / Mark Unannounced')}
                     </button>
@@ -1372,9 +1386,9 @@ export const AdminPanel: React.FC = () => {
                   type="datetime-local"
                   value={targetExamDateInput}
                   onChange={(e) => setTargetExamDateInput(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-slate-300 font-mono text-xs focus:ring-2 focus:ring-[#102A43]"
+                  className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono tabular-nums text-xs focus:ring-2 focus:ring-[#102A43]"
                 />
-                <span className="text-[10px] text-slate-500 block mt-0.5">
+                <span className="text-[10px] text-slate-500 dark:text-slate-400 block mt-0.5 tabular-nums">
                   {t('বর্তমান সেভকৃত: ', 'Current: ')}{' '}
                   {formatBarCouncilExamDateDhaka(examDateConfig.targetExamDate, language, true) ||
                     t('বার কাউন্সিল পরীক্ষার তারিখ এখনো ঘোষণা হয়নি', 'Not announced yet')}
@@ -1383,13 +1397,13 @@ export const AdminPanel: React.FC = () => {
 
               {/* Policy Selector */}
               <div>
-                <label className="font-bold text-slate-700 block mb-1">
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                   {t('তারিখ পরিবর্তন পলিসি (Policy)', 'Date Shift Policy')}
                 </label>
                 <select
                   value={examPolicyInput}
                   onChange={(e) => setExamPolicyInput(e.target.value as 'extend_all' | 'new_only')}
-                  className="w-full p-2.5 rounded-xl border border-slate-300 bg-white font-semibold text-xs focus:ring-2 focus:ring-[#102A43]"
+                  className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold text-xs focus:ring-2 focus:ring-[#102A43]"
                 >
                   <option value="extend_all">
                     {t('Extend All: বিদ্যমান ও নতুন সকল গ্রাহকের মেয়াদ সমন্বয় হবে', 'Extend All: Affect all existing and new Exam Pass subscribers')}
@@ -1398,7 +1412,7 @@ export const AdminPanel: React.FC = () => {
                     {t('New Only: শুধুমাত্র নতুন ক্রয়ের ক্ষেত্রে প্রযোজ্য হবে', 'New Only: Affect new purchases only')}
                   </option>
                 </select>
-                <span className="text-[10px] text-slate-400 block mt-0.5">
+                <span className="text-[10px] text-slate-400 dark:text-slate-500 block mt-0.5">
                   {examPolicyInput === 'extend_all' 
                     ? t('তারিখ পেছালে বা এগুলে বর্তমান গ্রাহকদের এক্সাম পাস স্বয়ংক্রিয়ভাবে বাড়বে', 'Automatically updates expiry on all active Exam Pass accounts')
                     : t('বর্তমান গ্রাহকদের পূর্বের তারিখ অক্ষুণ্ণ থাকবে', 'Existing accounts retain previous expiration date')}
@@ -1407,7 +1421,7 @@ export const AdminPanel: React.FC = () => {
 
               {/* Exam Pass Configurable Price */}
               <div>
-                <label className="font-bold text-slate-700 block mb-1">
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                   {t('বার কাউন্সিল এক্সাম পাস ফি (৳ BDT)', 'Exam Pass Price (BDT)')}
                 </label>
                 <div className="flex gap-2">
@@ -1417,17 +1431,17 @@ export const AdminPanel: React.FC = () => {
                     min={100}
                     value={examPassPriceInput}
                     onChange={(e) => setExamPassPriceInput(Number(e.target.value))}
-                    className="w-full p-2.5 rounded-xl border border-slate-300 font-mono font-bold text-xs"
+                    className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono tabular-nums font-bold text-xs"
                   />
                   <button
                     type="submit"
-                    className="px-4 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs shrink-0 cursor-pointer flex items-center gap-1.5"
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs shrink-0 cursor-pointer flex items-center gap-1.5"
                   >
                     <Save className="w-3.5 h-3.5" />
                     <span>{t('সেভ', 'Save')}</span>
                   </button>
                 </div>
-                <span className="text-[10px] text-slate-400 block mt-0.5">
+                <span className="text-[10px] text-slate-400 dark:text-slate-500 block mt-0.5">
                   {t('Package C এর জন্য অ্যাডমিন কনফিগারেবল মূল্য', 'Configurable price for Package C')}
                 </span>
               </div>
@@ -1437,13 +1451,13 @@ export const AdminPanel: React.FC = () => {
           {/* Section 2.2: Packages Cards, Quick Price & Full Details Management */}
           <div className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <h3 className="font-bold text-slate-900 text-base">
+              <h3 className="font-bold text-slate-900 dark:text-slate-100 text-base">
                 {t('সাবস্ক্রিপশন প্যাকেজসমূহ (নাম, বিবরণ ও মূল্য ব্যবস্থাপনা)', 'Subscription Packages (Name, Details & Pricing)')}
               </h3>
               <button
                 type="button"
                 onClick={() => void refreshAdminPackages()}
-                className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-[#102A43] flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
+                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-bold text-[#102A43] dark:text-[#D4AF37] flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>{t('রিফ্রেশ', 'Refresh')}</span>
@@ -1452,24 +1466,24 @@ export const AdminPanel: React.FC = () => {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {effectiveAdminPackages.map(pkg => (
-                <div key={pkg.id} className="bg-white rounded-3xl border border-slate-200 p-5 shadow-xs flex flex-col justify-between">
+                <div key={pkg.id} className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs flex flex-col justify-between">
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">
                           {pkg.id}
                         </span>
-                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-mono font-bold">
+                        <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-mono tabular-nums font-bold">
                           Order #{pkg.displayOrder ?? 1}
                         </span>
                       </div>
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${pkg.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'}`}>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${pkg.isActive ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300' : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'}`}>
                         {pkg.isActive ? 'ACTIVE' : 'INACTIVE'}
                       </span>
                     </div>
 
                     <div className="flex items-center justify-between gap-2">
-                      <h4 className="font-bold text-slate-900 text-base">
+                      <h4 className="font-bold text-slate-900 dark:text-slate-100 text-base">
                         {language === 'bn' ? pkg.nameBn : pkg.nameEn}
                       </h4>
                       {(pkg.badgeBn || pkg.badgeEn) && (
@@ -1479,25 +1493,25 @@ export const AdminPanel: React.FC = () => {
                       )}
                     </div>
 
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
                       {language === 'bn' ? pkg.taglineBn : pkg.taglineEn}
                     </p>
 
                     {(pkg.fullDescriptionBn || pkg.fullDescriptionEn) && (
-                      <p className="text-[11px] text-slate-500 bg-slate-50 p-2.5 rounded-xl border border-slate-100 line-clamp-2">
+                      <p className="text-[11px] text-slate-500 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/60 p-2.5 rounded-xl border border-slate-100 dark:border-slate-800 line-clamp-2">
                         {language === 'bn' ? pkg.fullDescriptionBn : pkg.fullDescriptionEn}
                       </p>
                     )}
 
-                    <div className="pt-2 border-t border-slate-100 space-y-2 text-xs">
+                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2 text-xs">
                       <div className="flex justify-between">
-                        <span className="text-slate-500">{t('মূল ফি:', 'Base Price:')}</span>
-                        <strong className="text-base font-mono font-black text-[#102A43]">৳ {pkg.price} BDT</strong>
+                        <span className="text-slate-500 dark:text-slate-400">{t('মূল ফি:', 'Base Price:')}</span>
+                        <strong className="text-base font-mono tabular-nums font-black text-[#102A43] dark:text-[#D4AF37]">৳ {pkg.price} BDT</strong>
                       </div>
 
                       <div className="flex justify-between">
-                        <span className="text-slate-500">{t('মেয়াদ:', 'Validity:')}</span>
-                        <strong>
+                        <span className="text-slate-500 dark:text-slate-400">{t('মেয়াদ:', 'Validity:')}</span>
+                        <strong className="text-slate-900 dark:text-slate-100 tabular-nums">
                           {pkg.validityType === 'days'
                             ? `${pkg.durationDays} Days`
                             : `Exam Date (${formatBarCouncilExamDateDhaka(examDateConfig.targetExamDate, language, false) || t('অঘোষিত', 'Unannounced')})`}
@@ -1505,20 +1519,20 @@ export const AdminPanel: React.FC = () => {
                       </div>
 
                       <div className="flex justify-between">
-                        <span className="text-slate-500">{t('এক্সেস লেভেল:', 'Access:')}</span>
-                        <span className="font-mono text-emerald-700 font-bold">{pkg.accessLevel}</span>
+                        <span className="text-slate-500 dark:text-slate-400">{t('এক্সেস লেভেল:', 'Access:')}</span>
+                        <span className="font-mono text-emerald-700 dark:text-emerald-400 font-bold">{pkg.accessLevel}</span>
                       </div>
                     </div>
                   </div>
 
                   {/* Inline Quick Price / Duration + Full Details Editor */}
-                  <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                  <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
                     {pkg.validityType === 'days' && (
                       <div className="flex items-center gap-1 text-xs">
                         <span className="text-slate-400">Days:</span>
                         <input
                           type="number"
-                          className="w-16 px-1.5 py-1 border rounded text-xs font-mono font-bold"
+                          className="w-16 min-h-[36px] px-1.5 py-1 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded text-xs font-mono tabular-nums font-bold"
                           value={packageDrafts[pkg.id]?.durationDays ?? pkg.durationDays ?? 90}
                           onChange={(e) => {
                             const val = Number(e.target.value);
@@ -1538,7 +1552,7 @@ export const AdminPanel: React.FC = () => {
                       <span className="text-slate-400">৳</span>
                       <input
                         type="number"
-                        className="w-20 px-1.5 py-1 border rounded text-xs font-mono font-bold"
+                        className="w-20 min-h-[36px] px-1.5 py-1 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded text-xs font-mono tabular-nums font-bold"
                         value={packageDrafts[pkg.id]?.price ?? pkg.price}
                         onChange={(e) => {
                           const val = Number(e.target.value);
@@ -1557,7 +1571,7 @@ export const AdminPanel: React.FC = () => {
                       type="button"
                       disabled={savingPackageId === pkg.id}
                       onClick={() => void handleSavePackage(pkg)}
-                      className="px-2.5 py-1 rounded-lg bg-[#102A43] hover:bg-[#243B53] disabled:opacity-60 text-[#D4AF37] text-xs font-bold cursor-pointer shrink-0"
+                      className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#102A43] hover:bg-[#243B53] disabled:opacity-60 text-[#D4AF37] border border-[#D4AF37]/40 text-xs font-bold cursor-pointer shrink-0"
                     >
                       {savingPackageId === pkg.id ? t('সেভ হচ্ছে...', 'Saving...') : t('সেভ', 'Save')}
                     </button>
@@ -1565,7 +1579,7 @@ export const AdminPanel: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => openPackageDetailsEditor(pkg)}
-                      className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[#102A43] text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                      className="min-h-[36px] px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[#102A43] dark:text-slate-100 text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
                     >
                       <Edit className="w-3 h-3" />
                       <span>{t('বিস্তারিত এডিট', 'Edit Details')}</span>
@@ -1584,12 +1598,14 @@ export const AdminPanel: React.FC = () => {
       {/* TAB 2C: Notices & Announcements */}
       {activeTab === 'notices' && isAdmin && <AdminNoticesTab />}
 
+      {activeTab === 'content' && isAdmin && <AdminContentTab />}
+
       {/* TAB 3: Subscribers Ledger (Section 2 requirement) */}
       {activeTab === 'subscribers' && (
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             {/* Filter */}
-            <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-2xl text-xs font-bold">
+            <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-2xl text-xs font-bold">
               {(['all', 'active', 'expired'] as const).map(f => {
                 const now = Date.now();
                 const count = f === 'all'
@@ -1601,8 +1617,8 @@ export const AdminPanel: React.FC = () => {
                   <button
                     key={f}
                     onClick={() => setSubscriberFilter(f)}
-                    className={`px-3 py-1.5 rounded-xl capitalize transition cursor-pointer ${
-                      subscriberFilter === f ? 'bg-white text-[#102A43] shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    className={`min-h-[36px] px-3 py-1.5 rounded-xl capitalize tabular-nums transition cursor-pointer ${
+                      subscriberFilter === f ? 'bg-white dark:bg-slate-900 text-[#102A43] dark:text-[#D4AF37] shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     {f} ({count})
@@ -1620,7 +1636,7 @@ export const AdminPanel: React.FC = () => {
                   placeholder={t('নাম, ফোন বা প্যাকেজে সার্চ...', 'Search student or package...')}
                   value={subscriberSearch}
                   onChange={(e) => setSubscriberSearch(e.target.value)}
-                  className="w-full pl-9 pr-3 py-1.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#102A43]"
+                  className="w-full min-h-[38px] pl-9 pr-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 text-xs focus:ring-2 focus:ring-[#102A43]"
                 />
               </div>
 
@@ -1642,7 +1658,7 @@ export const AdminPanel: React.FC = () => {
                   });
                   setShowEditUserModal(true);
                 }}
-                className="px-3 py-1.5 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] text-xs font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-xs"
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] text-xs font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-xs"
               >
                 <UserCog className="w-3.5 h-3.5" />
                 <span>{t('একটিভ ইউজার এডিট', 'Edit Active User')}</span>
@@ -1650,9 +1666,9 @@ export const AdminPanel: React.FC = () => {
             </div>
           </div>
 
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-xs divide-y divide-slate-100 overflow-hidden">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
             {filteredSubscribers.length === 0 ? (
-              <div className="p-8 text-center text-slate-400 text-xs sm:text-sm">
+              <div className="p-8 text-center text-slate-400 dark:text-slate-500 text-xs sm:text-sm">
                 {t('কোনো সাবস্ক্রিপশন রেকর্ড পাওয়া যায়নি।', 'No subscription records found.')}
               </div>
             ) : (
@@ -1661,31 +1677,31 @@ export const AdminPanel: React.FC = () => {
                 const remainingDays = Math.max(0, Math.ceil((new Date(sub.expiresAt).getTime() - Date.now()) / (1000 * 60 * 60 * 24)));
 
                 return (
-                  <div key={sub.id} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-slate-50 transition">
+                  <div key={sub.id} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
                         <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                          !isExpired ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-rose-100 text-rose-800'
+                          !isExpired ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60' : 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300'
                         }`}>
                           {!isExpired ? 'ACTIVE' : 'EXPIRED'}
                         </span>
-                        <span className="font-bold text-slate-900 text-sm">
+                        <span className="font-bold text-slate-900 dark:text-slate-100 text-sm">
                           {sub.packageNameEn}
                         </span>
-                        <span className="text-xs font-mono font-bold text-slate-500">
+                        <span className="text-xs font-mono tabular-nums font-bold text-slate-500 dark:text-slate-400">
                           ৳ {sub.pricePaid} BDT
                         </span>
                       </div>
 
-                      <div className="flex flex-wrap gap-4 text-xs text-slate-600 pt-1">
+                      <div className="flex flex-wrap gap-4 text-xs text-slate-600 dark:text-slate-300 pt-1">
                         <span>{t('শিক্ষার্থী:', 'Student:')} <strong>{sub.studentName}</strong> ({sub.studentPhone})</span>
-                        <span>{t('পেমেন্ট:', 'Method:')} <strong>{sub.paymentMethod}</strong> (TrxID: <strong className="font-mono text-emerald-700">{sub.transactionId}</strong>)</span>
+                        <span>{t('পেমেন্ট:', 'Method:')} <strong>{sub.paymentMethod}</strong> (TrxID: <strong className="font-mono text-emerald-700 dark:text-emerald-400">{sub.transactionId}</strong>)</span>
                       </div>
 
-                      <div className="flex flex-wrap gap-4 text-xs text-slate-500 pt-0.5">
+                      <div className="flex flex-wrap gap-4 text-xs text-slate-500 dark:text-slate-400 pt-0.5 tabular-nums">
                         <span>{t('সক্রিয়তার তারিখ:', 'Activated:')} {new Date(sub.activatedAt).toLocaleDateString()}</span>
-                        <span>{t('মেয়াদোত্তীর্ণ তারিখ:', 'Expires:')} <strong className="text-slate-800">{new Date(sub.expiresAt).toLocaleString()}</strong></span>
-                        <span className={`font-bold ${remainingDays > 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                        <span>{t('মেয়াদোত্তীর্ণ তারিখ:', 'Expires:')} <strong className="text-slate-800 dark:text-slate-200">{new Date(sub.expiresAt).toLocaleString()}</strong></span>
+                        <span className={`font-bold ${remainingDays > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
                           {remainingDays > 0 ? `(${remainingDays} ${t('দিন বাকি', 'days remaining')})` : t('(মেয়াদ শেষ)', '(Expired)')}
                         </span>
                       </div>
@@ -1711,7 +1727,7 @@ export const AdminPanel: React.FC = () => {
                           });
                           setShowEditUserModal(true);
                         }}
-                        className="px-3.5 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs"
+                        className="min-h-[38px] px-3.5 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs"
                         title={t('এই ইউজারের তথ্য ও সাবস্ক্রিপশন এডিট করুন', 'Edit this user profile & subscription')}
                       >
                         <UserCog className="w-3.5 h-3.5" />
@@ -1731,38 +1747,38 @@ export const AdminPanel: React.FC = () => {
         <div className="space-y-6">
 
           {paymentActionError && (
-            <div className="p-3 rounded-2xl bg-rose-50 border border-rose-300 text-rose-800 text-xs font-semibold flex items-center justify-between">
+            <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800/60 text-rose-800 dark:text-rose-200 text-xs font-semibold flex items-center justify-between">
               <span>{paymentActionError}</span>
-              <button type="button" onClick={() => setPaymentActionError('')} className="p-1 hover:text-rose-950 cursor-pointer">✕</button>
+              <button type="button" onClick={() => setPaymentActionError('')} className="min-h-[32px] min-w-[32px] flex items-center justify-center p-1 hover:text-rose-950 dark:hover:text-rose-100 cursor-pointer">✕</button>
             </div>
           )}
 
           {paymentActionSuccess && (
-            <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs font-semibold flex items-center justify-between">
+            <div className="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200 text-xs font-semibold flex items-center justify-between">
               <span>{paymentActionSuccess}</span>
-              <button type="button" onClick={() => setPaymentActionSuccess('')} className="p-1 hover:text-emerald-950 cursor-pointer">✕</button>
+              <button type="button" onClick={() => setPaymentActionSuccess('')} className="min-h-[32px] min-w-[32px] flex items-center justify-center p-1 hover:text-emerald-950 dark:hover:text-emerald-100 cursor-pointer">✕</button>
             </div>
           )}
 
           {/* Section 4.1: Gateway Numbers Card */}
-          <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-xs">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-xs">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 mb-4">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center">
                   <Settings className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-slate-900 text-base">
+                  <h3 className="font-bold text-slate-900 dark:text-slate-100 text-base">
                     {t('বিকাশ ও নগদ পার্সোনাল নম্বর সেটিংস', 'bKash & Nagad Personal Gateway Numbers')}
                   </h3>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     {t('শিক্ষার্থীদের পেমেন্ট পেজে এই নম্বরদ্বয় ও কপি বাটন প্রদর্শিত হয়।', 'Editable numbers displayed with instant Copy buttons on the student checkout screen.')}
                   </p>
                 </div>
               </div>
 
               {settingsSavedSuccess && (
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 text-xs font-bold">
                   <Check className="w-3.5 h-3.5" />
                   <span>{t('সংরক্ষিত হয়েছে!', 'Saved!')}</span>
                 </div>
@@ -1771,7 +1787,7 @@ export const AdminPanel: React.FC = () => {
 
             <form onSubmit={handleSavePaymentSettings} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1">
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
                   bKash Personal:
                 </label>
                 <input
@@ -1779,12 +1795,12 @@ export const AdminPanel: React.FC = () => {
                   required
                   value={editBkash}
                   onChange={(e) => setEditBkash(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-slate-300 font-mono font-bold text-xs"
+                  className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono tabular-nums font-bold text-xs"
                 />
               </div>
 
               <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1">
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
                   Nagad Personal:
                 </label>
                 <div className="flex gap-2">
@@ -1793,11 +1809,11 @@ export const AdminPanel: React.FC = () => {
                     required
                     value={editNagad}
                     onChange={(e) => setEditNagad(e.target.value)}
-                    className="w-full p-2.5 rounded-xl border border-slate-300 font-mono font-bold text-xs"
+                    className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono tabular-nums font-bold text-xs"
                   />
                   <button
                     type="submit"
-                    className="px-4 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs shrink-0 cursor-pointer flex items-center gap-1"
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs shrink-0 cursor-pointer flex items-center gap-1"
                   >
                     <Save className="w-3.5 h-3.5" />
                     <span>{t('সেভ', 'Save')}</span>
@@ -1808,24 +1824,24 @@ export const AdminPanel: React.FC = () => {
           </div>
 
           {/* Section 4.1B: WhatsApp Official Support Settings Card */}
-          <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-xs">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-xs">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 mb-4">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-xl bg-[#25D366] text-white flex items-center justify-center">
                   <MessageCircle className="w-4 h-4 fill-current" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-slate-900 text-base">
+                  <h3 className="font-bold text-slate-900 dark:text-slate-100 text-base">
                     {t('অফিসিয়াল হোয়াটসঅ্যাপ সাপোর্ট কনফিগারেশন', 'Official WhatsApp Support Settings')}
                   </h3>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     {t('শিক্ষার্থীদের লগইন, ড্যাশবোর্ড, সাবস্ক্রিপশন ও পেমেন্ট পেজের সাপোর্ট বাটন কনফিগার করুন।', 'Configurable contact number & prefilled message for student support buttons across the app.')}
                   </p>
                 </div>
               </div>
 
               {supportSavedSuccess && (
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 text-xs font-bold">
                   <Check className="w-3.5 h-3.5" />
                   <span>{t('সংরক্ষিত হয়েছে!', 'Saved!')}</span>
                 </div>
@@ -1835,7 +1851,7 @@ export const AdminPanel: React.FC = () => {
             <form onSubmit={handleSaveSupportSettings} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="text-xs font-bold text-slate-700 block mb-1">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     {t('হোয়াটসঅ্যাপ নম্বর (WhatsApp Number):', 'WhatsApp Support Number:')}
                   </label>
                   <input
@@ -1844,15 +1860,15 @@ export const AdminPanel: React.FC = () => {
                     value={editWhatsApp}
                     onChange={(e) => setEditWhatsApp(e.target.value)}
                     placeholder="+8801671819027"
-                    className="w-full p-2.5 rounded-xl border border-slate-300 font-mono font-bold text-xs"
+                    className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono tabular-nums font-bold text-xs"
                   />
-                  <span className="text-[10px] text-slate-400 block mt-0.5">
+                  <span className="text-[10px] text-slate-400 dark:text-slate-500 block mt-0.5 tabular-nums">
                     {t('ডিফল্ট: +8801671819027 (আন্তর্জাতিক ফরম্যাট)', 'Default: +8801671819027 (International format)')}
                   </span>
                 </div>
 
                 <div>
-                  <label className="text-xs font-bold text-slate-700 block mb-1">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     {t('সরাসরি চ্যাট লিংক প্রিভিউ (Live Link):', 'Direct WhatsApp Link Preview:')}
                   </label>
                   <div className="flex gap-2">
@@ -1860,13 +1876,13 @@ export const AdminPanel: React.FC = () => {
                       type="text"
                       readOnly
                       value={`https://wa.me/${editWhatsApp.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(editWhatsAppMsg)}`}
-                      className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 font-mono text-[11px] text-slate-600 truncate"
+                      className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 font-mono text-[11px] text-slate-600 dark:text-slate-300 truncate"
                     />
                     <a
                       href={`https://wa.me/${editWhatsApp.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(editWhatsAppMsg)}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shrink-0 flex items-center gap-1"
+                      className="min-h-[40px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shrink-0 flex items-center gap-1"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
                       <span>{t('টেস্ট', 'Test')}</span>
@@ -1876,7 +1892,7 @@ export const AdminPanel: React.FC = () => {
               </div>
 
               <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1">
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
                   {t('প্রি-ফিল্ড সহায়তা বার্তা (Prefilled Support Message):', 'Prefilled WhatsApp Support Message:')}
                 </label>
                 <div className="flex flex-col sm:flex-row gap-2">
@@ -1886,11 +1902,11 @@ export const AdminPanel: React.FC = () => {
                     value={editWhatsAppMsg}
                     onChange={(e) => setEditWhatsAppMsg(e.target.value)}
                     placeholder="Hello Sanad Prep BD Support, I need help with my account or subscription."
-                    className="flex-1 p-2.5 rounded-xl border border-slate-300 text-xs"
+                    className="flex-1 min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 text-xs"
                   />
                   <button
                     type="submit"
-                    className="px-5 py-2.5 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs shrink-0 cursor-pointer flex items-center justify-center gap-1.5"
+                    className="min-h-[40px] px-5 py-2.5 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs shrink-0 cursor-pointer flex items-center justify-center gap-1.5"
                   >
                     <Save className="w-3.5 h-3.5" />
                     <span>{t('হোয়াটসঅ্যাপ সেটিংস সংরক্ষণ', 'Save WhatsApp Settings')}</span>
@@ -1901,13 +1917,13 @@ export const AdminPanel: React.FC = () => {
           </div>
 
           {/* Section 4.2: Strict Verification Warning */}
-          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs sm:text-sm text-amber-900 flex items-start gap-2.5">
-            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+          <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-xs sm:text-sm text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
+            <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
             <div>
-              <p className="font-bold text-amber-950">
+              <p className="font-bold text-amber-950 dark:text-amber-100">
                 {t('কঠোর ম্যানুয়াল যাচাইকরণ নীতি (Strict Manual Verification Policy):', 'Strict Manual Verification Policy:')}
               </p>
-              <p className="mt-0.5 text-xs text-amber-800 leading-relaxed">
+              <p className="mt-0.5 text-xs text-amber-800 dark:text-amber-300 leading-relaxed">
                 {t(
                   'কোনো ভুয়া বা অটোপেমেন্ট ভেরিফিকেশন নেই। প্রতিটি ট্রানজাকশন ব্যাংক বা মার্চেন্ট স্টেটমেন্টের সাথে যাচাই করে অনুমোদন করুন। একই TrxID পুনরাবৃত্তি সম্পূর্ণ নিষিদ্ধ।',
                   'No fake automatic payment claims. Verify incoming funds against your statement. Duplicate TrxID reuse is automatically blocked upon approval.'
@@ -1919,7 +1935,7 @@ export const AdminPanel: React.FC = () => {
           {/* Section 4.3: Payments Ledger */}
           <div className="space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-2xl text-xs font-bold">
+              <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-2xl text-xs font-bold">
                 {(['all', 'pending', 'approved', 'rejected'] as const).map(f => {
                   const count = f === 'all' 
                     ? paymentRequests.length 
@@ -1929,8 +1945,8 @@ export const AdminPanel: React.FC = () => {
                       key={f}
                       type="button"
                       onClick={() => setPaymentFilter(f)}
-                      className={`px-3 py-1.5 rounded-xl transition cursor-pointer capitalize ${
-                        paymentFilter === f ? 'bg-white text-[#102A43] shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                      className={`min-h-[36px] px-3 py-1.5 rounded-xl transition cursor-pointer capitalize tabular-nums ${
+                        paymentFilter === f ? 'bg-white dark:bg-slate-900 text-[#102A43] dark:text-[#D4AF37] shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
                       {f} ({count})
@@ -1946,74 +1962,74 @@ export const AdminPanel: React.FC = () => {
                   placeholder={t('TrxID বা ফোনে সার্চ...', 'Search TrxID or phone...')}
                   value={paymentSearch}
                   onChange={(e) => setPaymentSearch(e.target.value)}
-                  className="w-full pl-9 pr-3 py-1.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#102A43]"
+                  className="w-full min-h-[38px] pl-9 pr-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 text-xs focus:ring-2 focus:ring-[#102A43]"
                 />
               </div>
             </div>
 
-            <div className="bg-white rounded-3xl border border-slate-200 shadow-xs divide-y divide-slate-100 overflow-hidden">
+            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
               {filteredPayments.length === 0 ? (
-                <div className="p-8 text-center text-slate-400 text-xs sm:text-sm">
+                <div className="p-8 text-center text-slate-400 dark:text-slate-500 text-xs sm:text-sm">
                   {t('কোনো পেমেন্ট রিকোয়েস্ট পাওয়া যায়নি।', 'No payment requests found.')}
                 </div>
               ) : (
                 filteredPayments.map(req => (
-                  <div key={req.id} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-slate-50 transition">
+                  <div key={req.id} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
                     <div className="space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider ${
                           req.status === 'approved' 
-                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' 
+                            ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60' 
                             : req.status === 'rejected' 
-                            ? 'bg-rose-100 text-rose-800' 
-                            : 'bg-amber-100 text-amber-900 border border-amber-300 animate-pulse'
+                            ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300' 
+                            : 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-800/60'
                         }`}>
                           {req.status === 'pending' ? '• PENDING' : req.status.toUpperCase()}
                         </span>
 
                         <span className={`px-2 py-0.5 rounded text-xs font-mono font-bold ${
-                          req.method === 'bKash' ? 'bg-[#D12053]/10 text-[#D12053]' : 'bg-[#F7941D]/10 text-[#E2136E]'
+                          req.method === 'bKash' ? 'bg-[#D12053]/10 dark:bg-[#D12053]/20 text-[#D12053] dark:text-[#FF6B93]' : 'bg-[#F7941D]/10 dark:bg-[#F7941D]/20 text-[#E2136E] dark:text-[#FDBB63]'
                         }`}>
                           {req.method}
                         </span>
 
-                        <span className="text-xs text-slate-400">
+                        <span className="text-xs text-slate-400 tabular-nums">
                           {new Date(req.requestedAt).toLocaleString()}
                         </span>
                       </div>
 
-                      <h4 className="font-bold text-slate-900 text-sm sm:text-base">
+                      <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm sm:text-base">
                         {req.packageTitle}
                       </h4>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs text-slate-600 pt-1">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs text-slate-600 dark:text-slate-300 pt-1">
                         <div>
                           <span className="text-slate-400 block text-[10px]">{t('শিক্ষার্থী', 'Student')}</span>
-                          <strong className="text-slate-800">{req.studentName}</strong>
-                          <span className="font-mono text-slate-500 block">{req.studentPhone}</span>
+                          <strong className="text-slate-800 dark:text-slate-200">{req.studentName}</strong>
+                          <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400 block">{req.studentPhone}</span>
                         </div>
                         <div>
                           <span className="text-slate-400 block text-[10px]">{t('প্রেরক নম্বর', 'Sender Mobile')}</span>
-                          <strong className="font-mono text-slate-800">{req.senderNumber}</strong>
+                          <strong className="font-mono tabular-nums text-slate-800 dark:text-slate-200">{req.senderNumber}</strong>
                         </div>
                         <div>
                           <span className="text-slate-400 block text-[10px]">{t('TrxID', 'TrxID')}</span>
-                          <strong className="font-mono text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                          <strong className="font-mono text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 px-1.5 py-0.5 rounded border border-emerald-200 dark:border-emerald-800/60">
                             {req.transactionId}
                           </strong>
                         </div>
                         <div>
                           <span className="text-slate-400 block text-[10px]">{t('পরিশোধিত ফি', 'Amount')}</span>
-                          <div className="flex items-baseline gap-1.5 flex-wrap">
+                          <div className="flex items-baseline gap-1.5 flex-wrap tabular-nums">
                             {req.discountAmount && req.discountAmount > 0 && req.originalPrice && (
                               <span className="text-[11px] text-slate-400 line-through font-mono">
                                 ৳{req.originalPrice}
                               </span>
                             )}
-                            <strong className="text-[#102A43] text-sm">৳ {req.amount} BDT</strong>
+                            <strong className="text-[#102A43] dark:text-[#D4AF37] text-sm">৳ {req.amount} BDT</strong>
                           </div>
                           {(req.discountAmount && req.discountAmount > 0) || req.appliedCouponCode ? (
-                            <span className="text-[10px] font-bold text-emerald-700 block">
+                            <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 block tabular-nums">
                               {req.discountAmount ? `-৳${req.discountAmount} off` : ''} {req.appliedCouponCode ? `(${req.appliedCouponCode})` : ''}
                             </span>
                           ) : null}
@@ -2021,15 +2037,15 @@ export const AdminPanel: React.FC = () => {
                       </div>
 
                       {req.status === 'approved' && req.verifiedAt && (
-                        <div className="text-[11px] text-emerald-700 pt-1 flex items-center gap-1 font-medium">
-                          <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
+                        <div className="text-[11px] text-emerald-700 dark:text-emerald-400 pt-1 flex items-center gap-1 font-medium tabular-nums">
+                          <CheckCircle className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                           <span>Verified by {req.verifiedBy || 'Admin'} at {new Date(req.verifiedAt).toLocaleString()}</span>
                         </div>
                       )}
 
                       {req.status === 'rejected' && (
-                        <div className="text-[11px] text-rose-700 pt-1 flex items-center gap-1 font-medium">
-                          <XCircle className="w-3.5 h-3.5 text-rose-600" />
+                        <div className="text-[11px] text-rose-700 dark:text-rose-400 pt-1 flex items-center gap-1 font-medium">
+                          <XCircle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
                           <span>Rejection reason: {req.rejectionReason}</span>
                         </div>
                       )}
@@ -2041,7 +2057,7 @@ export const AdminPanel: React.FC = () => {
                           type="button"
                           disabled={processingPaymentId === req.id}
                           onClick={() => handleApprovePayment(req.id)}
-                          className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs flex items-center gap-1.5 transition shadow-xs cursor-pointer"
+                          className="min-h-[38px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs flex items-center gap-1.5 transition shadow-xs cursor-pointer"
                         >
                           <CheckCircle className="w-4 h-4" />
                           <span>
@@ -2055,7 +2071,7 @@ export const AdminPanel: React.FC = () => {
                           type="button"
                           disabled={processingPaymentId === req.id}
                           onClick={() => setRejectingPaymentId(req.id)}
-                          className="px-3 py-2 rounded-xl border border-rose-300 text-rose-700 hover:bg-rose-50 disabled:opacity-60 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                          className="min-h-[38px] px-3 py-2 rounded-xl border border-rose-300 dark:border-rose-800/60 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-60 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
                         >
                           <XCircle className="w-4 h-4" />
                           <span>{t('বাতিল (Reject)', 'Reject')}</span>
@@ -2073,41 +2089,41 @@ export const AdminPanel: React.FC = () => {
       {/* TAB 5: Single-Active-Session & Security (Section 5 requirement) */}
       {activeTab === 'sessions' && (
         <div className="space-y-6">
-          <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-xs space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center">
                   <Smartphone className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-slate-900 text-base">
+                  <h3 className="font-bold text-slate-900 dark:text-slate-100 text-base">
                     {t('একাউন্ট শেয়ারিং রোধ ও সিঙ্গেল একটিভ সেশন ব্যবস্থাপনা', 'Account Sharing Protection & Single-Active-Session')}
                   </h3>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     {t('একই একাউন্টে একসাথে একাধিক ডিভাইস থেকে লগইন রোধ করা হয়।', 'Strict enforcement of 1 active authenticated session per student.')}
                   </p>
                 </div>
               </div>
 
               <span className={`px-3 py-1 rounded-full text-xs font-bold ${
-                isSessionRevoked ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'
+                isSessionRevoked ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300' : 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
               }`}>
                 {isSessionRevoked ? 'SESSION REVOKED' : 'SESSION ACTIVE'}
               </span>
             </div>
 
             {/* Current Session Info */}
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-2">
+            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 space-y-2">
               <div className="flex justify-between">
-                <span className="text-slate-500">Active Session ID:</span>
-                <span className="font-mono font-bold">{currentSession?.sessionId || 'None'}</span>
+                <span className="text-slate-500 dark:text-slate-400">Active Session ID:</span>
+                <span className="font-mono font-bold text-slate-900 dark:text-slate-100">{currentSession?.sessionId || 'None'}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Bound Student Account:</span>
-                <span className="font-bold">{currentUser.name} ({currentUser.email})</span>
+                <span className="text-slate-500 dark:text-slate-400">Bound Student Account:</span>
+                <span className="font-bold text-slate-900 dark:text-slate-100">{currentUser.name} ({currentUser.email})</span>
               </div>
               <div className="flex justify-between items-center pt-1">
-                <span className="text-slate-500">{t('ইউজার অ্যাকশন:', 'User Actions:')}</span>
+                <span className="text-slate-500 dark:text-slate-400">{t('ইউজার অ্যাকশন:', 'User Actions:')}</span>
                 <button
                   type="button"
                   onClick={() => {
@@ -2125,27 +2141,27 @@ export const AdminPanel: React.FC = () => {
                     });
                     setShowEditUserModal(true);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] font-bold text-xs transition cursor-pointer"
+                  className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37]/40 font-bold text-xs transition cursor-pointer"
                 >
                   <UserCog className="w-3.5 h-3.5" />
                   <span>{t('এই ইউজারের প্রোফাইল, সাবস্ক্রিপশন ও সেশন এডিট করুন', 'Edit Profile, Subscription & Session')}</span>
                 </button>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Client / Device:</span>
-                <span className="font-mono">{currentSession?.deviceInfo || 'Standard Web Browser'}</span>
+                <span className="text-slate-500 dark:text-slate-400">Client / Device:</span>
+                <span className="font-mono text-slate-800 dark:text-slate-200">{currentSession?.deviceInfo || 'Standard Web Browser'}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Session Status:</span>
-                <span className={`font-bold ${isSessionRevoked ? 'text-rose-600' : 'text-emerald-700'}`}>
+                <span className="text-slate-500 dark:text-slate-400">Session Status:</span>
+                <span className={`font-bold ${isSessionRevoked ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'}`}>
                   {isSessionRevoked ? 'Revoked (Multi-Device Protection Active)' : 'Active & Protected'}
                 </span>
               </div>
             </div>
 
             {/* Session Recovery Controls */}
-            <div className="p-4 rounded-2xl border border-slate-200 space-y-3">
-              <h4 className="font-bold text-xs uppercase tracking-wider text-slate-700">
+            <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3">
+              <h4 className="font-bold text-xs uppercase tracking-wider text-slate-700 dark:text-slate-300">
                 {t('সক্রিয় সেশন নিয়ন্ত্রণ (Single-Device Session Enforcement):', 'Active Session Controls:')}
               </h4>
 
@@ -2153,7 +2169,7 @@ export const AdminPanel: React.FC = () => {
                 <button
                   type="button"
                   onClick={recoverSession}
-                  className="px-4 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] font-bold text-xs transition cursor-pointer flex items-center gap-1.5"
+                  className="min-h-[38px] px-4 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37]/40 font-bold text-xs transition cursor-pointer flex items-center gap-1.5"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>{t('সেশন রিকভার / নতুন ফ্রেশ লগইন (Recover Session)', 'Re-Establish Active Session')}</span>
@@ -2161,7 +2177,7 @@ export const AdminPanel: React.FC = () => {
               </div>
 
               {isSessionRevoked && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 text-xs">
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800/60 text-rose-800 dark:text-rose-200 text-xs">
                   <strong>সতর্কতা:</strong> বর্তমান সেশনটি বাতিল করা হয়েছে। নিরাপদ সেশন পুনঃস্থাপন না করা পর্যন্ত পেইড টেস্ট শুরু বা উত্তর জমা নেওয়া হবে না।
                 </div>
               )}
@@ -2193,14 +2209,14 @@ export const AdminPanel: React.FC = () => {
                   placeholder={t('ধারা, বিষয় বা প্রশ্নে সার্চ করুন...', 'Search questions...')}
                   value={questionSearch}
                   onChange={(e) => setQuestionSearch(e.target.value)}
-                  className="w-full pl-9 pr-4 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#102A43]"
+                  className="w-full min-h-[38px] pl-9 pr-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 text-xs focus:ring-2 focus:ring-[#102A43]"
                 />
               </div>
 
               <select
                 value={subjectFilter}
                 onChange={(e) => setSubjectFilter(e.target.value)}
-                className="py-2 px-3 rounded-xl border border-slate-300 text-xs bg-white font-semibold"
+                className="min-h-[38px] py-2 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs font-semibold"
               >
                 <option value="all">{t('সকল বিষয়', 'All Subjects')}</option>
                 {subjects.map(s => (
@@ -2216,7 +2232,7 @@ export const AdminPanel: React.FC = () => {
                   void reloadAdminQuestions();
                 }}
                 disabled={adminQuestionsState.status === 'loading'}
-                className="px-3 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                className="min-h-[38px] px-3 py-2 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
                 title={t('D1 এজ ক্যাশ থেকে প্রশ্ন সম্ভার রিফ্রেশ করুন', 'Refresh Question Bank from D1 Edge Cache')}
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${adminQuestionsState.status === 'loading' ? 'animate-spin' : ''}`} />
@@ -2242,7 +2258,7 @@ export const AdminPanel: React.FC = () => {
                       setIsSyncingEdgeCache(false);
                     }
                   }}
-                  className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#102A43] border border-slate-300 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                  className="min-h-[38px] px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[#102A43] dark:text-[#D4AF37] border border-slate-300 dark:border-slate-700 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
                   title={t('Firestore থেকে D1 Edge Cache সিঙ্ক করুন', 'Sync D1 Edge Cache from Firestore')}
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isSyncingEdgeCache ? 'animate-spin' : ''}`} />
@@ -2257,7 +2273,7 @@ export const AdminPanel: React.FC = () => {
                   setAdminSelectedQuestionIds(Array.from(adminCheckedQuestions));
                   setShowAdminCreateExamModal(true);
                 }}
-                className="px-3.5 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs flex items-center gap-1.5 transition cursor-pointer shadow-xs"
+                className="min-h-[38px] px-3.5 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs flex items-center gap-1.5 transition cursor-pointer shadow-xs tabular-nums"
               >
                 <Sparkles className="w-4 h-4 text-[#D4AF37]" />
                 <span>
@@ -2270,7 +2286,7 @@ export const AdminPanel: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowBulkImportModal(true)}
-                className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs flex items-center gap-1.5 transition cursor-pointer shadow-xs"
+                className="min-h-[38px] px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs flex items-center gap-1.5 transition cursor-pointer shadow-xs"
                 title={t('সিএসভি ফাইলের মাধ্যমে বাল্ক প্রশ্ন আপলোড করুন', 'Bulk import multiple questions from a CSV file')}
               >
                 <FileSpreadsheet className="w-4 h-4 text-emerald-100" />
@@ -2280,7 +2296,7 @@ export const AdminPanel: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowAddQuestionModal(true)}
-                className="px-3.5 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                className="min-h-[38px] px-3.5 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 <span>{t('নতুন প্রশ্ন যোগ', 'Add Question')}</span>
@@ -2288,8 +2304,8 @@ export const AdminPanel: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs">
-            <div className="font-semibold text-slate-700">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-2xl text-xs">
+            <div className="font-semibold text-slate-700 dark:text-slate-300 tabular-nums">
               {t(
                 `মোট ${adminQuestionsPageData.total} টি প্রশ্ন (D1 এজ ক্যাশ) • পৃষ্ঠা ${currentAdminPage} / ${totalAdminPages}`,
                 `Total ${adminQuestionsPageData.total} questions (D1 Edge Cache) • Page ${currentAdminPage} / ${totalAdminPages}`
@@ -2308,7 +2324,7 @@ export const AdminPanel: React.FC = () => {
                     offset: prevOffset
                   });
                 }}
-                className="px-3 py-1 rounded-lg bg-white border border-slate-300 text-slate-700 font-bold disabled:opacity-40 hover:bg-slate-100 cursor-pointer"
+                className="min-h-[36px] px-3 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold disabled:opacity-40 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
               >
                 {t('পূর্ববর্তী', 'Previous')}
               </button>
@@ -2324,7 +2340,7 @@ export const AdminPanel: React.FC = () => {
                     offset: nextOffset
                   });
                 }}
-                className="px-3 py-1 rounded-lg bg-white border border-slate-300 text-slate-700 font-bold disabled:opacity-40 hover:bg-slate-100 cursor-pointer"
+                className="min-h-[36px] px-3 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold disabled:opacity-40 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
               >
                 {t('পরবর্তী', 'Next')}
               </button>
@@ -2332,8 +2348,8 @@ export const AdminPanel: React.FC = () => {
           </div>
 
           {adminQuestionsState.status === 'loading' && (
-            <div className="p-4 bg-sky-50 border border-sky-200 rounded-2xl flex items-center gap-3 text-xs text-sky-900 font-semibold">
-              <RefreshCw className="w-4 h-4 text-sky-700 animate-spin shrink-0" />
+            <div className="p-4 bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800/60 rounded-2xl flex items-center gap-3 text-xs text-sky-900 dark:text-sky-200 font-semibold">
+              <RefreshCw className="w-4 h-4 text-sky-700 dark:text-sky-400 animate-spin shrink-0" />
               <span>
                 {t(
                   'D1 এজ ক্যাশ থেকে অনুমোদিত প্রশ্ন সম্ভার লোড হচ্ছে...',
@@ -2346,13 +2362,13 @@ export const AdminPanel: React.FC = () => {
           {adminQuestionsState.status === 'error' && (
             <div
               role="alert"
-              className="p-5 bg-rose-50 border-2 border-rose-300 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs"
+              className="p-5 bg-rose-50 dark:bg-rose-950/40 border-2 border-rose-300 dark:border-rose-800/60 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs"
             >
               <div className="flex items-start gap-3">
-                <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h4 className="font-black text-rose-900 text-sm">
+                    <h4 className="font-black text-rose-900 dark:text-rose-200 text-sm">
                       {adminQuestionsState.errorCategory === 'auth' || adminQuestionsState.errorCategory === 'forbidden'
                         ? t('প্রশ্ন সম্ভার অনুমোদন ত্রুটি (Authentication / Permission Error)', 'Question Bank Authorization Error')
                         : adminQuestionsState.errorCategory === 'quota'
@@ -2360,13 +2376,13 @@ export const AdminPanel: React.FC = () => {
                         : t('ব্যাকএন্ড বা D1 ক্যাশ থেকে প্রশ্ন সম্ভার লোড করা যায়নি', 'Failed to Load Question Bank from Backend')}
                     </h4>
                     {(adminQuestionsState.httpStatus !== undefined || adminQuestionsState.errorCode) && (
-                      <span className="px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 font-mono text-[11px] font-bold">
+                      <span className="px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-900/50 text-rose-800 dark:text-rose-200 font-mono tabular-nums text-[11px] font-bold">
                         {adminQuestionsState.httpStatus ? `HTTP ${adminQuestionsState.httpStatus}` : ''}
                         {adminQuestionsState.errorCode ? ` • ${adminQuestionsState.errorCode}` : ''}
                       </span>
                     )}
                   </div>
-                  <p className="text-rose-800 font-medium">
+                  <p className="text-rose-800 dark:text-rose-300 font-medium">
                     {adminQuestionsState.errorMessage ||
                       t(
                         'প্রশ্ন সম্ভার লোড করার সময় ব্যাকএন্ড ত্রুটি ঘটেছে। দয়া করে আবার চেষ্টা করুন।',
@@ -2380,7 +2396,7 @@ export const AdminPanel: React.FC = () => {
                 onClick={() => {
                   void reloadAdminQuestions();
                 }}
-                className="px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs flex items-center gap-1.5 shrink-0 transition cursor-pointer"
+                className="min-h-[38px] px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs flex items-center gap-1.5 shrink-0 transition cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>{t('পুনরায় চেষ্টা করুন', 'Retry Load')}</span>
@@ -2389,15 +2405,15 @@ export const AdminPanel: React.FC = () => {
           )}
 
           {adminCheckedQuestions.size > 0 && (
-            <div className="p-3 bg-amber-50 border border-amber-300 rounded-2xl flex items-center justify-between text-xs animate-in fade-in">
-              <span className="font-bold text-[#102A43]">
+            <div className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800/60 rounded-2xl flex flex-wrap items-center justify-between gap-2 text-xs animate-in fade-in">
+              <span className="font-bold text-[#102A43] dark:text-[#D4AF37] tabular-nums">
                 {t(`মোট নির্বাচিত প্রশ্ন: ${adminCheckedQuestions.size} টি`, `Total Selected: ${adminCheckedQuestions.size} questions`)}
               </span>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setAdminCheckedQuestions(new Set())}
-                  className="px-3 py-1 bg-white border border-slate-300 rounded-lg text-slate-700 font-bold hover:bg-slate-100 cursor-pointer"
+                  className="min-h-[34px] px-3 py-1 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200 font-bold hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
                 >
                   {t('সিলেকশন বাতিল', 'Clear')}
                 </button>
@@ -2408,7 +2424,7 @@ export const AdminPanel: React.FC = () => {
                     setAdminSelectedQuestionIds(Array.from(adminCheckedQuestions));
                     setShowAdminCreateExamModal(true);
                   }}
-                  className="px-4 py-1.5 bg-[#102A43] text-[#D4AF37] font-bold rounded-lg shadow-xs hover:bg-[#243B53] cursor-pointer"
+                  className="min-h-[34px] px-4 py-1.5 bg-[#102A43] text-[#D4AF37] border border-[#D4AF37]/40 font-bold rounded-lg shadow-xs hover:bg-[#243B53] cursor-pointer"
                 >
                   {t('মডেল টেস্ট তৈরি করুন ও পরীক্ষা নিন', 'Create Model Test & Host Exam')}
                 </button>
@@ -2422,12 +2438,12 @@ export const AdminPanel: React.FC = () => {
             adminQuestionsPageData.questions.length === 0 &&
             subjectFilter === 'all' &&
             questionSearch.trim() === '' && (
-              <div className="bg-white rounded-3xl border border-slate-200 p-8 text-center space-y-3">
+              <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-8 text-center space-y-3">
                 <FileQuestion className="w-10 h-10 text-amber-500 mx-auto" />
-                <h4 className="font-black text-slate-900 text-base">
+                <h4 className="font-black text-slate-900 dark:text-slate-100 text-base">
                   {t('D1 প্রশ্ন সম্ভার ক্যাশ এখনও খালি (০টি প্রশ্ন)', 'D1 Question Bank Cache is Currently Empty (0 Questions)')}
                 </h4>
-                <p className="text-xs text-slate-600 max-w-lg mx-auto">
+                <p className="text-xs text-slate-600 dark:text-slate-400 max-w-lg mx-auto">
                   {t(
                     'D1 এজ ক্যাশে কোনো প্রশ্ন পাওয়া যায়নি। নতুন প্রশ্ন যোগ করুন অথবা Firestore থেকে D1 ক্যাশ সিঙ্ক বাটনে ক্লিক করুন।',
                     'No questions were found in D1 edge cache. Add questions manually or click Sync D1 Cache to populate from Firestore.'
@@ -2438,7 +2454,7 @@ export const AdminPanel: React.FC = () => {
                   onClick={() => {
                     void reloadAdminQuestions();
                   }}
-                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#102A43] font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[38px] px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[#102A43] dark:text-[#D4AF37] font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>{t('পুনরায় যাচাই করুন', 'Check Again')}</span>
@@ -2449,17 +2465,17 @@ export const AdminPanel: React.FC = () => {
           {adminQuestionsState.status !== 'loading' &&
             filteredQuestions.length === 0 &&
             (subjectFilter !== 'all' || questionSearch.trim() !== '') && (
-              <div className="bg-white rounded-3xl border border-slate-200 p-6 text-center text-xs text-slate-600 font-semibold">
+              <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 text-center text-xs text-slate-600 dark:text-slate-400 font-semibold">
                 {t('সার্চ বা ফিল্টারের সাথে মিলে এমন কোনো প্রশ্ন পাওয়া যায়নি।', 'No questions match your current search or subject filter.')}
               </div>
             )}
 
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-xs divide-y divide-slate-100 overflow-hidden">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
             {filteredQuestions.map((q) => {
               const sub = subjects.find(s => s.id === q.subjectId);
               const isChecked = adminCheckedQuestions.has(q.id);
               return (
-                <div key={q.id} className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4 hover:bg-slate-50 transition">
+                <div key={q.id} className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
                   <div className="flex items-start gap-3 max-w-3xl">
                     <input
                       type="checkbox"
@@ -2476,26 +2492,26 @@ export const AdminPanel: React.FC = () => {
                     />
                     <div className="space-y-1.5">
                       <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-[#102A43] bg-slate-100 px-2 py-0.5 rounded">
+                      <span className="font-mono text-xs font-bold text-[#102A43] dark:text-[#D4AF37] bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded">
                         {sub?.code || 'LAW'}
                       </span>
                       {q.legalReference && (
-                        <span className="text-[11px] font-mono text-slate-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                        <span className="text-[11px] font-mono text-slate-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded border border-amber-200 dark:border-amber-800/60">
                           {q.legalReference}
                         </span>
                       )}
-                      <span className="text-[10px] uppercase font-bold text-slate-500">
+                      <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">
                         {q.difficulty}
                       </span>
                     </div>
 
-                    <h4 className="font-bold text-slate-900 text-sm leading-snug">
+                    <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm leading-snug">
                       {language === 'bn' ? q.questionBn : q.questionEn}
                     </h4>
 
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
                       {t('সঠিক উত্তর:', 'Correct Ans:')}{' '}
-                      <strong className="text-emerald-700">
+                      <strong className="text-emerald-700 dark:text-emerald-400">
                         {q.correctOptionIndex !== undefined ? q.optionsBn[q.correctOptionIndex] : '—'}
                       </strong>
                     </p>
@@ -2515,7 +2531,7 @@ export const AdminPanel: React.FC = () => {
                           setAdminActionSuccess(t('প্রশ্ন মুছে ফেলা হয়েছে।', 'Question deleted.'));
                         }
                       }}
-                      className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 border border-rose-200 transition cursor-pointer"
+                      className="min-h-[36px] min-w-[36px] flex items-center justify-center p-2 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 transition cursor-pointer"
                       title="Delete Question"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -2545,7 +2561,7 @@ export const AdminPanel: React.FC = () => {
         <div className="space-y-6">
           
           {/* Dedicated Question Bank Test Creator Callout (User Requirement) */}
-          <div className="bg-gradient-to-r from-amber-500/10 via-[#102A43]/5 to-transparent rounded-3xl p-6 border-2 border-[#D4AF37] shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-5">
+          <div className="bg-gradient-to-r from-amber-500/10 via-[#102A43]/5 to-transparent dark:from-amber-500/15 dark:via-slate-900 dark:to-slate-900 rounded-3xl p-6 border-2 border-[#D4AF37] shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-5">
             <div className="flex items-start gap-4">
               <div className="w-12 h-12 rounded-2xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center shrink-0 shadow-sm mt-0.5">
                 <Sparkles className="w-6 h-6 text-[#D4AF37]" />
@@ -2555,14 +2571,14 @@ export const AdminPanel: React.FC = () => {
                   <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-[#102A43] text-[#D4AF37] uppercase">
                     ADMIN EXAM BUILDER
                   </span>
-                  <span className="text-xs font-bold text-[#102A43]">
+                  <span className="text-xs font-bold text-[#102A43] dark:text-[#D4AF37] tabular-nums">
                     {t('৩,০০০+ প্রশ্নের সমৃদ্ধ সংগ্রহশালা', '3,000+ Question Repository')}
                   </span>
                 </div>
-                <h3 className="text-base sm:text-lg font-black text-[#102A43]">
+                <h3 className="text-base sm:text-lg font-black text-[#102A43] dark:text-slate-100">
                   {t('প্রশ্ন সম্ভার থেকে নিজের মতো করে মডেল টেস্ট তৈরি করুন ও পরীক্ষা নিন', 'Create Model Tests from Question Bank & Conduct Exams')}
                 </h3>
-                <p className="text-xs sm:text-sm text-slate-600 max-w-xl">
+                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 max-w-xl">
                   {t(
                     'প্রশ্ন সম্ভার থেকে প্রশ্ন বাছাই করুন অথবা আইনভিত্তিক প্রশ্ন সংখ্যা (১০/২৫/৫০/১০০), নেগেটিভ মার্কিং ও সময় নির্ধারণ করে কাস্টম মডেল টেস্ট তৈরি করুন এবং শিক্ষার্থীদের জন্য পরীক্ষা চালু করুন।',
                     'Curate model tests using the question repository, customize rules and negative marking, and conduct exams for candidates.'
@@ -2579,7 +2595,7 @@ export const AdminPanel: React.FC = () => {
                   setAdminCreateExamContext(undefined);
                   setShowAdminCreateExamModal(true);
                 }}
-                className="px-5 py-3 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-black text-xs sm:text-sm transition flex items-center gap-2 cursor-pointer shadow-sm"
+                className="min-h-[42px] px-5 py-3 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-black text-xs sm:text-sm transition flex items-center gap-2 cursor-pointer shadow-sm"
               >
                 <Plus className="w-4 h-4 text-[#D4AF37]" />
                 <span>{t('প্রশ্ন সম্ভার থেকে মডেল টেস্ট তৈরি করুন', 'Create Model Test')}</span>
@@ -2588,15 +2604,15 @@ export const AdminPanel: React.FC = () => {
           </div>
 
           {/* Header & Re-sync */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-3xl border border-slate-200 shadow-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs">
             <div>
               <span className="text-xs font-bold text-[#D4AF37] uppercase tracking-wider bg-[#102A43] px-3 py-1 rounded-full">
                 Sanad Prep BD • {t('মডেল টেস্ট প্রশাসন', 'Model Test Administration')}
               </span>
-              <h3 className="font-black text-slate-900 text-lg sm:text-xl mt-2">
+              <h3 className="font-black text-slate-900 dark:text-slate-100 text-lg sm:text-xl mt-2">
                 {t('বার কাউন্সিল স্পেশাল মডেল টেস্ট ও লাইভ পরীক্ষা নিয়ন্ত্রণ', 'Special Model Tests & Live Exam Launcher')}
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 {t('অ্যাডমিন প্যানেল থেকে যেকোনো সংখ্যক মডেল টেস্ট তৈরি, শিডিউল ও লাইভ চালু বা বন্ধ করুন।', 'Create, schedule, and activate or deactivate any number of model tests on demand.')}
               </p>
             </div>
@@ -2609,7 +2625,7 @@ export const AdminPanel: React.FC = () => {
                   setAdminCreateExamContext(undefined);
                   setShowAdminCreateExamModal(true);
                 }}
-                className="px-4 py-2.5 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] text-xs font-bold transition flex items-center gap-1.5 shrink-0 cursor-pointer shadow-xs"
+                className="min-h-[40px] px-4 py-2.5 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] text-xs font-bold transition flex items-center gap-1.5 shrink-0 cursor-pointer shadow-xs"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>{t('নতুন মডেল টেস্ট তৈরি', 'Create Test')}</span>
@@ -2627,7 +2643,7 @@ export const AdminPanel: React.FC = () => {
                     setAdminActionSuccess(res.message);
                   }
                 }}
-                className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#102A43] border border-slate-300 text-xs font-bold transition flex items-center gap-1.5 shrink-0 cursor-pointer"
+                className="min-h-[40px] px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[#102A43] dark:text-slate-200 border border-slate-300 dark:border-slate-700 text-xs font-bold transition flex items-center gap-1.5 shrink-0 cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>{t('ডিফল্ট টেস্ট সিঙ্ক', 'Sync Baseline Tests')}</span>
@@ -2637,53 +2653,52 @@ export const AdminPanel: React.FC = () => {
 
           {/* Stats Bar */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">{t('মোট মডেল টেস্ট', 'Total Model Tests')}</span>
-              <p className="text-2xl font-black text-[#102A43] mt-1">{exams.filter(e => !e.isDeleted && e.type === 'full_mock').length} {t('টি', '')}</p>
+              <p className="text-2xl font-black text-[#102A43] dark:text-slate-100 mt-1 tabular-nums">{exams.filter(e => !e.isDeleted && e.type === 'full_mock').length} {t('টি', '')}</p>
             </div>
 
-            <div className="bg-white p-4 rounded-2xl border border-emerald-200 shadow-xs bg-emerald-50/30">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 block flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-emerald-200 dark:border-emerald-800/60 shadow-xs bg-emerald-50/30 dark:bg-emerald-950/20">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 block flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
                 <span>{t('বর্তমানে চালু আছে', 'Active / Live Now')}</span>
               </span>
-              <p className="text-2xl font-black text-emerald-800 mt-1">
+              <p className="text-2xl font-black text-emerald-800 dark:text-emerald-400 mt-1 tabular-nums">
                 {exams.filter(e => !e.isDeleted && e.type === 'full_mock' && e.isActive).length} {t('টি', '')}
               </p>
             </div>
 
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">{t('বন্ধ / ড্রাফট টেস্ট', 'Inactive / Scheduled')}</span>
-              <p className="text-2xl font-black text-slate-700 mt-1">
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">{t('বন্ধ / ড্রাফট টেস্ট', 'Inactive / Scheduled')}</span>
+              <p className="text-2xl font-black text-slate-700 dark:text-slate-300 mt-1 tabular-nums">
                 {exams.filter(e => !e.isDeleted && e.type === 'full_mock' && !e.isActive).length} {t('টি', '')}
               </p>
             </div>
 
-            <div className="bg-white p-4 rounded-2xl border border-amber-200 shadow-xs bg-amber-50/30">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800 block">{t('সবার জন্য ফ্রি', 'Free For All')}</span>
-              <p className="text-2xl font-black text-[#102A43] mt-1">
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-amber-200 dark:border-amber-800/60 shadow-xs bg-amber-50/30 dark:bg-amber-950/20">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300 block">{t('সবার জন্য ফ্রি', 'Free For All')}</span>
+              <p className="text-2xl font-black text-[#102A43] dark:text-[#D4AF37] mt-1 tabular-nums">
                 {exams.filter(e => !e.isDeleted && e.type === 'full_mock' && !e.isPaid).length} {t('টি', '')}
               </p>
             </div>
           </div>
 
           {/* Policy Guide Banner */}
-          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-3">
-            <Sparkles className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+          <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-3">
+            <Sparkles className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
             <div className="space-y-1">
-              <p className="font-bold text-amber-950">
+              <p className="font-bold text-amber-950 dark:text-amber-100">
                 {t('পরীক্ষা চালু ও প্রদর্শন বিধি (Exam Visibility & Launching Rules):', 'Exam Visibility & Launching Rules:')}
               </p>
-              <ul className="list-disc list-inside space-y-0.5 text-xs text-amber-800">
-                <li>{t('মডেল টেস্ট ০১ সবসময় ফ্রি হিসেবে সকল শিক্ষার্থী দেখতে পারবে।', 'Model Test 01 is always visible to everyone as a free demo.')}</li>
-                <li>{t('পেইড মডেল টেস্টগুলো শুধুমাত্র তখন প্রো শিক্ষার্থীদের সামনে আসবে যখন অ্যাডমিন তা "পরীক্ষা চালু করুন" দিয়ে সক্রিয় করবেন।', 'Paid model tests appear on students\' dashboards ONLY when activated by the Admin.')}</li>
+              <ul className="list-disc list-inside space-y-0.5 text-xs text-amber-800 dark:text-amber-300">
+                <li>{t('সক্রিয় করা মডেল টেস্টগুলো প্রো সাবস্ক্রাইবার এবং সক্রিয় ৩-দিনের ফ্রি ট্রায়াল শিক্ষার্থীদের জন্য উন্মুক্ত হবে।', 'Activated model tests are accessible to active subscribers and students within their 3-day free trial.')}</li>
                 <li>{t('কোনো মডেল টেস্ট Delete করলে তা তালিকা থেকে সরে যাবে, তবে পূর্ববর্তী পরীক্ষার্থীদের ইতিহাস ও লিডারবোর্ড সংরক্ষিত থাকবে।', 'Soft-deleting a model test hides it from active lists while preserving existing candidate exam history and leaderboard entries.')}</li>
               </ul>
             </div>
           </div>
 
           {/* Search & Filters */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
             <div className="flex flex-wrap items-center gap-1.5">
               {(['all', 'active', 'inactive', 'free', 'paid'] as const).map(f => {
                 const activeNonDeleted = exams.filter(e => !e.isDeleted);
@@ -2702,10 +2717,10 @@ export const AdminPanel: React.FC = () => {
                     key={f}
                     type="button"
                     onClick={() => setExamFilter(f)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
+                    className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer tabular-nums ${
                       examFilter === f 
-                        ? 'bg-[#102A43] text-[#D4AF37]' 
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        ? 'bg-[#102A43] dark:bg-[#D4AF37] text-[#D4AF37] dark:text-[#102A43]' 
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                     }`}
                   >
                     <span>
@@ -2715,7 +2730,7 @@ export const AdminPanel: React.FC = () => {
                       {f === 'free' && t('ফ্রি', 'Free')}
                       {f === 'paid' && t('পেইড', 'Paid')}
                     </span>
-                    <span className="px-1.5 py-0.2 rounded-full bg-black/10 text-[10px] font-mono">
+                    <span className="px-1.5 py-0.2 rounded-full bg-black/10 dark:bg-white/10 text-[10px] font-mono">
                       {count}
                     </span>
                   </button>
@@ -2730,7 +2745,7 @@ export const AdminPanel: React.FC = () => {
                 value={examSearch}
                 onChange={e => setExamSearch(e.target.value)}
                 placeholder={t('মডেল টেস্ট খুঁজুন (যেমন: ০১)...', 'Search tests...')}
-                className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:border-[#102A43]"
+                className="w-full min-h-[38px] pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-[#102A43]"
               />
             </div>
           </div>
@@ -2758,10 +2773,10 @@ export const AdminPanel: React.FC = () => {
                 return (
                   <div 
                     key={ex.id} 
-                    className={`p-5 rounded-2xl bg-white border shadow-xs flex flex-col justify-between transition-all ${
+                    className={`p-5 rounded-2xl bg-white dark:bg-slate-900 border shadow-xs flex flex-col justify-between transition-all ${
                       isLive 
-                        ? 'border-emerald-300 ring-1 ring-emerald-200' 
-                        : 'border-slate-200 opacity-90'
+                        ? 'border-emerald-300 dark:border-emerald-700/70 ring-1 ring-emerald-200 dark:ring-emerald-800/40' 
+                        : 'border-slate-200 dark:border-slate-800 opacity-90'
                     }`}
                   >
                     <div>
@@ -2770,55 +2785,55 @@ export const AdminPanel: React.FC = () => {
                         <div className="flex items-center gap-2">
                           <span className={`text-[11px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1.5 ${
                             isLive 
-                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' 
-                              : 'bg-slate-100 text-slate-600 border border-slate-200'
+                              ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800/60' 
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
                           }`}>
-                            <span className={`w-2 h-2 rounded-full ${isLive ? 'bg-emerald-600 animate-pulse' : 'bg-slate-400'}`}></span>
+                            <span className={`w-2 h-2 rounded-full ${isLive ? 'bg-emerald-600 dark:bg-emerald-400' : 'bg-slate-400'}`}></span>
                             <span>{isLive ? t('পরীক্ষা চালু আছে (LIVE)', 'ACTIVE / LIVE') : t('পরীক্ষা বন্ধ (INACTIVE)', 'INACTIVE')}</span>
                           </span>
 
                           <span className={`font-bold px-2.5 py-1 rounded-full text-[11px] border ${
                             ex.isPaid 
-                              ? 'bg-amber-100 text-amber-900 border-amber-300' 
-                              : 'bg-blue-100 text-blue-900 border-blue-200'
+                              ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border-amber-300 dark:border-amber-800/60' 
+                              : 'bg-blue-100 dark:bg-blue-950/60 text-blue-900 dark:text-blue-300 border-blue-200 dark:border-blue-800/60'
                           }`}>
                             {ex.isPaid ? 'PRO ONLY (পেইড)' : 'FREE (ফ্রি)'}
                           </span>
                         </div>
 
-                        <span className="text-xs font-mono font-semibold text-slate-500 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-100">
+                        <span className="text-xs font-mono tabular-nums font-semibold text-slate-500 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-100 dark:border-slate-700">
                           {ex.durationMinutes} {t('মিনিট', 'mins')}
                         </span>
                       </div>
 
                       {/* Title & Desc */}
-                      <h4 className="font-bold text-slate-900 text-base mb-1">
+                      <h4 className="font-bold text-slate-900 dark:text-slate-100 text-base mb-1">
                         {language === 'bn' ? ex.titleBn : ex.titleEn}
                       </h4>
-                      <p className="text-xs text-slate-500 mb-3 line-clamp-2">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mb-3 line-clamp-2">
                         {language === 'bn' ? ex.descriptionBn : ex.descriptionEn}
                       </p>
 
                       {/* Scheduled / Live Date Section */}
-                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 mb-4 text-xs space-y-2">
+                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 mb-4 text-xs space-y-2">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-slate-500 flex items-center gap-1.5">
-                            <Calendar className="w-3.5 h-3.5 text-[#102A43]" />
+                          <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                            <Calendar className="w-3.5 h-3.5 text-[#102A43] dark:text-[#D4AF37]" />
                             <span>{t('লাইভ / প্রকাশের তারিখ (এশিয়া/ঢাকা):', 'Live / Publication Date (Asia/Dhaka):')}</span>
                           </span>
-                          <strong className="font-mono text-slate-800 text-right">
+                          <strong className="font-mono tabular-nums text-slate-800 dark:text-slate-200 text-right">
                             {formatModelTestScheduledDateDhaka(ex.liveDate || ex.scheduledDate, language) ||
                               (isLive ? t('লাইভ হয়েছে', 'Live Now') : t('তারিখ নির্ধারিত নয়', 'Not Scheduled'))}
                           </strong>
                         </div>
 
                         {isEditingDate && (
-                          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200">
+                          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200 dark:border-slate-700">
                             <input
                               type="date"
                               value={scheduledDateInput}
                               onChange={e => setScheduledDateInput(e.target.value)}
-                              className="p-1.5 text-xs rounded-lg border border-slate-300 bg-white grow font-mono"
+                              className="min-h-[34px] p-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 grow font-mono tabular-nums"
                             />
                             <button
                               type="button"
@@ -2831,7 +2846,7 @@ export const AdminPanel: React.FC = () => {
                                 }
                                 setEditingExamDateId(null);
                               }}
-                              className="px-3 py-1.5 bg-[#102A43] text-[#D4AF37] font-bold text-xs rounded-lg cursor-pointer"
+                              className="min-h-[34px] px-3 py-1.5 bg-[#102A43] text-[#D4AF37] font-bold text-xs rounded-lg cursor-pointer"
                             >
                               {t('সংরক্ষণ', 'Save')}
                             </button>
@@ -2848,7 +2863,7 @@ export const AdminPanel: React.FC = () => {
                                   setScheduledDateInput('');
                                   setEditingExamDateId(null);
                                 }}
-                                className="px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 font-bold text-xs rounded-lg cursor-pointer"
+                                className="min-h-[34px] px-2.5 py-1.5 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-bold text-xs rounded-lg cursor-pointer"
                               >
                                 {t('মুছুন', 'Clear')}
                               </button>
@@ -2856,7 +2871,7 @@ export const AdminPanel: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => setEditingExamDateId(null)}
-                              className="px-2 py-1.5 text-slate-500 hover:text-slate-700 text-xs"
+                              className="min-h-[34px] px-2 py-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 text-xs cursor-pointer"
                             >
                               {t('বাতিল', 'Cancel')}
                             </button>
@@ -2866,8 +2881,8 @@ export const AdminPanel: React.FC = () => {
                     </div>
 
                     {/* Action Controls */}
-                    <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <div className="flex items-center gap-3 text-slate-600">
+                    <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-3 text-slate-600 dark:text-slate-300 tabular-nums">
                         <span>{t('প্রশ্ন:', 'MCQs:')} <strong>{ex.questionIds?.length || 100}</strong></span>
                         <span>{t('নেগেটিভ:', 'Neg:')} <strong>-{ex.negativeMarkRatio ?? 0.25}</strong></span>
                       </div>
@@ -2883,9 +2898,9 @@ export const AdminPanel: React.FC = () => {
                               setAdminActionError(res.error || t('পরীক্ষার স্ট্যাটাস পরিবর্তন ব্যর্থ হয়েছে।', 'Failed to update exam status.'));
                             }
                           }}
-                          className={`px-3 py-1.5 rounded-xl font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shadow-xs ${
+                          className={`min-h-[36px] px-3 py-1.5 rounded-xl font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shadow-xs ${
                             isLive
-                              ? 'bg-rose-100 hover:bg-rose-200 text-rose-800 border border-rose-300'
+                              ? 'bg-rose-100 dark:bg-rose-950/60 hover:bg-rose-200 dark:hover:bg-rose-900/60 text-rose-800 dark:text-rose-300 border border-rose-300 dark:border-rose-800/60'
                               : 'bg-emerald-600 hover:bg-emerald-700 text-white'
                           }`}
                           title={isLive ? t('পরীক্ষা বন্ধ করুন', 'Deactivate') : t('পরীক্ষা চালু করুন', 'Activate')}
@@ -2901,7 +2916,7 @@ export const AdminPanel: React.FC = () => {
                             setEditingExamDateId(ex.id);
                             setScheduledDateInput(ex.scheduledDate || getTodayDateInputDhaka());
                           }}
-                          className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs border border-slate-300 cursor-pointer flex items-center gap-1"
+                          className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs border border-slate-300 dark:border-slate-700 cursor-pointer flex items-center gap-1"
                           title={t('তারিখ পরিবর্তন করুন', 'Edit Date')}
                         >
                           <Calendar className="w-3.5 h-3.5" />
@@ -2919,7 +2934,7 @@ export const AdminPanel: React.FC = () => {
                               setAdminActionError(res.error || t('পরীক্ষার এক্সেস আপডেট ব্যর্থ হয়েছে।', 'Failed to update exam tier.'));
                             }
                           }}
-                          className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-[#102A43] hover:text-[#D4AF37] border border-slate-300 transition cursor-pointer"
+                          className="min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-[#102A43] hover:text-[#D4AF37] border border-slate-300 dark:border-slate-700 transition cursor-pointer"
                           title={ex.isPaid ? t('ফ্রি করে দিন', 'Make Free') : t('পেইড করে দিন', 'Make Paid')}
                         >
                           {ex.isPaid ? t('ফ্রি করুন', 'Make Free') : t('পেইড করুন', 'Make Paid')}
@@ -2928,17 +2943,12 @@ export const AdminPanel: React.FC = () => {
                         {/* Soft Delete Exam (preserves attempts, results, history, leaderboard) */}
                         <button
                           type="button"
-                          disabled={ex.id === 'exam_model_test_01' || !ex.isPaid}
                           onClick={() => {
                             setAdminActionError('');
                             setPendingDeleteExam(ex);
                           }}
-                          className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1"
-                          title={
-                            ex.id === 'exam_model_test_01' || !ex.isPaid
-                              ? t('ফ্রি ডেমো মডেল টেস্ট মুছে ফেলা যাবে না', 'Free Demo Model Test cannot be deleted')
-                              : t('মডেল টেস্ট মুছুন (ইতিহাস সংরক্ষিত থাকবে)', 'Delete Model Test (History Preserved)')
-                          }
+                          className="min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-bold bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800/60 transition cursor-pointer flex items-center gap-1"
+                          title={t('মডেল টেস্ট মুছুন (ইতিহাস সংরক্ষিত থাকবে)', 'Delete Model Test (History Preserved)')}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                           <span>{t('মুছুন', 'Delete')}</span>
@@ -2954,16 +2964,16 @@ export const AdminPanel: React.FC = () => {
 
       {/* TAB 8: Audit Logs */}
       {activeTab === 'audit' && (
-        <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-xs space-y-4">
-          <h3 className="font-bold text-slate-900 text-sm uppercase tracking-wider">{t('সিস্টেম ও অ্যাডমিন অডিট কার্যতালিকা', 'System Audit Trail')}</h3>
-          <div className="divide-y divide-slate-100 text-xs">
+        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-4">
+          <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm uppercase tracking-wider">{t('সিস্টেম ও অ্যাডমিন অডিট কার্যতালিকা', 'System Audit Trail')}</h3>
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
             {auditLogs.map(log => (
               <div key={log.id} className="py-2.5 flex items-start justify-between gap-4">
                 <div>
-                  <span className="font-mono font-bold text-[#102A43] block mb-0.5">{log.action}</span>
-                  <span className="text-slate-600">{log.details}</span>
+                  <span className="font-mono font-bold text-[#102A43] dark:text-[#D4AF37] block mb-0.5">{log.action}</span>
+                  <span className="text-slate-600 dark:text-slate-300">{log.details}</span>
                 </div>
-                <span className="text-slate-400 text-[11px] shrink-0 font-mono">
+                <span className="text-slate-400 text-[11px] shrink-0 font-mono tabular-nums">
                   {new Date(log.timestamp).toLocaleTimeString()}
                 </span>
               </div>
@@ -2974,26 +2984,30 @@ export const AdminPanel: React.FC = () => {
 
       {/* Rejection Modal */}
       {rejectingPaymentId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-              <h3 className="font-bold text-rose-700 text-base flex items-center gap-2">
-                <XCircle className="w-5 h-5 text-rose-600" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-xs">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 dark:border-slate-800">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 mb-4">
+              <h3 className="font-bold text-rose-700 dark:text-rose-400 text-base flex items-center gap-2">
+                <XCircle className="w-5 h-5 text-rose-600 dark:text-rose-400" />
                 <span>{t('পেমেন্ট রিকোয়েস্ট বাতিলকরণ', 'Reject Payment Request')}</span>
               </h3>
-              <button onClick={() => setRejectingPaymentId(null)} className="text-slate-400 hover:text-slate-600">
+              <button
+                type="button"
+                onClick={() => setRejectingPaymentId(null)}
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <p className="text-xs text-slate-600 mb-3">
+            <p className="text-xs text-slate-600 dark:text-slate-300 mb-3">
               {t('বাতিল করার কারণ উল্লেখ করুন (শিক্ষার্থী এই কারণটি দেখতে পারবেন):', 'State the reason for rejection:')}
             </p>
 
             <select
               value={rejectionReasonInput}
               onChange={(e) => setRejectionReasonInput(e.target.value)}
-              className="w-full p-2.5 rounded-xl border border-slate-300 text-xs bg-white mb-4"
+              className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 mb-4 focus:outline-none focus:ring-2 focus:ring-rose-500/30"
             >
               <option value="ভুল ট্রানজাকশন আইডি (TrxID Not Found)">ভুল ট্রানজাকশন আইডি (TrxID Not Found)</option>
               <option value="পরিশোধিত টাকার পরিমাণ অপর্যাপ্ত (Amount Mismatch)">পরিশোধিত টাকার পরিমাণ অপর্যাপ্ত (Amount Mismatch)</option>
@@ -3006,7 +3020,7 @@ export const AdminPanel: React.FC = () => {
                 type="button"
                 disabled={Boolean(processingPaymentId)}
                 onClick={() => setRejectingPaymentId(null)}
-                className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold disabled:opacity-60 cursor-pointer"
+                className="min-h-[38px] px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold disabled:opacity-60 cursor-pointer transition"
               >
                 {t('বাতিল', 'Cancel')}
               </button>
@@ -3014,7 +3028,7 @@ export const AdminPanel: React.FC = () => {
                 type="button"
                 disabled={Boolean(processingPaymentId)}
                 onClick={handleConfirmReject}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold cursor-pointer"
+                className="min-h-[38px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold cursor-pointer transition"
               >
                 {processingPaymentId ? t('বাতিল হচ্ছে...', 'Rejecting...') : t('বাতিল নিশ্চিত করুন', 'Confirm Reject')}
               </button>
@@ -3025,29 +3039,33 @@ export const AdminPanel: React.FC = () => {
 
       {/* Add Question Modal */}
       {showAddQuestionModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl border border-slate-100 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-6">
-              <h3 className="text-lg font-bold text-slate-900">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-xs">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl border border-slate-100 dark:border-slate-800 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 mb-6">
+              <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
                 {t('নতুন প্রশ্ন যোগ করুন (Add Question)', 'Add New Exam Question')}
               </h3>
-              <button onClick={() => setShowAddQuestionModal(false)} className="text-slate-400 hover:text-slate-600 font-bold text-sm">
-                ✕
+              <button
+                type="button"
+                onClick={() => setShowAddQuestionModal(false)}
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold text-sm transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
               </button>
             </div>
 
             <form onSubmit={handleCreateQuestion} className="space-y-4 text-xs sm:text-sm">
               {questionModalError && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-semibold text-xs">
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 font-semibold text-xs">
                   {questionModalError}
                 </div>
               )}
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">{t('বিষয় (Subject)', 'Subject')}</label>
+                <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">{t('বিষয় (Subject)', 'Subject')}</label>
                 <select
                   value={newSubjectId}
                   onChange={(e) => setNewSubjectId(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-slate-300 bg-white"
+                  className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                 >
                   {subjects.map(s => (
                     <option key={s.id} value={s.id}>{s.nameBn} ({s.code})</option>
@@ -3056,21 +3074,21 @@ export const AdminPanel: React.FC = () => {
               </div>
 
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">{t('প্রশ্ন (বাংলায়)', 'Question Text (Bangla)')}</label>
+                <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">{t('প্রশ্ন (বাংলায়)', 'Question Text (Bangla)')}</label>
                 <textarea
                   rows={2}
                   required
                   value={newQuestionBn}
                   onChange={(e) => setNewQuestionBn(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-slate-300"
+                  className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   placeholder="যেমন: দেওয়ানী কার্যবিধির কত ধারায় সহজাত ক্ষমতা..."
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {[0, 1, 2, 3].map((optIdx) => (
                   <div key={optIdx}>
-                    <label className="font-semibold text-slate-700 block mb-1">
+                    <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                       {t(`অপশন ${['ক', 'খ', 'গ', 'ঘ'][optIdx]}`, `Option ${['A', 'B', 'C', 'D'][optIdx]}`)}
                     </label>
                     <input
@@ -3082,19 +3100,19 @@ export const AdminPanel: React.FC = () => {
                         next[optIdx] = e.target.value;
                         setNewOptionsBn(next);
                       }}
-                      className="w-full p-2 rounded-xl border border-slate-300"
+                      className="w-full min-h-[40px] p-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                     />
                   </div>
                 ))}
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">{t('সঠিক অপশন নির্বাচন', 'Correct Option')}</label>
+                  <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">{t('সঠিক অপশন নির্বাচন', 'Correct Option')}</label>
                   <select
                     value={newCorrectOptionIndex}
                     onChange={(e) => setNewCorrectOptionIndex(parseInt(e.target.value, 10))}
-                    className="w-full p-2 rounded-xl border border-slate-300 bg-white"
+                    className="w-full min-h-[40px] p-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   >
                     {[0, 1, 2, 3].map((idx) => (
                       <option key={idx} value={idx}>
@@ -3105,60 +3123,60 @@ export const AdminPanel: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">{t('আইনগত ধারা / সূত্র', 'Statutory Section / Ref')}</label>
+                  <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">{t('আইনগত ধারা / সূত্র', 'Statutory Section / Ref')}</label>
                   <input
                     type="text"
                     value={newLegalReference}
                     onChange={(e) => setNewLegalReference(e.target.value)}
                     placeholder="যেমন: Section 151, CPC 1908"
-                    className="w-full p-2 rounded-xl border border-slate-300"
+                    className="w-full min-h-[40px] p-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">{t('আইনগত ব্যাখ্যা (Explanation)', 'Explanation')}</label>
+                <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">{t('আইনগত ব্যাখ্যা (Explanation)', 'Explanation')}</label>
                 <textarea
                   rows={2}
                   value={newExplanationBn}
                   onChange={(e) => setNewExplanationBn(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-slate-300"
+                  className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   placeholder="সঠিক উত্তরের আইনি যুক্তি ও ব্যাখ্যা..."
                 />
               </div>
 
-              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
+              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={newIsDemoSample}
                   onChange={(e) => setNewIsDemoSample(e.target.checked)}
-                  className="mt-0.5 rounded border-slate-300 text-[#102A43] focus:ring-[#102A43]"
+                  className="mt-0.5 w-4 h-4 rounded border-slate-300 dark:border-slate-600 accent-[#102A43] dark:accent-[#D4AF37]"
                 />
-                <span className="text-xs text-slate-700">
-                  <strong className="block text-[#102A43]">
-                    {t('ফ্রি ডেমো স্যাম্পল হিসেবে যুক্ত করুন (ঐচ্ছিক)', 'Include in Free Demo Sample Pool (Optional)')}
+                <span className="text-xs text-slate-700 dark:text-slate-300">
+                  <strong className="block text-[#102A43] dark:text-[#D4AF37]">
+                    {t('নমুনা অনুশীলন প্রশ্ন হিসেবে যুক্ত করুন (ঐচ্ছিক)', 'Include in Practice Sample Pool (Optional)')}
                   </strong>
-                  <span className="text-[11px] text-slate-500">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
                     {t(
-                      'ডিফল্টভাবে নতুন প্রশ্ন পেইড প্রশ্নব্যাংকে (Pro) যুক্ত হয়। কেবল ফ্রি ট্রায়ালের জন্য নির্বাচিত প্রশ্নে টিক দিন।',
-                      'By default, newly created questions belong to the paid question bank (isDemoSample: false).'
+                      'ডিফল্টভাবে নতুন প্রশ্ন মূল প্রশ্নব্যাংকে যুক্ত হয় (isDemoSample: false)। কেবল স্যাম্পল পুলে রাখতে চাইলে টিক দিন।',
+                      'By default, newly created questions belong to the standard question bank (isDemoSample: false).'
                     )}
                   </span>
                 </span>
               </label>
 
-              <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
+              <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setShowAddQuestionModal(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-bold"
+                  className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold cursor-pointer transition"
                 >
                   {t('বাতিল', 'Cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={isSavingQuestion}
-                  className="px-5 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] disabled:opacity-60 text-[#D4AF37] border border-[#D4AF37] font-bold"
+                  className="min-h-[40px] px-5 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] disabled:opacity-60 text-[#D4AF37] border border-[#D4AF37] font-bold cursor-pointer transition"
                 >
                   {isSavingQuestion ? t('সংরক্ষণ হচ্ছে...', 'Saving...') : t('সংরক্ষণ করুন', 'Save Question')}
                 </button>
@@ -3201,22 +3219,22 @@ export const AdminPanel: React.FC = () => {
       {/* Full Package Details Editor Modal */}
       {editingPackage && pkgDetailsForm && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 dark:bg-slate-950/85 backdrop-blur-xs overflow-y-auto"
           onClick={() => {
             setEditingPackage(null);
             setPkgDetailsForm(null);
           }}
         >
           <div
-            className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto space-y-4 text-xs"
+            className="bg-white dark:bg-slate-900 rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 dark:border-slate-800 max-h-[90vh] overflow-y-auto space-y-4 text-xs"
             onClick={e => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div>
-                <span className="text-[10px] font-mono font-bold uppercase text-slate-400">
+                <span className="text-[10px] font-mono font-bold uppercase text-slate-400 dark:text-slate-500">
                   {t('অপরিবর্তনীয় ক্যাননিকাল আইডি:', 'Immutable Canonical ID:')} {editingPackage.id}
                 </span>
-                <h3 className="text-lg font-black text-[#102A43]">
+                <h3 className="text-lg font-black text-[#102A43] dark:text-slate-100">
                   {t('প্যাকেজের নাম ও বিস্তারিত সম্পাদনা', 'Edit Package Name & Details')}
                 </h3>
               </div>
@@ -3226,14 +3244,14 @@ export const AdminPanel: React.FC = () => {
                   setEditingPackage(null);
                   setPkgDetailsForm(null);
                 }}
-                className="p-1.5 rounded-full hover:bg-slate-100 text-slate-500 cursor-pointer"
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-pointer transition"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {pkgDetailsError && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 font-semibold">
+              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200 font-semibold">
                 {pkgDetailsError}
               </div>
             )}
@@ -3241,7 +3259,7 @@ export const AdminPanel: React.FC = () => {
             <form onSubmit={handleSavePackageDetails} className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     {t('প্যাকেজ নাম (বাংলা) [২-৮০ অক্ষর]', 'Package Name (Bangla) [2-80 chars]')}
                   </label>
                   <input
@@ -3251,11 +3269,11 @@ export const AdminPanel: React.FC = () => {
                     maxLength={80}
                     value={pkgDetailsForm.nameBn}
                     onChange={e => setPkgDetailsForm(f => f && ({ ...f, nameBn: e.target.value }))}
-                    className="w-full p-2.5 rounded-xl border border-slate-300 text-xs"
+                    className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     {t('প্যাকেজ নাম (ইংরেজি) [২-৮০ অক্ষর]', 'Package Name (English) [2-80 chars]')}
                   </label>
                   <input
@@ -3265,14 +3283,14 @@ export const AdminPanel: React.FC = () => {
                     maxLength={80}
                     value={pkgDetailsForm.nameEn}
                     onChange={e => setPkgDetailsForm(f => f && ({ ...f, nameEn: e.target.value }))}
-                    className="w-full p-2.5 rounded-xl border border-slate-300 text-xs"
+                    className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     {t('সংক্ষিপ্ত ট্যাগলাইন (বাংলা)', 'Short Tagline (Bangla)')}
                   </label>
                   <input
@@ -3280,11 +3298,11 @@ export const AdminPanel: React.FC = () => {
                     maxLength={240}
                     value={pkgDetailsForm.taglineBn}
                     onChange={e => setPkgDetailsForm(f => f && ({ ...f, taglineBn: e.target.value }))}
-                    className="w-full p-2.5 rounded-xl border border-slate-300 text-xs"
+                    className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     {t('সংক্ষিপ্ত ট্যাগলাইন (ইংরেজি)', 'Short Tagline (English)')}
                   </label>
                   <input
@@ -3292,14 +3310,14 @@ export const AdminPanel: React.FC = () => {
                     maxLength={240}
                     value={pkgDetailsForm.taglineEn}
                     onChange={e => setPkgDetailsForm(f => f && ({ ...f, taglineEn: e.target.value }))}
-                    className="w-full p-2.5 rounded-xl border border-slate-300 text-xs"
+                    className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     {t('বিস্তারিত বিবরণ (বাংলা)', 'Full Description (Bangla)')}
                   </label>
                   <textarea
@@ -3307,11 +3325,11 @@ export const AdminPanel: React.FC = () => {
                     maxLength={2000}
                     value={pkgDetailsForm.fullDescriptionBn}
                     onChange={e => setPkgDetailsForm(f => f && ({ ...f, fullDescriptionBn: e.target.value }))}
-                    className="w-full p-2.5 rounded-xl border border-slate-300 text-xs"
+                    className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     {t('বিস্তারিত বিবরণ (ইংরেজি)', 'Full Description (English)')}
                   </label>
                   <textarea
@@ -3319,77 +3337,77 @@ export const AdminPanel: React.FC = () => {
                     maxLength={2000}
                     value={pkgDetailsForm.fullDescriptionEn}
                     onChange={e => setPkgDetailsForm(f => f && ({ ...f, fullDescriptionEn: e.target.value }))}
-                    className="w-full p-2.5 rounded-xl border border-slate-300 text-xs"
+                    className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     {t('সুবিধাসমূহ — প্রতি লাইনে একটি (বাংলা)', 'Features — 1 per line (Bangla)')}
                   </label>
                   <textarea
                     rows={4}
                     value={pkgDetailsForm.featuresBnText}
                     onChange={e => setPkgDetailsForm(f => f && ({ ...f, featuresBnText: e.target.value }))}
-                    className="w-full p-2.5 rounded-xl border border-slate-300 text-xs"
+                    className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     {t('সুবিধাসমূহ — প্রতি লাইনে একটি (ইংরেজি)', 'Features — 1 per line (English)')}
                   </label>
                   <textarea
                     rows={4}
                     value={pkgDetailsForm.featuresEnText}
                     onChange={e => setPkgDetailsForm(f => f && ({ ...f, featuresEnText: e.target.value }))}
-                    className="w-full p-2.5 rounded-xl border border-slate-300 text-xs"
+                    className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">{t('ব্যাজ (বাংলা)', 'Badge (Bn)')}</label>
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">{t('ব্যাজ (বাংলা)', 'Badge (Bn)')}</label>
                   <input
                     type="text"
                     maxLength={60}
                     value={pkgDetailsForm.badgeBn}
                     onChange={e => setPkgDetailsForm(f => f && ({ ...f, badgeBn: e.target.value }))}
-                    className="w-full p-2 rounded-xl border border-slate-300 text-xs"
+                    className="w-full min-h-[38px] p-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">{t('ব্যাজ (ইংরেজি)', 'Badge (En)')}</label>
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">{t('ব্যাজ (ইংরেজি)', 'Badge (En)')}</label>
                   <input
                     type="text"
                     maxLength={60}
                     value={pkgDetailsForm.badgeEn}
                     onChange={e => setPkgDetailsForm(f => f && ({ ...f, badgeEn: e.target.value }))}
-                    className="w-full p-2 rounded-xl border border-slate-300 text-xs"
+                    className="w-full min-h-[38px] p-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">{t('ক্রম (Order)', 'Display Order')}</label>
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">{t('ক্রম (Order)', 'Display Order')}</label>
                   <input
                     type="number"
                     min={1}
                     max={99}
                     value={pkgDetailsForm.displayOrder}
                     onChange={e => setPkgDetailsForm(f => f && ({ ...f, displayOrder: Number(e.target.value) }))}
-                    className="w-full p-2 rounded-xl border border-slate-300 font-mono text-xs"
+                    className="w-full min-h-[38px] p-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono tabular-nums text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">{t('মূল ফি (৳)', 'Base Price (৳)')}</label>
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">{t('মূল ফি (৳)', 'Base Price (৳)')}</label>
                   <input
                     type="number"
                     min={1}
                     required
                     value={pkgDetailsForm.price}
                     onChange={e => setPkgDetailsForm(f => f && ({ ...f, price: Number(e.target.value) }))}
-                    className="w-full p-2 rounded-xl border border-slate-300 font-mono font-bold text-xs"
+                    className="w-full min-h-[38px] p-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono font-bold tabular-nums text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   />
                 </div>
               </div>
@@ -3397,54 +3415,54 @@ export const AdminPanel: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center pt-1">
                 {editingPackage.validityType === 'days' && (
                   <div>
-                    <label className="font-bold text-slate-700 block mb-1">{t('মেয়াদ (দিন)', 'Duration (Days)')}</label>
+                    <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">{t('মেয়াদ (দিন)', 'Duration (Days)')}</label>
                     <input
                       type="number"
                       min={1}
                       max={3650}
                       value={pkgDetailsForm.durationDays}
                       onChange={e => setPkgDetailsForm(f => f && ({ ...f, durationDays: Number(e.target.value) }))}
-                      className="w-full p-2 rounded-xl border border-slate-300 font-mono text-xs"
+                      className="w-full min-h-[38px] p-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono tabular-nums text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                     />
                   </div>
                 )}
 
-                <label className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer pt-2">
+                <label className="flex items-center gap-2 font-bold text-slate-700 dark:text-slate-300 cursor-pointer pt-2">
                   <input
                     type="checkbox"
                     checked={pkgDetailsForm.isActive}
                     onChange={e => setPkgDetailsForm(f => f && ({ ...f, isActive: e.target.checked }))}
-                    className="w-4 h-4 accent-[#102A43]"
+                    className="w-4 h-4 accent-[#102A43] dark:accent-[#D4AF37]"
                   />
                   <span>{t('প্যাকেজ সক্রিয় (Active / Visible)', 'Package Active / Visible')}</span>
                 </label>
 
-                <label className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer pt-2">
+                <label className="flex items-center gap-2 font-bold text-slate-700 dark:text-slate-300 cursor-pointer pt-2">
                   <input
                     type="checkbox"
                     checked={pkgDetailsForm.popular}
                     onChange={e => setPkgDetailsForm(f => f && ({ ...f, popular: e.target.checked }))}
-                    className="w-4 h-4 accent-[#102A43]"
+                    className="w-4 h-4 accent-[#102A43] dark:accent-[#D4AF37]"
                   />
                   <span>{t('জনপ্রিয় হাইলাইট (Popular)', 'Highlight as Popular')}</span>
                 </label>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => {
                     setEditingPackage(null);
                     setPkgDetailsForm(null);
                   }}
-                  className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-bold cursor-pointer"
+                  className="min-h-[38px] px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold cursor-pointer transition"
                 >
                   {t('বাতিল', 'Cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={savingPackageDetails}
-                  className="px-5 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] disabled:opacity-50 text-[#D4AF37] border border-[#D4AF37] font-bold flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[38px] px-5 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] disabled:opacity-50 text-[#D4AF37] border border-[#D4AF37] font-bold flex items-center gap-1.5 cursor-pointer transition"
                 >
                   <Save className="w-3.5 h-3.5" />
                   <span>{savingPackageDetails ? t('সংরক্ষণ হচ্ছে...', 'Saving...') : t('বিস্তারিত সংরক্ষণ করুন', 'Save Package Details')}</span>
@@ -3458,29 +3476,29 @@ export const AdminPanel: React.FC = () => {
       {/* Model Test Soft Delete Confirmation Modal */}
       {pendingDeleteExam && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 dark:bg-slate-950/85 backdrop-blur-xs"
           onClick={() => !deletingExam && setPendingDeleteExam(null)}
         >
           <div
-            className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4"
+            className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4"
             onClick={e => e.stopPropagation()}
           >
             <div className="flex items-start gap-3">
-              <div className="w-11 h-11 rounded-2xl bg-rose-50 text-rose-600 border border-rose-200 flex items-center justify-center shrink-0">
+              <div className="w-11 h-11 rounded-2xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800/60 flex items-center justify-center shrink-0">
                 <Trash2 className="w-5 h-5" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-base font-black text-[#102A43]">
+                <h3 className="text-base font-black text-[#102A43] dark:text-slate-100">
                   {t('মডেল টেস্ট অপসারণ নিশ্চিত করুন', 'Confirm Model Test Removal')}
                 </h3>
-                <p className="text-xs font-bold text-slate-700">
+                <p className="text-xs font-bold text-slate-700 dark:text-slate-300">
                   {language === 'bn' ? pendingDeleteExam.titleBn : pendingDeleteExam.titleEn}
                 </p>
               </div>
             </div>
 
-            <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed space-y-1.5">
-              <p className="font-bold text-amber-950">
+            <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200 leading-relaxed space-y-1.5">
+              <p className="font-bold text-amber-950 dark:text-amber-100">
                 {t('নিরাপদ সফট-ডিলিট (Safe Soft Delete):', 'Safe Soft-Delete Guarantee:')}
               </p>
               <p>
@@ -3496,7 +3514,7 @@ export const AdminPanel: React.FC = () => {
                 type="button"
                 disabled={deletingExam}
                 onClick={() => setPendingDeleteExam(null)}
-                className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold cursor-pointer disabled:opacity-50"
+                className="min-h-[38px] px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer disabled:opacity-50 transition"
               >
                 {t('বাতিল', 'Cancel')}
               </button>
@@ -3525,7 +3543,7 @@ export const AdminPanel: React.FC = () => {
                     setDeletingExam(false);
                   }
                 }}
-                className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[38px] px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>

@@ -9,7 +9,10 @@ import {
   Lock,
   History,
   BookOpen,
-  Heart
+  Heart,
+  PenTool,
+  Scale,
+  Library
 } from 'lucide-react';
 
 export const SubjectsView: React.FC = () => {
@@ -73,16 +76,16 @@ export const SubjectsView: React.FC = () => {
       {/* Title */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <span className="text-xs font-bold text-[#D4AF37] uppercase tracking-wider bg-[#102A43] px-3 py-1 rounded-full">
-            Sanad Prep BD • {t('সিলেবাস কাঠামো ও অগ্রগতি', 'Syllabus Framework & Progress')}
+          <span className="text-xs font-bold text-[#102A43] dark:text-[#D4AF37] uppercase tracking-wider">
+            Sanad Prep BD · {t('সিলেবাস কাঠামো ও অগ্রগতি', 'Syllabus Framework & Progress')}
           </span>
-          <h1 className="text-2xl sm:text-3xl font-black text-[#102A43] tracking-tight mt-3">
+          <h1 className="text-2xl sm:text-3xl font-black text-[#102A43] dark:text-white tracking-tight mt-1">
             {t(
               'বার কাউন্সিল নির্ধারিত বিষয়ভিত্তিক অনুশীলন ও অগ্রগতি',
               'Bar Council Statutory Subjects Practice & Progress'
             )}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
             {t(
               'সিলেবাসের ৭টি মূল আইনের প্রতিটি প্রশ্নের অনুশীলন স্থিতি ও প্রগ্রেস বার পর্যবেক্ষণ করুন',
               'Practice every published question and track completion across all 7 Bar Council statutory subjects'
@@ -94,7 +97,7 @@ export const SubjectsView: React.FC = () => {
           <button
             type="button"
             onClick={() => setActiveScreen('favourites')}
-            className="px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-xs"
+            className="px-4 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-xs"
           >
             <Heart className="w-4 h-4 fill-current" />
             <span>{t('প্রিয় প্রশ্ন', 'Favourites')}</span>
@@ -114,27 +117,24 @@ export const SubjectsView: React.FC = () => {
 
       {/* Paid Subscription Requirement Banner when Subject Practice is locked */}
       {!canPracticeSubjects && (
-        <div className="bg-gradient-to-r from-amber-500/10 via-[#102A43]/5 to-transparent rounded-3xl p-6 border-2 border-[#D4AF37] shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="bg-gradient-to-r from-amber-500/10 via-[#102A43]/5 to-transparent dark:from-amber-950/30 dark:via-slate-900 dark:to-slate-900 rounded-3xl p-6 border-2 border-[#D4AF37] shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5">
             <div className="w-12 h-12 rounded-2xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center shrink-0 shadow-sm mt-0.5">
               <Lock className="w-6 h-6 text-[#D4AF37]" />
             </div>
             <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-[#102A43] text-[#D4AF37]">
-                  PAID FEATURE
-                </span>
-                <span className="text-xs font-bold text-amber-900">
-                  {t('পেইড সাবস্ক্রিপশন প্রয়োজন', 'Subscription Required')}
+              <div className="flex items-center gap-2 text-xs font-bold">
+                <span className="text-[#102A43] dark:text-[#D4AF37]">
+                  {t('পেইড সাবস্ক্রিপশন ফিচার', 'Paid Subscription Required')}
                 </span>
               </div>
-              <h3 className="text-base sm:text-lg font-black text-[#102A43]">
+              <h3 className="text-base sm:text-lg font-black text-[#102A43] dark:text-white">
                 {t(
                   'সিলেবাস কাঠামো: ৭টি মূল আইনের বিষয়ভিত্তিক অনুশীলন',
                   'Syllabus Framework: 7 Core Statutory Subjects Practice'
                 )}
               </h3>
-              <p className="text-xs sm:text-sm text-slate-600">
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
                 {getPackageAccessDenialMessage('subjectPractice', language, isProSubscribed)}
               </p>
             </div>
@@ -227,29 +227,29 @@ export const SubjectsView: React.FC = () => {
       </div>
 
       {/* Bar Council Marks Allocation Guide */}
-      <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-2xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center font-black text-lg">
+          <div className="w-12 h-12 rounded-2xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center font-black text-lg tabular-nums">
             100
           </div>
           <div>
-            <span className="text-xs text-slate-500 uppercase font-semibold block">
+            <span className="text-xs text-slate-500 dark:text-slate-400 uppercase font-semibold block">
               {t('মোট পূর্ণমান', 'Total Bar Council Marks')}
             </span>
-            <span className="text-sm sm:text-base font-bold text-[#102A43]">
+            <span className="text-sm sm:text-base font-bold text-[#102A43] dark:text-white">
               {t('১০০ টি নৈর্ব্যক্তিক প্রশ্ন (এমসিকিউ)', '100 Multiple Choice Questions')}
             </span>
           </div>
         </div>
 
-        <div className="flex items-center gap-3 text-xs text-slate-600">
-          <span className="px-3 py-1.5 bg-slate-100 rounded-lg font-semibold text-slate-800">
+        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 dark:text-slate-300">
+          <span className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 rounded-lg font-semibold text-slate-800 dark:text-slate-200">
             <strong>+১.০০</strong> {t('সঠিক উত্তর', 'per correct')}
           </span>
-          <span className="px-3 py-1.5 bg-rose-50 text-rose-700 rounded-lg font-semibold border border-rose-200">
+          <span className="px-3 py-1.5 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 rounded-lg font-semibold border border-rose-200 dark:border-rose-800">
             <strong>-০.২৫</strong> {t('ভুল উত্তর কর্তন', 'per wrong answer')}
           </span>
-          <span className="px-3 py-1.5 bg-emerald-50 text-emerald-800 rounded-lg font-semibold border border-emerald-200">
+          <span className="px-3 py-1.5 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 rounded-lg font-semibold border border-emerald-200 dark:border-emerald-800">
             <strong>৫০%</strong> {t('পাস মার্ক', 'pass threshold')}
           </span>
         </div>
@@ -263,61 +263,65 @@ export const SubjectsView: React.FC = () => {
           return (
             <div
               key={sub.id}
-              className="bg-white rounded-3xl border border-slate-200 p-6 shadow-xs hover:border-[#102A43] hover:shadow-md transition-all flex flex-col justify-between"
+              className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-xs hover:border-[#102A43] dark:hover:border-[#D4AF37]/60 hover:shadow-md transition-all flex flex-col justify-between"
             >
               <div>
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="px-2.5 py-1 rounded-md text-xs font-mono font-bold bg-slate-100 text-[#102A43]">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs">
+                  <div className="flex flex-wrap items-center gap-2 font-bold">
+                    <span className="font-mono text-[#102A43] dark:text-[#D4AF37]">
                       {sub.code}
                     </span>
-                    {!canPracticeSubjects && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1">
-                        <Lock className="w-2.5 h-2.5" />
-                        <span>PRO</span>
-                      </span>
-                    )}
-                    <span className="px-3 py-1 rounded-full text-xs font-bold bg-[#102A43] text-[#D4AF37]">
-                      {sub.marksWeight} {t('নম্বর (Marks)', 'Marks')}
+                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                    <span className="text-slate-700 dark:text-slate-200 tabular-nums">
+                      {sub.marksWeight} {t('নম্বর', 'Marks')}
                     </span>
+                    {!canPracticeSubjects && (
+                      <>
+                        <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                        <span className="text-amber-700 dark:text-amber-400 inline-flex items-center gap-1">
+                          <Lock className="w-3 h-3" />
+                          <span>Pro</span>
+                        </span>
+                      </>
+                    )}
                   </div>
 
                   {progress.percentage === 100 ? (
-                    <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 flex items-center gap-1">
+                    <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
                       <CheckCircle className="w-3.5 h-3.5" />
                       {t('সম্পূর্ণ সম্পন্ন', '100% Completed')}
                     </span>
                   ) : progress.percentage > 0 ? (
-                    <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200 flex items-center gap-1">
+                    <span className="text-xs font-bold text-blue-700 dark:text-blue-400 flex items-center gap-1">
                       <Clock className="w-3.5 h-3.5" />
                       {progress.percentage}% {t('সম্পন্ন', 'Done')}
                     </span>
                   ) : (
-                    <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-500">
+                    <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                       {t('শুরু হয়নি', 'Not Started')}
                     </span>
                   )}
                 </div>
 
-                <h3 className="text-lg font-bold text-[#102A43] mb-1">
+                <h3 className="text-lg font-bold text-[#102A43] dark:text-white mb-1">
                   {language === 'bn' ? sub.nameBn : sub.nameEn}
                 </h3>
-                <p className="text-xs font-mono text-slate-500 mb-4">{sub.actTitle}</p>
+                <p className="text-xs font-mono text-slate-500 dark:text-slate-400 mb-4">{sub.actTitle}</p>
 
                 {/* Visual Progress Bar Section */}
-                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 mb-5 space-y-3">
+                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 mb-5 space-y-3">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-[#102A43] flex items-center gap-1.5">
-                      <TrendingUp className="w-3.5 h-3.5 text-emerald-600" />
+                    <span className="font-bold text-[#102A43] dark:text-slate-100 flex items-center gap-1.5">
+                      <TrendingUp className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                       {t('প্রশ্ন সমাপ্তি অগ্রগতি:', 'Question Completion:')}
                     </span>
-                    <span className="font-extrabold text-[#102A43]">
+                    <span className="font-extrabold text-[#102A43] dark:text-white tabular-nums">
                       {progress.answeredCount} / {progress.totalQuestions} {t('টি প্রশ্ন', 'Questions')} (
                       {progress.percentage}%)
                     </span>
                   </div>
 
-                  <div className="w-full h-3 bg-slate-200/80 rounded-full overflow-hidden p-0.5 shadow-inner">
+                  <div className="w-full h-3 bg-slate-200/80 dark:bg-slate-950 rounded-full overflow-hidden p-0.5 shadow-inner">
                     <div
                       className={`h-full rounded-full transition-all duration-700 ${
                         progress.percentage === 100
@@ -330,51 +334,51 @@ export const SubjectsView: React.FC = () => {
                     />
                   </div>
 
-                  <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-200/60">
+                  <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-200/60 dark:border-slate-700">
                     <div className="flex items-center gap-2">
-                      <span className="text-slate-500">{t('নির্ভুলতা:', 'Accuracy:')}</span>
+                      <span className="text-slate-500 dark:text-slate-400">{t('নির্ভুলতা:', 'Accuracy:')}</span>
                       <strong
-                        className={`font-bold px-2 py-0.5 rounded ${
+                        className={`font-bold px-2 py-0.5 rounded tabular-nums ${
                           progress.accuracy >= 70
-                            ? 'bg-emerald-100 text-emerald-800'
+                            ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
                             : progress.accuracy >= 50
-                            ? 'bg-amber-100 text-amber-800'
-                            : 'bg-slate-200 text-slate-700'
+                            ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                            : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
                         }`}
                       >
                         {progress.accuracy}%
                       </strong>
                     </div>
 
-                    <div className="flex items-center gap-2 text-slate-600 text-[11px]">
-                      <span className="text-emerald-700 font-semibold">
+                    <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300 text-[11px] tabular-nums">
+                      <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
                         {t('সঠিক:', 'Correct:')} {progress.correctCount}
                       </span>
-                      <span>•</span>
-                      <span className="text-rose-600 font-semibold">
+                      <span>·</span>
+                      <span className="text-rose-600 dark:text-rose-400 font-semibold">
                         {t('ভুল:', 'Wrong:')} {progress.incorrectCount}
                       </span>
                     </div>
                   </div>
                 </div>
 
-                <div className="px-3.5 py-2.5 rounded-xl bg-white border border-slate-100 text-xs text-slate-600 mb-5 space-y-1">
+                <div className="px-3.5 py-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300 mb-5 space-y-1">
                   <div className="flex justify-between">
                     <span>{t('প্রতি মডেল টেস্টে প্রশ্নের সংখ্যা:', 'MCQs per Model Test:')}</span>
-                    <strong className="text-slate-900">
+                    <strong className="text-slate-900 dark:text-white tabular-nums">
                       {sub.marksWeight} {t('টি প্রশ্ন', 'MCQs')}
                     </strong>
                   </div>
                   <div className="flex justify-between">
                     <span>{t('বার কাউন্সিল সিলেবাস মান:', 'Bar Council Syllabus Weight:')}</span>
-                    <strong className="text-[#102A43]">
+                    <strong className="text-[#102A43] dark:text-[#D4AF37] tabular-nums">
                       {sub.marksWeight}% ({sub.marksWeight} {t('নম্বর', 'Marks')})
                     </strong>
                   </div>
                 </div>
               </div>
 
-              <div className="space-y-2.5 pt-4 border-t border-slate-100">
+              <div className="space-y-2.5 pt-4 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => startSubjectPractice(sub.id)}
@@ -391,10 +395,10 @@ export const SubjectsView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => startPreviousYearPractice(sub.id)}
-                  className="w-full py-2.5 px-3 rounded-xl bg-amber-50/70 hover:bg-amber-100 text-[#102A43] border border-[#D4AF37]/60 font-bold text-xs transition flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full py-2.5 px-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-950/50 text-[#102A43] dark:text-[#D4AF37] border border-[#D4AF37]/60 font-bold text-xs transition flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  {!canPracticePyq && <Lock className="w-3.5 h-3.5 text-[#102A43]" />}
-                  <History className="w-3.5 h-3.5 text-[#102A43]" />
+                  {!canPracticePyq && <Lock className="w-3.5 h-3.5 text-[#102A43] dark:text-[#D4AF37]" />}
+                  <History className="w-3.5 h-3.5 text-[#102A43] dark:text-[#D4AF37]" />
                   <span>
                     {t(
                       'বিগত বছরের প্রশ্ন অনুশীলন (Previous Year Practice)',
@@ -406,6 +410,51 @@ export const SubjectsView: React.FC = () => {
             </div>
           );
         })}
+      </div>
+
+      {/* Sibling Non-MCQ Modules Strip (Drafting, Problem Solution & Study Materials) */}
+      <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h3 className="text-base font-black text-[#102A43] dark:text-white">
+            {t(
+              'লিখিত প্রস্তুতি ও স্টাডি ম্যাটেরিয়াল (পৃথক মডিউল)',
+              'Dedicated Written Prep & Study Reader Modules'
+            )}
+          </h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            {t(
+              'ড্রাফটিং, প্রবলেম সলিউশন এবং অধ্যায়ভিত্তিক স্টাডি ম্যাটেরিয়াল উপরের ৭টি MCQ বিষয় থেকে আলাদাভাবে সাজানো হয়েছে।',
+              'Legal Drafting, Problem Solutions, and Study Materials are kept cleanly separated from the 7 statutory MCQ subjects.'
+            )}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setActiveScreen('study_materials')}
+            className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[#102A43] dark:text-slate-100 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+          >
+            <Library className="w-3.5 h-3.5 text-[#D4AF37]" />
+            <span>{t('স্টাডি ম্যাটেরিয়াল', 'Materials')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveScreen('drafting')}
+            className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[#102A43] dark:text-slate-100 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+          >
+            <PenTool className="w-3.5 h-3.5 text-[#D4AF37]" />
+            <span>{t('ড্রাফটিং', 'Drafting')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveScreen('problem_solution')}
+            className="px-3.5 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+          >
+            <Scale className="w-3.5 h-3.5" />
+            <span>{t('প্রবলেম সলিউশন', 'Problem Solution')}</span>
+          </button>
+        </div>
       </div>
     </div>
   );

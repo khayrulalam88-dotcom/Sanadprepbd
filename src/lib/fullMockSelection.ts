@@ -87,9 +87,9 @@ export function getEligibleFullMockExams({
         exams: [],
         reason: 'SUBSCRIPTION_REQUIRED',
         messageBn:
-          'সক্রিয় ৬০ মিনিটের পূর্ণাঙ্গ মডেল টেস্টে অংশ নিতে প্রো সাবস্ক্রিপশন প্রয়োজন। অনুগ্রহ করে সাবস্ক্রিপশন প্যাকেজ সক্রিয় করুন অথবা ড্যাশবোর্ডের ফ্রি ডেমো টেস্টটি অনুশীলন করুন।',
+          'সক্রিয় ৬০ মিনিটের পূর্ণাঙ্গ মডেল টেস্টে অংশ নিতে প্রো সাবস্ক্রিপশন প্রয়োজন। অনুগ্রহ করে আপনার সাবস্ক্রিপশন প্যাকেজ সক্রিয় করুন।',
         messageEn:
-          'An active Pro subscription is required to access live 60-minute full mock tests. Please activate a subscription plan or try the Free Demo on the dashboard.'
+          'An active Pro subscription is required to access live 60-minute full mock tests. Please activate a subscription plan to continue.'
       };
     }
 

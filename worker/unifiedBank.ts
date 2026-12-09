@@ -701,7 +701,7 @@ export async function handleUnifiedBankRoutes(
           isActive:
             d.isActive !== undefined
               ? Boolean(d.isActive)
-              : !d.isPaid || d.id === 'exam_model_test_01'
+              : !d.isPaid
         })),
         nowIso
       );

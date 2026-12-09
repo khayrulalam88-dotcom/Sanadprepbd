@@ -6,13 +6,17 @@ import { usePWAUpdate } from '../hooks/usePWAUpdate';
 import { isSafeRefreshAllowedDuringExam } from '../lib/pwaHelpers';
 
 export const PWAStatusAndUpdateBanner: React.FC = () => {
-  const { t, activeAttempt } = useApp();
+  const { t, activeAttempt, activeVerificationAttemptStatus } = useApp();
   const isOnline = useOnlineStatus();
   const { needRefresh, isUpdating, updateError, applyUpdate, dismissUpdate } = usePWAUpdate(
-    activeAttempt?.status
+    activeAttempt?.status,
+    activeVerificationAttemptStatus
   );
 
-  const examInProgress = !isSafeRefreshAllowedDuringExam(activeAttempt?.status);
+  const examInProgress = !isSafeRefreshAllowedDuringExam(
+    activeAttempt?.status,
+    activeVerificationAttemptStatus
+  );
 
   return (
     <>
@@ -21,7 +25,7 @@ export const PWAStatusAndUpdateBanner: React.FC = () => {
         <div
           role="status"
           aria-live="polite"
-          className="bg-amber-50 border-b border-amber-300 text-amber-950 px-4 py-2.5"
+          className="bg-amber-50 dark:bg-amber-950/90 border-b border-amber-300 dark:border-amber-800 text-amber-950 dark:text-amber-100 px-4 py-2.5"
         >
           <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm font-semibold">
             <div className="flex items-center gap-2">

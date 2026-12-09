@@ -73,7 +73,7 @@ export const AdminLoginPage: React.FC = () => {
 
   return (
     <div className="max-w-md mx-auto py-12 sm:py-16 px-4 text-center">
-      <div className="bg-white rounded-3xl border border-slate-200 shadow-xl overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xl overflow-hidden">
         {/* Header */}
         <div className="bg-gradient-to-br from-[#102A43] to-[#243B53] text-white px-6 py-5 flex items-center justify-between">
           <Logo size="sm" theme="light" variant="navbar" language={language} />
@@ -85,22 +85,22 @@ export const AdminLoginPage: React.FC = () => {
         <div className="p-7 sm:p-8 space-y-5">
           {isBlockedAccount ? (
             <>
-              <div className="w-16 h-16 rounded-2xl bg-rose-50 text-rose-600 border border-rose-200 mx-auto flex items-center justify-center shadow-xs">
+              <div className="w-16 h-16 rounded-2xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800/60 mx-auto flex items-center justify-center shadow-xs">
                 <Lock className="w-8 h-8" />
               </div>
 
               <div className="space-y-2">
-                <span className="inline-block text-[11px] font-bold tracking-wider uppercase text-rose-700 bg-rose-50 px-3 py-1 rounded-full border border-rose-200">
+                <span className="inline-block text-[11px] font-bold tracking-wider uppercase text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50 px-3 py-1 rounded-full border border-rose-200 dark:border-rose-800/60">
                   403 • Access Restricted
                 </span>
-                <h1 className="text-xl font-black text-slate-900">
+                <h1 className="text-xl font-black text-slate-900 dark:text-slate-100">
                   {t('অননুমোদিত প্রবেশাধিকার', 'Access Restricted')}
                 </h1>
-                <p className="text-xs text-slate-600 leading-relaxed">
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                   This admin panel and question manager are strictly restricted to the verified Super Administrator. Access is forbidden for other accounts.
                 </p>
                 {language === 'bn' && (
-                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
                     এই প্রশাসনিক প্যানেল ও প্রশ্ন ব্যবস্থাপনা শুধুমাত্র প্রধান প্রশাসকের যাচাইকৃত গুগল অ্যাকাউন্টের জন্য সংরক্ষিত। অন্য কোনো অ্যাকাউন্ট থেকে প্রবেশ অনুমোদিত নয়।
                   </p>
                 )}
@@ -116,10 +116,10 @@ export const AdminLoginPage: React.FC = () => {
                 <span className="inline-block text-[11px] font-bold tracking-wider uppercase text-[#D4AF37] bg-[#102A43] px-3 py-1 rounded-full">
                   Sanad Prep BD • Super Admin Login
                 </span>
-                <h1 className="text-xl font-black text-slate-900">
+                <h1 className="text-xl font-black text-slate-900 dark:text-slate-100">
                   {t('সুপার অ্যাডমিন গুগল যাচাইকরণ', 'Super Administrator Verification')}
                 </h1>
-                <p className="text-xs text-slate-600 leading-relaxed">
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                   This admin panel and question manager are strictly restricted to the verified Super Administrator. Access is forbidden for other accounts.
                 </p>
               </div>
@@ -127,8 +127,8 @@ export const AdminLoginPage: React.FC = () => {
           )}
 
           {authError && (
-            <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-start gap-2 text-left">
-              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200 text-xs font-semibold flex items-start gap-2 text-left">
+              <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
               <span>{authError}</span>
             </div>
           )}
@@ -138,7 +138,7 @@ export const AdminLoginPage: React.FC = () => {
               type="button"
               onClick={handleGoogleAdminSignIn}
               disabled={isVerifying}
-              className="w-full py-3 px-4 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs transition cursor-pointer shadow-sm flex items-center justify-center gap-2 disabled:opacity-60"
+              className="min-h-[44px] w-full py-3 px-4 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs transition cursor-pointer shadow-sm flex items-center justify-center gap-2 disabled:opacity-60"
             >
               <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
                 <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
@@ -156,7 +156,7 @@ export const AdminLoginPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveScreen('dashboard')}
-              className="w-full py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5"
+              className="min-h-[44px] w-full py-2.5 px-4 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Return to Student Dashboard</span>

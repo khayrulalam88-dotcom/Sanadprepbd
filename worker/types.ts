@@ -114,8 +114,10 @@ export interface UserSubscription {
   packageNameEn: string;
   pricePaid: number;
   paymentRequestId: string;
-  paymentMethod: 'bKash' | 'Nagad';
+  paymentMethod: 'bKash' | 'Nagad' | 'Promo';
   transactionId: string;
+  source?: 'payment' | 'admin_manual' | 'verification_promo';
+  promoGrantId?: string;
   activatedAt: string;
   expiresAt: string;
   validityType: 'days' | 'exam_date';

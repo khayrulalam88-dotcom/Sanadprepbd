@@ -20,7 +20,10 @@ import {
   Sparkles,
   BarChart3,
   Flame,
-  Lock
+  Lock,
+  FileSignature,
+  Lightbulb,
+  Trophy
 } from 'lucide-react';
 
 export const LandingPage: React.FC = () => {
@@ -28,13 +31,12 @@ export const LandingPage: React.FC = () => {
     language, 
     t, 
     subjects, 
-    exams, 
-    startExam, 
     startSubjectPractice,
     setActiveScreen,
     currentUser,
     setShowPaymentModal,
     openSubscriptionModal,
+    openAuthModal,
     hasCapability,
     isLoggedIn
   } = useApp();
@@ -44,9 +46,6 @@ export const LandingPage: React.FC = () => {
   const toggleFaq = (idx: number) => {
     setOpenFaq(prev => prev === idx ? null : idx);
   };
-
-  // Landing Page: ONLY free model test is visible to general public ("শুধু ফ্রি মডেলে টেস্ট সবাই দেখতে পারবে")
-  const freeMockExams = exams.filter(e => e.type === 'full_mock' && !e.isPaid);
 
   const faqs = [
     {
@@ -76,7 +75,7 @@ export const LandingPage: React.FC = () => {
     {
       qBn: 'Sanad Prep BD কি বাংলাদেশ বার কাউন্সিলের অফিসিয়াল অ্যাপ্লিকেশন?',
       qEn: 'Is Sanad Prep BD an official Bar Council application?',
-      aBn: 'না। Sanad Prep BD একটি স্বাধীন আইন শিক্ষা ও প্রস্তুতিমূলক প্ল্যাটফর্ম। এটি বাংলাদেশ বার কাউন্সিলের অফিসিয়াল অঙ্গ বা অনুমোদিত সংস্থা নয়। সকল নমুনা প্রশ্ন প্রস্তুতিমূলক শিক্ষার উদ্দেশ্যে DEMO হিসেবে চিহ্নিত।',
+      aBn: 'না। Sanad Prep BD একটি স্বাধীন আইন শিক্ষা ও প্রস্তুতিমূলক প্ল্যাটফর্ম। এটি বাংলাদেশ বার কাউন্সিলের অফিসিয়াল অঙ্গ বা অনুমোদিত সংস্থা নয়। প্ল্যাটফর্মের সকল প্রশ্ন ও নমুনা শুধুমাত্র বার কাউন্সিল প্রস্তুতিমূলক শিক্ষার উদ্দেশ্যে প্রণীত।',
       aEn: 'No. Sanad Prep BD is an independent legal education and examination preparatory tool. It is not affiliated with, nor officially endorsed by, the Bangladesh Bar Council.'
     }
   ];
@@ -167,26 +166,26 @@ export const LandingPage: React.FC = () => {
       {/* Feature Pillars: Why Sanad Prep BD */}
       <section className="space-y-6">
         <div className="text-center max-w-2xl mx-auto">
-          <span className="text-xs font-bold uppercase tracking-wider text-[#D4AF37] bg-[#102A43] px-3 py-1 rounded-full">
+          <span className="text-xs font-bold uppercase tracking-wider text-[#B48A1E] dark:text-[#D4AF37]">
             {t('প্ল্যাটফর্মের মূল সুবিধাসমূহ', 'Core Capabilities')}
           </span>
-          <h2 className="text-2xl sm:text-3xl font-extrabold text-[#102A43] mt-3">
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-[#102A43] dark:text-white mt-2">
             {t('বার কাউন্সিল পরীক্ষার নিয়ম মেনে বাস্তব অভিজ্ঞতা', 'Built Specifically for Bar Council MCQ Preparation')}
           </h2>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
             {t('পরীক্ষার প্রতিটি ক্ষেত্রে কঠোর আইনি নির্ভুলতা এবং সহজ ইন্টারফেস', 'Rigorous legal accuracy with distraction-free candidate UX')}
           </p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-xs hover:border-[#D4AF37] transition">
+          <div className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs hover:border-[#D4AF37] transition">
             <div className="w-12 h-12 rounded-xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center mb-4">
               <Clock className="w-6 h-6" />
             </div>
-            <h3 className="font-bold text-lg text-[#102A43] mb-2">
+            <h3 className="font-bold text-lg text-[#102A43] dark:text-white mb-2">
               {t('বাস্তবসম্মত ৬০ মিনিটের লাইভ মক', 'Realistic 60-Minute Timed Mock')}
             </h3>
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
               {t(
                 'বার কাউন্সিলের আসল পরীক্ষার মতো ঘড়ির কাঁটায় ৬০ মিনিট। ৫ মিনিট ও ১ মিনিটের অ্যালার্ট এবং সময় শেষ হলে স্বয়ংক্রিয় জমা।',
                 'Strict 60-minute countdown with automatic submission and warning alerts when 5m and 1m remain.'
@@ -194,14 +193,14 @@ export const LandingPage: React.FC = () => {
             </p>
           </div>
 
-          <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-xs hover:border-[#D4AF37] transition">
+          <div className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs hover:border-[#D4AF37] transition">
             <div className="w-12 h-12 rounded-xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center mb-4">
               <Scale className="w-6 h-6" />
             </div>
-            <h3 className="font-bold text-lg text-[#102A43] mb-2">
+            <h3 className="font-bold text-lg text-[#102A43] dark:text-white mb-2">
               {t('সঠিক নেগেটিভ মার্কিং হিসাব', 'Exact Negative Marking (+1 / -0.25)')}
             </h3>
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
               {t(
                 'সঠিক উত্তরে +১, প্রতি ভুল উত্তরে -০.২৫ এবং অনুত্তরে ০। প্রাপ্ত স্কোর কোনো কৃত্রিম ফ্লোর ছাড়াই বাস্তবসম্মতভাবে প্রদর্শিত হয়।',
                 'Each correct answer earns +1, incorrect deducts 0.25, with unanswered awarding 0. Preserves true score calculation.'
@@ -209,14 +208,14 @@ export const LandingPage: React.FC = () => {
             </p>
           </div>
 
-          <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-xs hover:border-[#D4AF37] transition">
+          <div className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs hover:border-[#D4AF37] transition">
             <div className="w-12 h-12 rounded-xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center mb-4">
               <BookOpen className="w-6 h-6" />
             </div>
-            <h3 className="font-bold text-lg text-[#102A43] mb-2">
+            <h3 className="font-bold text-lg text-[#102A43] dark:text-white mb-2">
               {t('ধারাভিত্তিক ব্যাখ্যা ও বিশ্লেষণ', 'Statutory Section Analysis')}
             </h3>
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
               {t(
                 'প্রতিটি প্রশ্নের সাথে মূল আইনের সংশ্লিষ্ট ধারা ও সুস্পষ্ট ব্যাখ্যা উল্লেখ থাকে, যা প্রস্তুতিকে আরও মজবুত করে।',
                 'Every sample question includes relevant statutory Bare Act citations, options review, and detailed reasoning.'
@@ -226,24 +225,128 @@ export const LandingPage: React.FC = () => {
         </div>
       </section>
 
+      {/* Study Reader, Drafting, Problem Solution & Verification Exam Showcase */}
+      <section className="space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div>
+            <span className="text-xs font-bold uppercase tracking-wider text-[#B48A1E] dark:text-[#D4AF37]">
+              {t('লিখিত প্রস্তুতি ও স্কলারশিপ মডিউল', 'Study, Written Modules & Verification Exam')}
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-[#102A43] dark:text-white mt-1">
+              {t('পড়াশোনা, ড্রাফটিং ও ভেরিফিকেশন পরীক্ষা', 'Study Reader, Drafting & 60-Min Verification Exam')}
+            </h2>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <button
+            type="button"
+            onClick={() => setActiveScreen('study_materials')}
+            className="text-left p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#D4AF37] transition flex flex-col justify-between gap-3 cursor-pointer shadow-xs"
+          >
+            <div>
+              <div className="w-10 h-10 rounded-xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center mb-3">
+                <BookOpen className="w-5 h-5" />
+              </div>
+              <h3 className="font-bold text-sm text-[#102A43] dark:text-white mb-1">
+                {t('স্টাডি ম্যাটেরিয়ালস', 'Study Materials Reader')}
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                {t('৭টি মূল আইন, ড্রাফটিং ও প্রবলেম সল্যুশনসহ ৯টি সুবিন্যস্ত অধ্যায়।', 'All 7 statutory codes plus drafting and problem solution guides.')}
+              </p>
+            </div>
+            <span className="text-xs font-bold text-[#102A43] dark:text-[#D4AF37] flex items-center gap-1">
+              <span>{t('পড়া শুরু করুন', 'Open Reader')}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveScreen('drafting')}
+            className="text-left p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#D4AF37] transition flex flex-col justify-between gap-3 cursor-pointer shadow-xs"
+          >
+            <div>
+              <div className="w-10 h-10 rounded-xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center mb-3">
+                <FileSignature className="w-5 h-5" />
+              </div>
+              <h3 className="font-bold text-sm text-[#102A43] dark:text-white mb-1">
+                {t('ড্রাফটিং (আরজি-জবাব)', 'Legal Drafting')}
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                {t('দেওয়ানী ও ফৌজদারী মামলার আরজি, জবাব ও দরখাস্তের স্ট্যান্ডার্ড নমুনা।', 'Plaint, written statement, bail & revision drafting formats.')}
+              </p>
+            </div>
+            <span className="text-xs font-bold text-[#102A43] dark:text-[#D4AF37] flex items-center gap-1">
+              <span>{t('ড্রাফটিং দেখুন', 'Explore Drafting')}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveScreen('problem_solution')}
+            className="text-left p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#D4AF37] transition flex flex-col justify-between gap-3 cursor-pointer shadow-xs"
+          >
+            <div>
+              <div className="w-10 h-10 rounded-xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center mb-3">
+                <Lightbulb className="w-5 h-5" />
+              </div>
+              <h3 className="font-bold text-sm text-[#102A43] dark:text-white mb-1">
+                {t('প্রবলেম সল্যুশন', 'Problem Solutions')}
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                {t('বাস্তব কেস-ভিত্তিক সমস্যার আইনি যুক্তি, ধারা ও সমাধান কাঠামো।', 'Case-scenario reasoning with statutory citations and answers.')}
+              </p>
+            </div>
+            <span className="text-xs font-bold text-[#102A43] dark:text-[#D4AF37] flex items-center gap-1">
+              <span>{t('সমাধান দেখুন', 'View Solutions')}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveScreen('verification_exam')}
+            className="text-left p-5 rounded-2xl bg-[#102A43] text-white border border-[#D4AF37]/50 hover:border-[#D4AF37] transition flex flex-col justify-between gap-3 cursor-pointer shadow-sm"
+          >
+            <div>
+              <div className="w-10 h-10 rounded-xl bg-[#D4AF37] text-[#102A43] flex items-center justify-center mb-3">
+                <Trophy className="w-5 h-5" />
+              </div>
+              <h3 className="font-bold text-sm text-white mb-1">
+                {t('৬০ মি. ভেরিফিকেশন পরীক্ষা', '60-Min Verification Exam')}
+              </h3>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                {t('প্রথম ২০ জন মেধাবী শিক্ষার্থীর জন্য ৩০ দিনের ফ্রি প্রো অ্যাক্সেস।', 'First 20 qualifying candidates receive 30 days of Pro access.')}
+              </p>
+            </div>
+            <span className="text-xs font-bold text-[#D4AF37] flex items-center gap-1">
+              <span>{t('অংশগ্রহণ করুন', 'Join Verification Exam')}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </span>
+          </button>
+        </div>
+      </section>
+
       {/* Mock Examination Section */}
       <section id="mock-section" className="space-y-6 scroll-mt-24">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <span className="text-xs font-bold text-[#D4AF37] uppercase tracking-wider block">
+            <span className="text-xs font-bold text-[#B48A1E] dark:text-[#D4AF37] uppercase tracking-wider block">
               {t('মডেল টেস্ট সম্ভার', 'Examination Suite')}
             </span>
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-[#102A43] mt-1">
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-[#102A43] dark:text-white mt-1">
               {t('৬০ মিনিটের পূর্ণাঙ্গ মডেল টেস্ট', 'Available 60-Minute Mock Examinations')}
             </h2>
-            <p className="text-xs sm:text-sm text-slate-500">
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
               {t('১০০ নম্বরের অফিসিয়াল সিলেবাস ফরম্যাট', 'Standard 100-mark syllabus structure with live timer')}
             </p>
           </div>
 
           <button
             onClick={() => setActiveScreen('dashboard')}
-            className="text-xs sm:text-sm font-bold text-[#102A43] hover:text-[#D4AF37] flex items-center gap-1.5 transition"
+            className="text-xs sm:text-sm font-bold text-[#102A43] dark:text-[#D4AF37] hover:text-[#D4AF37] flex items-center gap-1.5 transition cursor-pointer"
           >
             <span>{t('ড্যাশবোর্ডে সকল পরীক্ষা দেখুন', 'View All in Dashboard')}</span>
             <ArrowRight className="w-4 h-4" />
@@ -251,56 +354,60 @@ export const LandingPage: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {freeMockExams.map((exam) => (
-            <div 
-              key={exam.id}
-              className="rounded-2xl border p-6 bg-white shadow-xs flex flex-col justify-between transition-all hover:shadow-md border-emerald-300 ring-1 ring-emerald-100"
-            >
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-3">
-                  <span className="px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1.5 bg-emerald-100 text-emerald-800 border border-emerald-200">
-                    <Award className="w-3.5 h-3.5 text-emerald-700" />
-                    <span>{t('সবার জন্য উন্মুক্ত ফ্রি ডেমো টেস্ট', 'FREE DEMO MOCK TEST')}</span>
-                  </span>
+          {/* Universal 3-Day (72-Hour) Free Trial Showcase Card */}
+          <div className="rounded-2xl border p-6 bg-white dark:bg-slate-900 shadow-xs flex flex-col justify-between transition-all hover:shadow-md border-emerald-300 dark:border-emerald-700/60 ring-1 ring-emerald-100 dark:ring-emerald-900/30">
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <span className="px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                  <Award className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                  <span>{t('নতুন নিবন্ধনে ৩ দিনের ফ্রি এক্সেস', '72-HOUR FREE TRIAL')}</span>
+                </span>
 
-                  <span className="text-xs font-mono font-bold text-[#102A43] bg-slate-100 px-2.5 py-1 rounded-md flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5 text-slate-500" />
-                    <span>{exam.durationMinutes}:00 {t('মিনিট', 'mins')}</span>
-                  </span>
-                </div>
-
-                <h3 className="text-lg font-bold text-[#102A43] mb-2">
-                  {language === 'bn' ? exam.titleBn : exam.titleEn}
-                </h3>
-                <p className="text-xs sm:text-sm text-slate-600 mb-5 leading-relaxed">
-                  {language === 'bn' ? exam.descriptionBn : exam.descriptionEn}
-                </p>
-
-                <div className="grid grid-cols-3 gap-2 py-3 border-y border-slate-100 text-center mb-6">
-                  <div>
-                    <span className="text-[11px] text-slate-400 uppercase font-medium block">{t('প্রশ্ন সংখ্যা', 'Questions')}</span>
-                    <span className="text-sm font-black text-slate-800">{exam.questionIds.length || 100}</span>
-                  </div>
-                  <div>
-                    <span className="text-[11px] text-slate-400 uppercase font-medium block">{t('নেগেটিভ', 'Negative')}</span>
-                    <span className="text-sm font-black text-rose-600">-0.25</span>
-                  </div>
-                  <div>
-                    <span className="text-[11px] text-slate-400 uppercase font-medium block">{t('পাস মার্ক', 'Pass Mark')}</span>
-                    <span className="text-sm font-black text-emerald-600">{exam.passThresholdPercentage}%</span>
-                  </div>
-                </div>
+                <span className="text-xs font-mono tabular-nums font-bold text-[#102A43] dark:text-slate-200 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-md flex items-center gap-1">
+                  <Clock className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                  <span>{t('৭২ ঘণ্টা সম্পূর্ণ উন্মুক্ত', '72 Hours Full Access')}</span>
+                </span>
               </div>
 
-              <button
-                onClick={() => startExam(exam.id)}
-                className="w-full py-3 rounded-xl font-bold text-sm transition flex items-center justify-center gap-2 bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] shadow-sm cursor-pointer"
-              >
-                <Play className="w-4 h-4 fill-current text-[#D4AF37]" />
-                <span>{t('ফ্রি ডেমো পরীক্ষা শুরু করুন (Start Free Exam)', 'Start Free Exam')}</span>
-              </button>
+              <h3 className="text-lg font-bold text-[#102A43] dark:text-white mb-2">
+                {t('নতুন অ্যাকাউন্ট তৈরি করলেই ৭২ ঘণ্টার সম্পূর্ণ প্রস্তুতি ফ্রি', 'Automatic 3-Day Full Syllabus Trial on New Registration')}
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mb-5 leading-relaxed">
+                {t(
+                  'কোনো পেমেন্ট বা অ্যাডমিন অনুমোদন ছাড়াই নতুন নিবন্ধিত প্রতিটি verified অ্যাকাউন্টে সাথে সাথে ৩ দিনের (৭২ ঘণ্টা) জন্য সকল মডেল টেস্ট, প্রশ্নব্যাংক, বিষয়ভিত্তিক অনুশীলন ও প্রিয় প্রশ্ন সুবিধা চালু হয়ে যায়।',
+                  'Every newly registered and verified student account automatically receives 72 hours of unrestricted access to live Model Tests, Question Bank, Subject & PYQ Practice, and Favourites—no payment required.'
+                )}
+              </p>
+
+              <div className="grid grid-cols-3 gap-2 py-3 border-y border-slate-100 dark:border-slate-800 text-center mb-6">
+                <div>
+                  <span className="text-[11px] text-slate-400 uppercase font-medium block">{t('সময়সীমা', 'Duration')}</span>
+                  <span className="text-sm font-black text-slate-800 dark:text-white tabular-nums">{t('৭২ ঘণ্টা', '72 Hours')}</span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-slate-400 uppercase font-medium block">{t('অনুমোদন', 'Activation')}</span>
+                  <span className="text-sm font-black text-emerald-600 dark:text-emerald-400">{t('স্বয়ংক্রিয়', 'Instant')}</span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-slate-400 uppercase font-medium block">{t('পেমেন্ট', 'Payment')}</span>
+                  <span className="text-sm font-black text-slate-800 dark:text-white">{t('প্রয়োজন নেই', 'Not Required')}</span>
+                </div>
+              </div>
             </div>
-          ))}
+
+            <button
+              type="button"
+              onClick={() => (isLoggedIn ? setActiveScreen('dashboard') : openAuthModal('signup'))}
+              className="w-full py-3 rounded-xl font-bold text-sm transition flex items-center justify-center gap-2 bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] shadow-sm cursor-pointer min-h-[44px]"
+            >
+              <Play className="w-4 h-4 fill-current text-[#D4AF37]" />
+              <span>
+                {isLoggedIn
+                  ? t('স্টুডেন্ট ড্যাশবোর্ডে প্রবেশ করুন', 'Open Student Dashboard')
+                  : t('এখনই নিবন্ধন করে ৩ দিন ফ্রি শুরু করুন', 'Register Now for 3-Day Free Access')}
+              </span>
+            </button>
+          </div>
 
           {/* Pro Tests Schedule Preview Card */}
           <div className="rounded-2xl border p-6 bg-gradient-to-br from-[#102A43] to-[#1A365D] text-white shadow-sm flex flex-col justify-between border-[#D4AF37]/50 relative overflow-hidden">
@@ -356,25 +463,25 @@ export const LandingPage: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 mb-1">
-              <span className="text-xs font-bold text-[#D4AF37] uppercase tracking-wider block">
+              <span className="text-xs font-bold text-[#B48A1E] dark:text-[#D4AF37] uppercase tracking-wider block">
                 {t('সিলেবাস কাঠামো', 'Syllabus Framework')}
               </span>
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1">
-                <Lock className="w-3 h-3 text-amber-700" />
+              <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-700/60 flex items-center gap-1">
+                <Lock className="w-3 h-3 text-amber-700 dark:text-amber-400" />
                 {t('পেইড সাবস্ক্রিপশন ফিচার', 'Paid Feature')}
               </span>
             </div>
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-[#102A43]">
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-[#102A43] dark:text-white">
               {t('৭টি মূল আইনের বিষয়ভিত্তিক অনুশীলন', '7 Core Bar Council Subject Categories')}
             </h2>
-            <p className="text-xs sm:text-sm text-slate-500 mt-1">
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
               {t('অফিসিয়াল নম্বর বিন্যাস অনুযায়ী প্রতিটি কোড অধ্যয়ন করুন। এটাও পেইড করার পর অনুশীলন করতে পারবে।', 'Study each statutory code according to the official marks distribution. Unlocked for practice after activating a paid subscription.')}
             </p>
           </div>
 
           <button
             onClick={() => setActiveScreen('subjects')}
-            className="text-xs sm:text-sm font-bold text-[#102A43] hover:text-[#D4AF37] flex items-center gap-1.5 transition cursor-pointer"
+            className="text-xs sm:text-sm font-bold text-[#102A43] dark:text-[#D4AF37] hover:text-[#D4AF37] flex items-center gap-1.5 transition cursor-pointer"
           >
             <span>{t('সবগুলো বিষয় ও অগ্রগতি দেখুন', 'View All Subjects & Progress')}</span>
             <ArrowRight className="w-4 h-4" />
@@ -388,36 +495,36 @@ export const LandingPage: React.FC = () => {
             return (
               <div
                 key={sub.id}
-                className="p-5 rounded-2xl bg-white border border-slate-200 shadow-xs hover:border-[#102A43] transition flex flex-col justify-between group"
+                className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs hover:border-[#102A43] dark:hover:border-[#D4AF37] transition flex flex-col justify-between group"
               >
                 <div>
                   <div className="flex items-center justify-between mb-3">
-                    <span className="px-2 py-0.5 rounded text-xs font-mono font-bold bg-slate-100 text-[#102A43]">
+                    <span className="px-2 py-0.5 rounded text-xs font-mono font-bold bg-slate-100 dark:bg-slate-800 text-[#102A43] dark:text-slate-200">
                       {sub.code}
                     </span>
                     <div className="flex items-center gap-1.5">
                       {!canPracticeSubjects && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 flex items-center gap-1">
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 flex items-center gap-1">
                           <Lock className="w-2.5 h-2.5" />
                           <span>PRO</span>
                         </span>
                       )}
-                      <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#102A43] text-[#D4AF37]">
+                      <span className="px-2.5 py-0.5 rounded-md text-xs font-bold tabular-nums bg-[#102A43] text-[#D4AF37]">
                         {sub.marksWeight} {t('নম্বর', 'Marks')}
                       </span>
                     </div>
                   </div>
 
-                  <h4 className="font-bold text-sm text-[#102A43] mb-1 line-clamp-2">
+                  <h4 className="font-bold text-sm text-[#102A43] dark:text-white mb-1 line-clamp-2">
                     {language === 'bn' ? sub.nameBn : sub.nameEn}
                   </h4>
-                  <p className="text-[11px] font-mono text-slate-500 mb-4">
+                  <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mb-4">
                     {sub.actTitle}
                   </p>
                 </div>
 
-                <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-                  <span className="text-xs text-slate-500 font-semibold">
+                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                  <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold tabular-nums">
                     {sub.marksWeight} {t('নম্বর মান', 'Marks Weight')}
                   </span>
 
@@ -425,10 +532,10 @@ export const LandingPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => openSubscriptionModal()}
-                      className="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold transition flex items-center gap-1 cursor-pointer"
+                      className="px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700 text-xs font-bold transition flex items-center gap-1 cursor-pointer"
                       title={t('পেইড আনলক', 'Unlock Pro')}
                     >
-                      <Lock className="w-3 h-3 text-amber-700" />
+                      <Lock className="w-3 h-3 text-amber-700 dark:text-amber-400" />
                       <span>{t('পেইড আনলক', 'Unlock Pro')}</span>
                     </button>
                   ) : (
@@ -449,46 +556,46 @@ export const LandingPage: React.FC = () => {
       </section>
 
       {/* Student Performance & Progress Features Section */}
-      <section className="rounded-3xl bg-white border border-slate-200 p-8 sm:p-10 shadow-xs">
-        <div className="max-w-3xl mx-auto text-center space-y-4 mb-10">
-          <span className="text-xs font-bold text-[#D4AF37] uppercase tracking-wider bg-[#102A43] px-3 py-1 rounded-full">
+      <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-8 sm:p-10 shadow-xs">
+        <div className="max-w-3xl mx-auto text-center space-y-3 mb-10">
+          <span className="text-xs font-bold text-[#B48A1E] dark:text-[#D4AF37] uppercase tracking-wider">
             {t('দক্ষতা বৃদ্ধি ও অগ্রগতি', 'Performance Analytics')}
           </span>
-          <h2 className="text-2xl sm:text-3xl font-extrabold text-[#102A43]">
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-[#102A43] dark:text-white">
             {t('আপনার প্রস্তুতির প্রতিটি ধাপে ধারাবাহিক মূল্যায়ন', 'Track Every Metric That Determines Your Result')}
           </h2>
-          <p className="text-xs sm:text-sm text-slate-600">
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">
             {t('পরীক্ষা শেষে নির্ভুল বিশ্লেষণ আপনাকে দুর্বল ক্ষেত্রগুলো দ্রুত চিহ্নিত করতে সাহায্য করে।', 'Immediate post-exam feedback highlights gaps across statutory sections.')}
           </p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 text-center space-y-2">
+          <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-center space-y-2">
             <div className="w-10 h-10 rounded-xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center mx-auto mb-3">
               <BarChart3 className="w-5 h-5" />
             </div>
-            <h4 className="font-bold text-slate-900 text-sm">{t('বিষয়ভিত্তিক ফলাফল বিশ্লেষণ', 'Subject-Wise Performance')}</h4>
-            <p className="text-xs text-slate-600">
+            <h4 className="font-bold text-slate-900 dark:text-white text-sm">{t('বিষয়ভিত্তিক ফলাফল বিশ্লেষণ', 'Subject-Wise Performance')}</h4>
+            <p className="text-xs text-slate-600 dark:text-slate-300">
               {t('৭টি আইনের প্রতিটিতে কয়টি সঠিক, ভুল বা অনুত্তর হয়েছে তার পৃথক হিসাব।', 'Breakdown of correct, incorrect, and skipped counts for every Bare Act.')}
             </p>
           </div>
 
-          <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 text-center space-y-2">
+          <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-center space-y-2">
             <div className="w-10 h-10 rounded-xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center mx-auto mb-3">
               <FileCheck2 className="w-5 h-5" />
             </div>
-            <h4 className="font-bold text-slate-900 text-sm">{t('প্রশ্নোত্তর বিশদ সমাধান', 'Complete Answer Key Review')}</h4>
-            <p className="text-xs text-slate-600">
+            <h4 className="font-bold text-slate-900 dark:text-white text-sm">{t('প্রশ্নোত্তর বিশদ সমাধান', 'Complete Answer Key Review')}</h4>
+            <p className="text-xs text-slate-600 dark:text-slate-300">
               {t('আপনার প্রদত্ত উত্তর, সঠিক উত্তর এবং আইনের সুনির্দিষ্ট বিধান পাশাপাশি দেখার সুবিধা।', 'Review your selected option side-by-side with statutory explanations.')}
             </p>
           </div>
 
-          <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 text-center space-y-2">
+          <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-center space-y-2">
             <div className="w-10 h-10 rounded-xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center mx-auto mb-3">
               <Award className="w-5 h-5" />
             </div>
-            <h4 className="font-bold text-slate-900 text-sm">{t('ধারাবাহিক ইতিহাস ও ট্র্যাকিং', 'Historical Submission Archive')}</h4>
-            <p className="text-xs text-slate-600">
+            <h4 className="font-bold text-slate-900 dark:text-white text-sm">{t('ধারাবাহিক ইতিহাস ও ট্র্যাকিং', 'Historical Submission Archive')}</h4>
+            <p className="text-xs text-slate-600 dark:text-slate-300">
               {t('পূর্ববর্তী সকল পরীক্ষার স্কোর ও সময় ব্যয়ের ইতিহাস স্থায়ীভাবে সংরক্ষিত।', 'Review past mock attempts to observe preparation trends and score growth.')}
             </p>
           </div>
@@ -501,13 +608,13 @@ export const LandingPage: React.FC = () => {
       {/* Frequently Asked Questions Section (FAQ) */}
       <section className="max-w-4xl mx-auto space-y-6">
         <div className="text-center">
-          <span className="text-xs font-bold text-[#D4AF37] uppercase tracking-wider bg-[#102A43] px-3 py-1 rounded-full">
+          <span className="text-xs font-bold text-[#B48A1E] dark:text-[#D4AF37] uppercase tracking-wider">
             {t('সাধারণ জিজ্ঞাসা', 'FAQ')}
           </span>
-          <h2 className="text-2xl sm:text-3xl font-extrabold text-[#102A43] mt-3">
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-[#102A43] dark:text-white mt-2">
             {t('সচরাচর জিজ্ঞাসিত প্রশ্নাবলী (FAQ)', 'Frequently Asked Questions')}
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
             {t('বার কাউন্সিল পরীক্ষা ও Sanad Prep BD প্ল্যাটফর্ম সম্পর্কিত জরুরি তথ্যাবলী', 'Essential guidance regarding Bar Council exam rules and platform usage')}
           </p>
         </div>
@@ -518,11 +625,11 @@ export const LandingPage: React.FC = () => {
             return (
               <div 
                 key={idx}
-                className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs transition"
+                className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs transition"
               >
                 <button
                   onClick={() => toggleFaq(idx)}
-                  className="w-full p-5 text-left flex items-center justify-between gap-4 font-bold text-sm sm:text-base text-[#102A43] hover:text-[#D4AF37] transition"
+                  className="w-full p-5 text-left flex items-center justify-between gap-4 font-bold text-sm sm:text-base text-[#102A43] dark:text-white hover:text-[#D4AF37] transition cursor-pointer"
                 >
                   <span>{language === 'bn' ? faq.qBn : faq.qEn}</span>
                   <span className="text-slate-400 shrink-0">
@@ -531,7 +638,7 @@ export const LandingPage: React.FC = () => {
                 </button>
 
                 {isOpen && (
-                  <div className="px-5 pb-5 pt-1 text-xs sm:text-sm text-slate-600 leading-relaxed border-t border-slate-100 bg-slate-50/50">
+                  <div className="px-5 pb-5 pt-2 text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40">
                     {language === 'bn' ? faq.aBn : faq.aEn}
                   </div>
                 )}

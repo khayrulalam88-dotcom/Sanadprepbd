@@ -265,5 +265,76 @@ service cloud.firestore {
       allow read: if isOwnerAccount() || (isAuthenticated() && resource != null && resource.data.userId == request.auth.uid);
       allow create, update, delete: if isOwnerAccount();
     }
+
+    // ---------------------------------------------------------
+    // 10. STUDY MATERIALS, PDF/OCR JOBS, 9-SECTION TAXONOMY,
+    //     DRAFTING, PROBLEM SOLUTION & VERIFICATION EXAM
+    // ---------------------------------------------------------
+    match /contentChapters/{chapterId} {
+      allow read: if isOwnerAccount() || (resource != null && resource.data.published == true);
+      allow write: if isOwnerAccount();
+    }
+
+    match /contentTopics/{topicId} {
+      allow read: if isOwnerAccount() || (resource != null && resource.data.published == true);
+      allow write: if isOwnerAccount();
+    }
+
+    // Only approved & published structured HTML/text materials are readable; raw PDF files remain Owner-only in /pdfJobs
+    match /studyMaterials/{materialId} {
+      allow read: if isOwnerAccount() || (
+        resource != null &&
+        resource.data.published == true &&
+        resource.data.approvedByAdmin == true
+      );
+      allow write: if isOwnerAccount();
+    }
+
+    match /pdfJobs/{jobId} {
+      allow read, write: if isOwnerAccount();
+    }
+
+    match /materialBookmarks/{bookmarkId} {
+      allow read: if isOwnerAccount() || (isAuthenticated() && resource != null && resource.data.userId == request.auth.uid);
+      allow create, update, delete: if isOwnerAccount();
+    }
+
+    match /materialProgress/{progressId} {
+      allow read: if isOwnerAccount() || (isAuthenticated() && resource != null && resource.data.userId == request.auth.uid);
+      allow create, update, delete: if isOwnerAccount();
+    }
+
+    match /draftingItems/{itemId} {
+      allow read: if isOwnerAccount() || (resource != null && resource.data.published == true);
+      allow write: if isOwnerAccount();
+    }
+
+    match /problemSolutions/{itemId} {
+      allow read: if isOwnerAccount() || (resource != null && resource.data.published == true);
+      allow write: if isOwnerAccount();
+    }
+
+    match /verificationConfigs/{configId} {
+      allow read, write: if isOwnerAccount();
+    }
+
+    match /verificationParticipants/{participantId} {
+      allow read: if isOwnerAccount() || (isAuthenticated() && resource != null && resource.data.userId == request.auth.uid);
+      allow create, update, delete: if isOwnerAccount();
+    }
+
+    match /verificationAttempts/{attemptId} {
+      allow read: if isOwnerAccount() || (isAuthenticated() && resource != null && resource.data.userId == request.auth.uid);
+      allow create, update, delete: if isOwnerAccount();
+    }
+
+    match /verificationPromoGrants/{grantId} {
+      allow read: if isOwnerAccount() || (isAuthenticated() && resource != null && resource.data.userId == request.auth.uid);
+      allow create, update, delete: if isOwnerAccount();
+    }
+
+    match /csvImportLogs/{logId} {
+      allow read, write: if isOwnerAccount();
+    }
   }
 }

@@ -1,4 +1,11 @@
-import type { Language, SubscriptionPackage, UserSubscription } from '../types/index.ts';
+import {
+  FREE_TRIAL_DURATION_HOURS,
+  FREE_TRIAL_PACKAGE_ID,
+  type FreeTrialAccess,
+  type Language,
+  type SubscriptionPackage,
+  type UserSubscription
+} from '../types/index.ts';
 
 export type PackageCapabilityKey =
   | 'fullMock'
@@ -10,8 +17,9 @@ export type PackageCapabilityKey =
 export interface PackageAccessProfile {
   hasActiveAccess: boolean;
   isOwner: boolean;
+  isTrialAccess?: boolean;
   packageId: string | null;
-  accessLevel: 'free' | 'pro_mock' | 'monthly' | 'long_course' | 'all_inclusive' | 'owner';
+  accessLevel: 'free' | 'free_trial' | 'pro_mock' | 'monthly' | 'long_course' | 'all_inclusive' | 'owner';
   fullMock: boolean;
   questionBank: boolean;
   subjectPractice: boolean;
@@ -31,12 +39,70 @@ const EMPTY_ACCESS: PackageAccessProfile = {
   favourites: false
 };
 
+export function isFreeTrialActive(
+  freeTrial?: Pick<FreeTrialAccess, 'status' | 'trialGranted' | 'expiresAt'> | null,
+  nowMs: number = Date.now()
+): boolean {
+  if (!freeTrial || freeTrial.status !== 'active' || freeTrial.trialGranted === false) {
+    return false;
+  }
+  if (!freeTrial.expiresAt) return false;
+  const expiresAtMs = Date.parse(freeTrial.expiresAt);
+  return Number.isFinite(expiresAtMs) && expiresAtMs > nowMs;
+}
+
+export function buildFreeTrialAccessSummary(params: {
+  registeredAt: string;
+  activatedAt: string;
+  expiresAt: string;
+  trialGranted: boolean;
+  denialReason?: string | null;
+  nowMs?: number;
+}): FreeTrialAccess {
+  const nowMs = params.nowMs ?? Date.now();
+  const expiresAtMs = Date.parse(params.expiresAt);
+  const validExpiry = Number.isFinite(expiresAtMs);
+  const remainingMs = validExpiry ? Math.max(0, expiresAtMs - nowMs) : 0;
+  const isActive = Boolean(params.trialGranted && validExpiry && expiresAtMs > nowMs);
+  return {
+    eligible: isActive,
+    status: isActive ? 'active' : 'expired',
+    trialGranted: Boolean(params.trialGranted),
+    registeredAt: params.registeredAt,
+    activatedAt: params.activatedAt,
+    expiresAt: params.expiresAt,
+    durationHours: FREE_TRIAL_DURATION_HOURS,
+    remainingMs,
+    isExpired: !isActive,
+    denialReason: params.denialReason ?? null
+  };
+}
+
+export function createIneligibleFreeTrialSummary(
+  status: 'not_applicable' | 'ineligible' = 'ineligible',
+  denialReason?: string | null
+): FreeTrialAccess {
+  return {
+    eligible: false,
+    status,
+    trialGranted: false,
+    registeredAt: null,
+    activatedAt: null,
+    expiresAt: null,
+    durationHours: FREE_TRIAL_DURATION_HOURS,
+    remainingMs: 0,
+    isExpired: status === 'ineligible',
+    denialReason: denialReason ?? null
+  };
+}
+
 export function evaluatePackageAccess(params: {
   isOwner?: boolean;
   activeSubscription?: Pick<UserSubscription, 'packageId' | 'status' | 'expiresAt'> | null;
   activePackageId?: string | null;
   packageObj?: Pick<SubscriptionPackage, 'id' | 'accessLevel'> | null;
   hasActiveFallback?: boolean;
+  freeTrial?: Pick<FreeTrialAccess, 'status' | 'trialGranted' | 'expiresAt'> | null;
   nowMs?: number;
 }): PackageAccessProfile {
   if (params.isOwner) {
@@ -64,22 +130,82 @@ export function evaluatePackageAccess(params: {
     isSubActive = true;
   }
 
-  if (!isSubActive) {
-    return { ...EMPTY_ACCESS };
+  if (isSubActive) {
+    const resolvedPackageId = String(sub?.packageId || params.activePackageId || params.packageObj?.id || '').trim();
+    const resolvedLevel = params.packageObj?.accessLevel;
+
+    // Final approved package matrix:
+    // - Free / inactive / unknown: all 5 capabilities disabled
+    // - All paid packages (pkg_pro_mock, pkg_monthly, pkg_long_course, pkg_exam_pass): all 5 capabilities enabled
+    if (resolvedPackageId === 'pkg_long_course' || resolvedLevel === 'long_course') {
+      return {
+        hasActiveAccess: true,
+        isOwner: false,
+        packageId: resolvedPackageId || 'pkg_long_course',
+        accessLevel: 'long_course',
+        fullMock: true,
+        questionBank: true,
+        subjectPractice: true,
+        pyqPractice: true,
+        favourites: true
+      };
+    }
+
+    if (resolvedPackageId === 'pkg_exam_pass' || resolvedLevel === 'all_inclusive') {
+      return {
+        hasActiveAccess: true,
+        isOwner: false,
+        packageId: resolvedPackageId || 'pkg_exam_pass',
+        accessLevel: 'all_inclusive',
+        fullMock: true,
+        questionBank: true,
+        subjectPractice: true,
+        pyqPractice: true,
+        favourites: true
+      };
+    }
+
+    if (resolvedPackageId === 'pkg_monthly' || resolvedPackageId === 'pkg_verification_promo') {
+      return {
+        hasActiveAccess: true,
+        isOwner: false,
+        packageId: resolvedPackageId,
+        accessLevel: 'monthly',
+        fullMock: true,
+        questionBank: true,
+        subjectPractice: true,
+        pyqPractice: true,
+        favourites: true
+      };
+    }
+
+    if (
+      resolvedPackageId === 'pkg_pro_mock' ||
+      resolvedLevel === 'pro_mock' ||
+      (params.hasActiveFallback && !resolvedPackageId)
+    ) {
+      return {
+        hasActiveAccess: true,
+        isOwner: false,
+        packageId: resolvedPackageId || 'pkg_pro_mock',
+        accessLevel: 'pro_mock',
+        fullMock: true,
+        questionBank: true,
+        subjectPractice: true,
+        pyqPractice: true,
+        favourites: true
+      };
+    }
   }
 
-  const resolvedPackageId = String(sub?.packageId || params.activePackageId || params.packageObj?.id || '').trim();
-  const resolvedLevel = params.packageObj?.accessLevel;
-
-  // Final approved package matrix:
-  // - Free / inactive / unknown: all 5 capabilities disabled
-  // - All paid packages (pkg_pro_mock, pkg_monthly, pkg_long_course, pkg_exam_pass): all 5 capabilities enabled
-  if (resolvedPackageId === 'pkg_long_course' || resolvedLevel === 'long_course') {
+  // Active 72-hour universal free trial (strictly fallback after paid subscriptions so paid entitlements always win)
+  if (isFreeTrialActive(params.freeTrial, nowMs)) {
     return {
       hasActiveAccess: true,
       isOwner: false,
-      packageId: resolvedPackageId || 'pkg_long_course',
-      accessLevel: 'long_course',
+      isTrialAccess: true,
+      packageId: FREE_TRIAL_PACKAGE_ID,
+      accessLevel: 'free_trial',
       fullMock: true,
       questionBank: true,
       subjectPractice: true,
@@ -88,53 +214,7 @@ export function evaluatePackageAccess(params: {
     };
   }
 
-  if (resolvedPackageId === 'pkg_exam_pass' || resolvedLevel === 'all_inclusive') {
-    return {
-      hasActiveAccess: true,
-      isOwner: false,
-      packageId: resolvedPackageId || 'pkg_exam_pass',
-      accessLevel: 'all_inclusive',
-      fullMock: true,
-      questionBank: true,
-      subjectPractice: true,
-      pyqPractice: true,
-      favourites: true
-    };
-  }
-
-  if (resolvedPackageId === 'pkg_monthly') {
-    return {
-      hasActiveAccess: true,
-      isOwner: false,
-      packageId: 'pkg_monthly',
-      accessLevel: 'monthly',
-      fullMock: true,
-      questionBank: true,
-      subjectPractice: true,
-      pyqPractice: true,
-      favourites: true
-    };
-  }
-
-  if (
-    resolvedPackageId === 'pkg_pro_mock' ||
-    resolvedLevel === 'pro_mock' ||
-    (params.hasActiveFallback && !resolvedPackageId)
-  ) {
-    return {
-      hasActiveAccess: true,
-      isOwner: false,
-      packageId: resolvedPackageId || 'pkg_pro_mock',
-      accessLevel: 'pro_mock',
-      fullMock: true,
-      questionBank: true,
-      subjectPractice: true,
-      pyqPractice: true,
-      favourites: true
-    };
-  }
-
-  // Unknown package without recognized capability mapping -> fail closed
+  // Free / expired / unknown package -> fail closed
   return { ...EMPTY_ACCESS };
 }
 

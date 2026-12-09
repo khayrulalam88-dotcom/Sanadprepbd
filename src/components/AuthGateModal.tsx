@@ -22,12 +22,12 @@ export const AuthGateModal: React.FC = () => {
       aria-modal="true"
       aria-labelledby="auth-gate-title"
     >
-      <div className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl border border-slate-100 relative animate-in fade-in zoom-in-95 duration-200">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl border border-slate-100 dark:border-slate-800 relative animate-in fade-in zoom-in-95 duration-200">
         <button
           type="button"
           onClick={closeAuthGateModal}
           aria-label={t('বন্ধ করুন', 'Close')}
-          className="absolute right-4 top-4 p-1.5 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+          className="absolute right-4 top-4 p-2 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
         >
           <X className="w-5 h-5" />
         </button>
@@ -38,10 +38,10 @@ export const AuthGateModal: React.FC = () => {
           </div>
 
           <div className="space-y-2">
-            <h3 id="auth-gate-title" className="text-lg sm:text-xl font-black text-[#102A43]">
+            <h3 id="auth-gate-title" className="text-lg sm:text-xl font-black text-[#102A43] dark:text-white">
               {t('অ্যাকাউন্ট প্রবেশ প্রয়োজন', 'Sign In or Register')}
             </h3>
-            <p className="text-sm text-slate-700 leading-relaxed font-medium">
+            <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed font-medium">
               {authGateMessage ||
                 'পরীক্ষা শুরু করতে অনুগ্রহ করে প্রথমে লগইন করুন অথবা নতুন অ্যাকাউন্ট তৈরি করুন।'}
             </p>
@@ -51,7 +51,7 @@ export const AuthGateModal: React.FC = () => {
             <button
               type="button"
               onClick={() => openAuthModal('signin')}
-              className="w-full py-3 px-4 rounded-xl bg-[#102A43] hover:bg-[#1B3A5C] text-[#D4AF37] border border-[#D4AF37] font-bold text-sm transition flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+              className="w-full py-3 px-4 min-h-[44px] rounded-xl bg-[#102A43] hover:bg-[#1B3A5C] text-[#D4AF37] border border-[#D4AF37] font-bold text-sm transition flex items-center justify-center gap-2 shadow-sm cursor-pointer"
             >
               <LogIn className="w-4 h-4 shrink-0" />
               <span>লগইন করুন</span>
@@ -59,7 +59,7 @@ export const AuthGateModal: React.FC = () => {
             <button
               type="button"
               onClick={() => openAuthModal('signup')}
-              className="w-full py-3 px-4 rounded-xl bg-amber-50 hover:bg-amber-100 text-[#102A43] border border-amber-300 font-bold text-sm transition flex items-center justify-center gap-2 shadow-xs cursor-pointer"
+              className="w-full py-3 px-4 min-h-[44px] rounded-xl bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-[#102A43] dark:text-amber-200 border border-amber-300 dark:border-amber-700/60 font-bold text-sm transition flex items-center justify-center gap-2 shadow-xs cursor-pointer"
             >
               <UserPlus className="w-4 h-4 shrink-0" />
               <span>রেজিস্ট্রেশন করুন</span>

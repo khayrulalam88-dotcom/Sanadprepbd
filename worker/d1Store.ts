@@ -1,18 +1,25 @@
-import type {
-  Exam,
-  ExamAttempt,
-  ExamResult,
-  FavouriteQuestionItem,
-  LeaderboardEntry,
-  PaymentRequest,
-  SanitizedQuestion as PublicSanitizedQuestion,
-  SubjectPracticeProgressSummary,
-  SubjectPracticeQueueItem,
-  SubscriptionPackage
+import {
+  FREE_TRIAL_DURATION_MS,
+  type Exam,
+  type ExamAttempt,
+  type ExamResult,
+  type FavouriteQuestionItem,
+  type FreeTrialAccess,
+  type LeaderboardEntry,
+  type PaymentRequest,
+  type SanitizedQuestion as PublicSanitizedQuestion,
+  type SubjectPracticeProgressSummary,
+  type SubjectPracticeQueueItem,
+  type SubscriptionPackage
 } from '../src/types/index.ts';
 import { INITIAL_SUBJECTS } from '../src/data/mockData.ts';
 import { INITIAL_PACKAGES } from '../src/data/initialPackages.ts';
-import { evaluatePackageAccess, type PackageAccessProfile } from '../src/utils/packageAccess.ts';
+import {
+  buildFreeTrialAccessSummary,
+  createIneligibleFreeTrialSummary,
+  evaluatePackageAccess,
+  type PackageAccessProfile
+} from '../src/utils/packageAccess.ts';
 import { isOwnerUser } from './firebaseAuth.ts';
 import {
   WorkerHttpError,
@@ -908,9 +915,10 @@ export async function resolveUserPackageAccessKeyless(
     };
   }
 
-  const [subCheck, cachedPackages] = await Promise.all([
+  const [subCheck, cachedPackages, freeTrial] = await Promise.all([
     checkUserHasActiveSubscriptionKeyless(db, userClient, authUser.uid, nowMs),
-    listPackagesCacheD1(db)
+    listPackagesCacheD1(db),
+    getFreeTrialStatusKeyless(db, userClient, authUser, env, nowMs)
   ]);
 
   const resolvedPackageId =
@@ -927,6 +935,7 @@ export async function resolveUserPackageAccessKeyless(
     activePackageId: resolvedPackageId,
     packageObj,
     hasActiveFallback: subCheck.active,
+    freeTrial,
     nowMs
   });
 
@@ -2076,6 +2085,470 @@ export async function removeFavouriteQuestionD1(
     return execDelete();
   }
 }
+
+// =========================================================================
+// 7. UNIVERSAL 72-HOUR FREE TRIAL STORE (Anti-Tamper, Anti-Repeat-Email)
+// =========================================================================
+
+export interface D1FreeTrialRow {
+  uid: string;
+  normalized_email: string;
+  registered_at: string;
+  activated_at: string;
+  expires_at: string;
+  status: string;
+  trial_granted: number;
+  denial_reason: string | null;
+  synced_to_firestore: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export function normalizeTrialEmail(rawEmail?: string | null): string {
+  return typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
+}
+
+export async function ensureFreeTrialsTableD1(db: D1Database): Promise<void> {
+  const stmts = [
+    `CREATE TABLE IF NOT EXISTS edge_free_trials (
+       uid TEXT PRIMARY KEY,
+       normalized_email TEXT NOT NULL DEFAULT '',
+       registered_at TEXT NOT NULL,
+       activated_at TEXT NOT NULL,
+       expires_at TEXT NOT NULL,
+       status TEXT NOT NULL DEFAULT 'active',
+       trial_granted INTEGER NOT NULL DEFAULT 1,
+       denial_reason TEXT,
+       synced_to_firestore INTEGER NOT NULL DEFAULT 0,
+       created_at TEXT NOT NULL,
+       updated_at TEXT NOT NULL
+     )`,
+    `CREATE INDEX IF NOT EXISTS idx_edge_free_trials_synced_updated
+     ON edge_free_trials (synced_to_firestore, updated_at DESC)`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_edge_free_trials_granted_email
+     ON edge_free_trials (normalized_email)
+     WHERE trial_granted = 1 AND normalized_email != ''`
+  ];
+  for (const sql of stmts) {
+    await db.prepare(sql).run().catch(() => undefined);
+  }
+}
+
+function rowToFreeTrialAccess(row: D1FreeTrialRow, nowMs: number): FreeTrialAccess {
+  if (!row.trial_granted) {
+    return createIneligibleFreeTrialSummary(
+      'ineligible',
+      row.denial_reason || 'TRIAL_ALREADY_USED'
+    );
+  }
+  return buildFreeTrialAccessSummary({
+    registeredAt: row.registered_at,
+    activatedAt: row.activated_at,
+    expiresAt: row.expires_at,
+    trialGranted: true,
+    denialReason: row.denial_reason,
+    nowMs
+  });
+}
+
+function firestoreDocToFreeTrialRow(
+  doc: Record<string, unknown> & { id: string },
+  fallbackUid: string
+): D1FreeTrialRow | null {
+  const uid = typeof doc.uid === 'string' && doc.uid.trim() ? doc.uid.trim() : doc.id || fallbackUid;
+  const registeredAt = timestampToIso(doc.registeredAt) || (typeof doc.registeredAt === 'string' ? doc.registeredAt : undefined);
+  const activatedAt = timestampToIso(doc.activatedAt) || (typeof doc.activatedAt === 'string' ? doc.activatedAt : undefined) || registeredAt;
+  const expiresAt = timestampToIso(doc.expiresAt) || (typeof doc.expiresAt === 'string' ? doc.expiresAt : undefined);
+  if (!registeredAt || !activatedAt || !expiresAt) {
+    return null;
+  }
+  const normalizedEmail = normalizeTrialEmail(
+    typeof doc.normalizedEmail === 'string' ? doc.normalizedEmail : ''
+  );
+  const trialGranted = doc.trialGranted !== false ? 1 : 0;
+  const expiresMs = Date.parse(expiresAt);
+  const status =
+    trialGranted === 1 && Number.isFinite(expiresMs) && expiresMs > Date.now()
+      ? 'active'
+      : 'expired';
+  const createdAt =
+    timestampToIso(doc.createdAt) ||
+    (typeof doc.createdAt === 'string' ? doc.createdAt : undefined) ||
+    registeredAt;
+  const updatedAt =
+    timestampToIso(doc.updatedAt) ||
+    (typeof doc.updatedAt === 'string' ? doc.updatedAt : undefined) ||
+    createdAt;
+  return {
+    uid,
+    normalized_email: normalizedEmail,
+    registered_at: registeredAt,
+    activated_at: activatedAt,
+    expires_at: expiresAt,
+    status,
+    trial_granted: trialGranted,
+    denial_reason: typeof doc.denialReason === 'string' && doc.denialReason ? doc.denialReason : null,
+    synced_to_firestore: 1,
+    created_at: createdAt,
+    updated_at: updatedAt
+  };
+}
+
+export async function upsertFreeTrialRowD1(db: D1Database, row: D1FreeTrialRow): Promise<void> {
+  await ensureFreeTrialsTableD1(db);
+  await db
+    .prepare(
+      `INSERT INTO edge_free_trials (
+         uid, normalized_email, registered_at, activated_at, expires_at,
+         status, trial_granted, denial_reason, synced_to_firestore, created_at, updated_at
+       ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+       ON CONFLICT(uid) DO UPDATE SET
+         status = CASE
+           WHEN edge_free_trials.trial_granted = 1 THEN excluded.status
+           ELSE edge_free_trials.status
+         END,
+         synced_to_firestore = MAX(edge_free_trials.synced_to_firestore, excluded.synced_to_firestore),
+         updated_at = excluded.updated_at`
+    )
+    .bind(
+      row.uid,
+      row.normalized_email,
+      row.registered_at,
+      row.activated_at,
+      row.expires_at,
+      row.status,
+      row.trial_granted,
+      row.denial_reason,
+      row.synced_to_firestore,
+      row.created_at,
+      row.updated_at
+    )
+    .run();
+}
+
+export async function listUnsyncedFreeTrialsD1(
+  db: D1Database,
+  limit = 100
+): Promise<D1FreeTrialRow[]> {
+  try {
+    const res = await db
+      .prepare(
+        `SELECT uid, normalized_email, registered_at, activated_at, expires_at,
+                status, trial_granted, denial_reason, synced_to_firestore, created_at, updated_at
+         FROM edge_free_trials
+         WHERE synced_to_firestore = 0
+         ORDER BY updated_at ASC
+         LIMIT ?1`
+      )
+      .bind(Math.max(1, Math.min(200, limit)))
+      .all<D1FreeTrialRow>();
+    return res.results;
+  } catch (err) {
+    if (isMissingD1SchemaError(err)) {
+      await ensureFreeTrialsTableD1(db);
+      return [];
+    }
+    throw err;
+  }
+}
+
+export async function markFreeTrialsSyncedD1(db: D1Database, uids: string[]): Promise<void> {
+  if (uids.length === 0) return;
+  await ensureFreeTrialsTableD1(db);
+  for (let i = 0; i < uids.length; i += 80) {
+    const chunk = uids.slice(i, i + 80);
+    const placeholders = chunk.map((_, idx) => `?${idx + 1}`).join(', ');
+    await db
+      .prepare(`UPDATE edge_free_trials SET synced_to_firestore = 1 WHERE uid IN (${placeholders})`)
+      .bind(...chunk)
+      .run();
+  }
+}
+
+export async function getFreeTrialStatusKeyless(
+  db: D1Database,
+  userClient: FirestoreRestClient,
+  authUser: DecodedAuthUser,
+  env: WorkerEnv,
+  nowMs: number = Date.now()
+): Promise<FreeTrialAccess> {
+  if (isOwnerUser(authUser, env)) {
+    return createIneligibleFreeTrialSummary('not_applicable', 'OWNER_ADMIN');
+  }
+
+  let d1Row: D1FreeTrialRow | null = null;
+  try {
+    d1Row = await db
+      .prepare(
+        `SELECT uid, normalized_email, registered_at, activated_at, expires_at,
+                status, trial_granted, denial_reason, synced_to_firestore, created_at, updated_at
+         FROM edge_free_trials WHERE uid = ?1`
+      )
+      .bind(authUser.uid)
+      .first<D1FreeTrialRow>();
+  } catch (err) {
+    if (isMissingD1SchemaError(err)) {
+      await ensureFreeTrialsTableD1(db);
+    } else {
+      throw err;
+    }
+  }
+
+  if (d1Row) {
+    return rowToFreeTrialAccess(d1Row, nowMs);
+  }
+
+  // Fallback read of Firestore /freeTrials/{uid} (student-readable per firestore.rules)
+  try {
+    const fsDoc = await userClient.getDocument<Record<string, unknown>>('freeTrials', authUser.uid);
+    if (fsDoc) {
+      const converted = firestoreDocToFreeTrialRow(fsDoc, authUser.uid);
+      if (converted) {
+        await upsertFreeTrialRowD1(db, converted).catch(() => undefined);
+        return rowToFreeTrialAccess(converted, nowMs);
+      }
+    }
+  } catch {
+    // Ignore permission denied / missing collection in isolated D1 tests
+  }
+
+  return createIneligibleFreeTrialSummary('ineligible', 'NO_TRIAL_RECORD');
+}
+
+async function hasPriorAccountActivityD1(
+  db: D1Database,
+  userClient: FirestoreRestClient,
+  uid: string
+): Promise<boolean> {
+  const [d1Sub, d1Pay, d1Attempt, d1Result] = await Promise.all([
+    db.prepare(`SELECT id FROM edge_subscriptions WHERE user_id = ?1 LIMIT 1`).bind(uid).first<{ id: string }>().catch(() => null),
+    db.prepare(`SELECT id FROM edge_payment_requests WHERE user_id = ?1 LIMIT 1`).bind(uid).first<{ id: string }>().catch(() => null),
+    db.prepare(`SELECT id FROM edge_exam_attempts WHERE user_id = ?1 LIMIT 1`).bind(uid).first<{ id: string }>().catch(() => null),
+    db.prepare(`SELECT id FROM edge_exam_results WHERE user_id = ?1 LIMIT 1`).bind(uid).first<{ id: string }>().catch(() => null)
+  ]);
+
+  if (d1Sub || d1Pay || d1Attempt || d1Result) {
+    return true;
+  }
+
+  const [fsSubs, fsPays, fsResults] = await Promise.all([
+    userClient
+      .runQuery<Record<string, unknown>>({
+        collection: 'subscriptions',
+        where: [{ field: 'userId', op: 'EQUAL', value: uid }],
+        limit: 1
+      })
+      .catch(() => [] as Array<Record<string, unknown> & { id: string }>),
+    userClient
+      .runQuery<Record<string, unknown>>({
+        collection: 'paymentRequests',
+        where: [{ field: 'userId', op: 'EQUAL', value: uid }],
+        limit: 1
+      })
+      .catch(() => [] as Array<Record<string, unknown> & { id: string }>),
+    userClient
+      .runQuery<Record<string, unknown>>({
+        collection: 'examResults',
+        where: [{ field: 'userId', op: 'EQUAL', value: uid }],
+        limit: 1
+      })
+      .catch(() => [] as Array<Record<string, unknown> & { id: string }>)
+  ]);
+
+  return fsSubs.length > 0 || fsPays.length > 0 || fsResults.length > 0;
+}
+
+export async function provisionOrGetFreeTrialKeyless(
+  db: D1Database,
+  userClient: FirestoreRestClient,
+  authUser: DecodedAuthUser,
+  env: WorkerEnv,
+  options?: {
+    nowMs?: number;
+    isNewRegistration?: boolean;
+  }
+): Promise<FreeTrialAccess> {
+  const nowMs = options?.nowMs ?? Date.now();
+  if (isOwnerUser(authUser, env)) {
+    return createIneligibleFreeTrialSummary('not_applicable', 'OWNER_ADMIN');
+  }
+
+  await ensureFreeTrialsTableD1(db);
+
+  // 1. Existing record for this UID in D1 or Firestore -> immutable window, never reset/extend
+  const existing = await getFreeTrialStatusKeyless(db, userClient, authUser, env, nowMs);
+  if (
+    existing.trialGranted ||
+    (existing.denialReason && existing.denialReason !== 'NO_TRIAL_RECORD')
+  ) {
+    return existing;
+  }
+
+  const normalizedEmail = normalizeTrialEmail(authUser.email);
+  const nowIso = new Date(nowMs).toISOString();
+
+  // 2. Anti-abuse: same email already used its 72-hour trial under another UID
+  if (normalizedEmail) {
+    const existingEmailRow = await db
+      .prepare(
+        `SELECT uid FROM edge_free_trials
+         WHERE normalized_email = ?1 AND trial_granted = 1
+         LIMIT 1`
+      )
+      .bind(normalizedEmail)
+      .first<{ uid: string }>();
+    if (existingEmailRow && existingEmailRow.uid !== authUser.uid) {
+      const blockedRow: D1FreeTrialRow = {
+        uid: authUser.uid,
+        normalized_email: normalizedEmail,
+        registered_at: nowIso,
+        activated_at: nowIso,
+        expires_at: nowIso,
+        status: 'expired',
+        trial_granted: 0,
+        denial_reason: 'TRIAL_ALREADY_USED_FOR_EMAIL',
+        synced_to_firestore: 0,
+        created_at: nowIso,
+        updated_at: nowIso
+      };
+      await upsertFreeTrialRowD1(db, blockedRow).catch(() => undefined);
+      return createIneligibleFreeTrialSummary('ineligible', 'TRIAL_ALREADY_USED_FOR_EMAIL');
+    }
+  }
+
+  // 3. Resolve authoritative server-side registration timestamp
+  //    Priority: Firestore /users/{uid} server createTime -> stored createdAt -> current server nowMs ONLY if isNewRegistration === true
+  let registeredAtMs: number | null = null;
+  let userMetaError = false;
+  try {
+    const userMeta = await userClient.getDocumentWithMetadata<Record<string, unknown>>('users', authUser.uid);
+    const serverCreateIso =
+      (userMeta.createTime ? timestampToIso(userMeta.createTime) : undefined) ||
+      (userMeta.data?.createdAt ? timestampToIso(userMeta.data.createdAt) : undefined) ||
+      (typeof userMeta.data?.createdAt === 'string' ? userMeta.data.createdAt : undefined);
+    if (serverCreateIso) {
+      const parsed = Date.parse(serverCreateIso);
+      if (Number.isFinite(parsed)) {
+        registeredAtMs = Math.min(parsed, nowMs);
+      }
+    }
+  } catch {
+    userMetaError = true;
+  }
+
+  const hasPriorActivity = await hasPriorAccountActivityD1(db, userClient, authUser.uid);
+
+  if (registeredAtMs === null) {
+    if (!options?.isNewRegistration || hasPriorActivity || userMetaError) {
+      return createIneligibleFreeTrialSummary(
+        'ineligible',
+        hasPriorActivity ? 'TRIAL_INELIGIBLE_EXISTING_ACCOUNT' : 'REGISTRATION_TIMESTAMP_REQUIRED'
+      );
+    }
+    registeredAtMs = nowMs;
+  } else if (hasPriorActivity) {
+    // Existing pre-launch account with historical paid/exam records and no prior freeTrials record
+    // must not unexpectedly receive a fresh 72h trial unless it is already expired under its timestamp.
+    const expiredOrBlockedRow: D1FreeTrialRow = {
+      uid: authUser.uid,
+      normalized_email: normalizedEmail,
+      registered_at: new Date(registeredAtMs).toISOString(),
+      activated_at: new Date(registeredAtMs).toISOString(),
+      expires_at: new Date(registeredAtMs).toISOString(),
+      status: 'expired',
+      trial_granted: 0,
+      denial_reason: 'TRIAL_INELIGIBLE_EXISTING_ACCOUNT',
+      synced_to_firestore: 0,
+      created_at: nowIso,
+      updated_at: nowIso
+    };
+    await upsertFreeTrialRowD1(db, expiredOrBlockedRow).catch(() => undefined);
+    return createIneligibleFreeTrialSummary('ineligible', 'TRIAL_INELIGIBLE_EXISTING_ACCOUNT');
+  }
+
+  const registeredAtIso = new Date(registeredAtMs).toISOString();
+  const activatedAtIso = registeredAtIso;
+  const expiresAtMs = registeredAtMs + FREE_TRIAL_DURATION_MS;
+  const expiresAtIso = new Date(expiresAtMs).toISOString();
+  const isActive = expiresAtMs > nowMs;
+
+  const newRow: D1FreeTrialRow = {
+    uid: authUser.uid,
+    normalized_email: normalizedEmail,
+    registered_at: registeredAtIso,
+    activated_at: activatedAtIso,
+    expires_at: expiresAtIso,
+    status: isActive ? 'active' : 'expired',
+    trial_granted: 1,
+    denial_reason: null,
+    synced_to_firestore: 0,
+    created_at: nowIso,
+    updated_at: nowIso
+  };
+
+  try {
+    await db
+      .prepare(
+        `INSERT INTO edge_free_trials (
+           uid, normalized_email, registered_at, activated_at, expires_at,
+           status, trial_granted, denial_reason, synced_to_firestore, created_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, NULL, 0, ?7, ?8)`
+      )
+      .bind(
+        newRow.uid,
+        newRow.normalized_email,
+        newRow.registered_at,
+        newRow.activated_at,
+        newRow.expires_at,
+        newRow.status,
+        newRow.created_at,
+        newRow.updated_at
+      )
+      .run();
+  } catch (err) {
+    if (isUniqueConstraintError(err)) {
+      // Either concurrent insert for same UID or repeat email via partial unique index
+      const byUid = await db
+        .prepare(
+          `SELECT uid, normalized_email, registered_at, activated_at, expires_at,
+                  status, trial_granted, denial_reason, synced_to_firestore, created_at, updated_at
+           FROM edge_free_trials WHERE uid = ?1`
+        )
+        .bind(authUser.uid)
+        .first<D1FreeTrialRow>();
+      if (byUid) {
+        return rowToFreeTrialAccess(byUid, nowMs);
+      }
+
+      const blockedRow: D1FreeTrialRow = {
+        uid: authUser.uid,
+        normalized_email: normalizedEmail,
+        registered_at: nowIso,
+        activated_at: nowIso,
+        expires_at: nowIso,
+        status: 'expired',
+        trial_granted: 0,
+        denial_reason: 'TRIAL_ALREADY_USED_FOR_EMAIL',
+        synced_to_firestore: 0,
+        created_at: nowIso,
+        updated_at: nowIso
+      };
+      await upsertFreeTrialRowD1(db, blockedRow).catch(() => undefined);
+      return createIneligibleFreeTrialSummary('ineligible', 'TRIAL_ALREADY_USED_FOR_EMAIL');
+    }
+    throw err;
+  }
+
+  return buildFreeTrialAccessSummary({
+    registeredAt: registeredAtIso,
+    activatedAt: activatedAtIso,
+    expiresAt: expiresAtIso,
+    trialGranted: true,
+    denialReason: null,
+    nowMs
+  });
+}
+
 
 
 

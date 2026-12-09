@@ -7,6 +7,7 @@ import { WhatsAppSupportButton } from './WhatsAppSupportButton';
 import { StudentNoticesSection } from './StudentNoticesSection';
 import {
   formatBarCouncilExamDateDhaka,
+  formatFreeTrialRemainingDhaka,
   formatModelTestScheduledDateDhaka,
   getBarCouncilExamCountdown,
   getModelTestLiveStatusDisplay
@@ -14,7 +15,6 @@ import {
 import { 
   Play, 
   Clock, 
-  Award, 
   TrendingUp, 
   CheckCircle, 
   Lock, 
@@ -35,7 +35,10 @@ import {
   RefreshCw,
   Zap,
   Receipt,
-  Heart
+  Heart,
+  ShieldCheck,
+  PenTool,
+  Library
 } from 'lucide-react';
 import { StudentPaymentHistoryModal } from './StudentPaymentHistoryModal';
 
@@ -52,6 +55,7 @@ export const Dashboard: React.FC = () => {
     viewResult,
     openSubscriptionModal,
     activeSubscription,
+    freeTrial,
     calculateDaysRemaining,
     packages,
     examDateConfig,
@@ -60,7 +64,8 @@ export const Dashboard: React.FC = () => {
     recoverSession,
     overallPracticeProgress,
     hasCapability,
-    isProSubscribed
+    isProSubscribed,
+    packageAccess
   } = useApp();
 
   const [showPaymentHistoryModal, setShowPaymentHistoryModal] = React.useState<boolean>(false);
@@ -132,30 +137,29 @@ export const Dashboard: React.FC = () => {
   }, [examResults]);
 
   const daysRemaining = activeSubscription ? calculateDaysRemaining(activeSubscription.expiresAt) : 0;
-  const isSubscriptionActive = isProSubscribed || (!!activeSubscription && daysRemaining > 0);
+  const hasPaidSubscription = Boolean(activeSubscription && daysRemaining > 0) || Boolean(
+    isProSubscribed && !packageAccess.isTrialAccess
+  );
+  const isTrialActive = !hasPaidSubscription && Boolean(packageAccess.isTrialAccess && freeTrial?.expiresAt);
+  const isTrialExpired = !hasPaidSubscription && !isTrialActive && freeTrial?.status === 'expired';
+  const isSubscriptionActive = hasPaidSubscription || isTrialActive;
   const canAccessPaidMocks = hasCapability('fullMock');
 
-  // VISIBILITY LOGIC (USER REQUIREMENT):
+  // VISIBILITY LOGIC:
   // 1. Deleted exams are excluded everywhere (student history/results stay preserved separately)
-  // 2. Free model test is always visible to everyone
-  // 3. Paid tests are visible ONLY when admin activates them (isActive === true) & package permits fullMock
+  // 2. If student has already taken an exam, keep it visible so they can review their result
+  // 3. Otherwise, full mocks are visible ONLY when capability permits fullMock & Admin has activated them (isActive === true)
   const visibleMockExams = useMemo(() => {
     return exams.filter(e => {
       if (e.isDeleted) return false;
       if (e.type !== 'full_mock') return false;
 
-      // 1. Free model test is always visible to everyone
-      if (!e.isPaid) return true;
-
-      // 2. If student has already taken this exam, keep it visible so they can review their result
       if (userTakenExamMap.has(e.id)) return true;
 
-      // 3. For paid tests, visible ONLY when package permits fullMock & Admin has activated it
       if (canAccessPaidMocks) {
         return e.isActive === true;
       }
 
-      // Non-eligible users only see the free model test!
       return false;
     });
   }, [exams, canAccessPaidMocks, userTakenExamMap]);
@@ -171,28 +175,33 @@ export const Dashboard: React.FC = () => {
   );
 
   useEffect(() => {
-    if (!examCountdown.isUpcoming) return;
+    if (!examCountdown.isUpcoming && !isTrialActive) return;
     const timer = window.setInterval(() => {
       setCountdownNowMs(Date.now());
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [examCountdown.isUpcoming]);
+  }, [examCountdown.isUpcoming, isTrialActive]);
+
+  const trialRemainingText = useMemo(
+    () => (isTrialActive && freeTrial?.expiresAt ? formatFreeTrialRemainingDhaka(freeTrial.expiresAt, countdownNowMs, language) : ''),
+    [countdownNowMs, freeTrial?.expiresAt, isTrialActive, language]
+  );
 
   return (
     <div className="space-y-8 pb-16">
       
       {/* Session Revocation Alert (Section 5 requirement) */}
       {isSessionRevoked && (
-        <div className="p-4 sm:p-5 rounded-3xl bg-rose-50 border-2 border-rose-300 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-in fade-in">
+        <div className="p-4 sm:p-5 rounded-3xl bg-rose-50 dark:bg-rose-950/40 border-2 border-rose-300 dark:border-rose-800 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-in fade-in">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-2xl bg-rose-600 text-white flex items-center justify-center shrink-0">
               <Smartphone className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-bold text-rose-950 text-sm sm:text-base">
+              <h3 className="font-bold text-rose-950 dark:text-rose-200 text-sm sm:text-base">
                 {t('একাউন্ট শেয়ারিং সতর্কতা: সেশন বাতিল করা হয়েছে', 'Session Revoked: Account Sharing Protection')}
               </h3>
-              <p className="text-xs text-rose-700 mt-0.5 leading-relaxed">
+              <p className="text-xs text-rose-700 dark:text-rose-300 mt-0.5 leading-relaxed">
                 {sessionRevokedReason || t(
                   'একই অ্যাকাউন্ট অন্য কোনো ডিভাইস থেকে ব্যবহার করা হচ্ছে। নিরাপত্তা বিধির কারণে আপনার পূর্ববর্তী সেশনটি বন্ধ করা হয়েছে।',
                   'Your account was authenticated on another device or tab. Previous session has been revoked.'
@@ -267,91 +276,143 @@ export const Dashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* SECTION 4 REQUIREMENT: Dedicated Active / Expired / Free Subscription Card */}
-      <div className={`rounded-3xl border-2 p-5 sm:p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-5 relative overflow-hidden ${
-        isSubscriptionActive 
-          ? 'bg-white border-slate-200' 
-          : currentUser.subscriptionStatus === 'expired'
-            ? 'bg-amber-50/50 border-amber-300'
-            : 'bg-white border-slate-200'
-      }`}>
+      {/* Dedicated Active Paid / 3-Day Free Access / Expired Subscription Card */}
+      <div
+        data-testid="student-access-status-card"
+        className={`rounded-3xl border-2 p-5 sm:p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-5 relative overflow-hidden ${
+          hasPaidSubscription
+            ? 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+            : isTrialActive
+              ? 'bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-400 dark:border-emerald-700'
+              : currentUser.subscriptionStatus === 'expired' || isTrialExpired
+                ? 'bg-amber-50/50 dark:bg-amber-950/20 border-amber-300 dark:border-amber-800'
+                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+        }`}
+      >
         <div className="flex items-start gap-4">
           <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${
-            isSubscriptionActive 
-              ? 'bg-[#102A43] text-[#D4AF37]' 
-              : currentUser.subscriptionStatus === 'expired'
-                ? 'bg-amber-100 text-amber-700'
-                : 'bg-slate-100 text-slate-400'
+            hasPaidSubscription
+              ? 'bg-[#102A43] text-[#D4AF37]'
+              : isTrialActive
+                ? 'bg-emerald-700 text-white'
+                : currentUser.subscriptionStatus === 'expired' || isTrialExpired
+                  ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
           }`}>
             <Crown className="w-6 h-6" />
           </div>
 
           <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider ${
-                isSubscriptionActive 
-                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' 
-                  : currentUser.subscriptionStatus === 'expired'
-                    ? 'bg-rose-100 text-rose-800 border border-rose-200'
-                    : 'bg-slate-100 text-slate-600'
+            <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+              <span className={`${
+                hasPaidSubscription
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : isTrialActive
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : currentUser.subscriptionStatus === 'expired' || isTrialExpired
+                      ? 'text-rose-700 dark:text-rose-400'
+                      : 'text-slate-600 dark:text-slate-400'
               }`}>
-                {isSubscriptionActive 
-                  ? t('সক্রিয় সাবস্ক্রিপশন (PRO PASS ACTIVE)', 'PRO PASS ACTIVE') 
-                  : currentUser.subscriptionStatus === 'expired'
-                    ? t('সাবস্ক্রিপশনের মেয়াদ উত্তীর্ণ (EXPIRED)', 'PASS EXPIRED')
-                    : t('ফ্রি ট্রায়াল একাউন্ট (FREE TIER)', 'FREE TIER')}
+                {hasPaidSubscription
+                  ? t('সক্রিয় সাবস্ক্রিপশন (Pro Active)', 'Pro Pass Active')
+                  : isTrialActive
+                    ? t('৩ দিনের ফ্রি এক্সেস সক্রিয় (৭২ ঘণ্টা)', '3-Day Free Access Active (72h)')
+                    : isTrialExpired
+                      ? t('৩ দিনের ফ্রি এক্সেসের মেয়াদ শেষ', '3-Day Free Access Expired')
+                      : currentUser.subscriptionStatus === 'expired'
+                        ? t('সাবস্ক্রিপশনের মেয়াদ উত্তীর্ণ', 'Pass Expired')
+                        : t('ফ্রি একাউন্ট', 'Free Tier')}
               </span>
 
-              {isSubscriptionActive && (
-                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-xs font-mono font-bold flex items-center gap-1">
-                  <Clock className="w-3 h-3 text-[#D4AF37]" />
-                  <span>{daysRemaining} {t('দিন বাকি', 'days left')}</span>
-                </span>
+              {hasPaidSubscription && (
+                <>
+                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                  <span className="text-amber-800 dark:text-amber-300 font-mono tabular-nums inline-flex items-center gap-1">
+                    <Clock className="w-3 h-3 text-[#D4AF37]" />
+                    <span>{daysRemaining} {t('দিন বাকি', 'days left')}</span>
+                  </span>
+                </>
+              )}
+
+              {isTrialActive && trialRemainingText && (
+                <>
+                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                  <span
+                    data-testid="free-trial-remaining-badge"
+                    className="text-emerald-800 dark:text-emerald-300 font-mono tabular-nums inline-flex items-center gap-1"
+                  >
+                    <Clock className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                    <span>{trialRemainingText}</span>
+                  </span>
+                </>
               )}
             </div>
 
-            <h3 className="text-lg sm:text-xl font-black text-[#102A43]">
-              {isSubscriptionActive 
+            <h3 className="text-lg sm:text-xl font-black text-[#102A43] dark:text-white">
+              {hasPaidSubscription
                 ? (activeSubscription
                     ? (language === 'bn' ? activeSubscription.packageNameBn : activeSubscription.packageNameEn)
                     : (currentUser.activePackageNameBn || t('অ্যাডমিন / প্রো সক্রিয় অ্যাক্সেস', 'Verified Pro Access')))
-                : currentUser.subscriptionStatus === 'expired'
-                  ? t('আপনার পূর্ববর্তী পাসের মেয়াদ শেষ হয়েছে', 'Your Previous Pass Has Expired')
-                  : t('সনদ প্রেপ বিডি ফ্রি এক্সেস', 'Sanad Prep BD Free Access')}
+                : isTrialActive
+                  ? t('সর্বজনীন ৭২ ঘণ্টার ফ্রি ট্রায়াল পাস', 'Universal 72-Hour Free Trial Access')
+                  : isTrialExpired
+                    ? t('আপনার ৩ দিনের ফ্রি ট্রায়ালের মেয়াদ শেষ হয়েছে', 'Your 3-Day Free Trial Has Expired')
+                    : currentUser.subscriptionStatus === 'expired'
+                      ? t('আপনার পূর্ববর্তী পাসের মেয়াদ শেষ হয়েছে', 'Your Previous Pass Has Expired')
+                      : t('সনদ প্রেপ বিডি স্টুডেন্ট অ্যাকাউন্ট', 'Sanad Prep BD Student Account')}
             </h3>
 
-            {isSubscriptionActive && activeSubscription ? (
-              <div className="flex flex-wrap gap-4 text-xs text-slate-600 pt-1">
+            {hasPaidSubscription && activeSubscription ? (
+              <div className="flex flex-wrap gap-4 text-xs text-slate-600 dark:text-slate-300 pt-1">
                 <span>
                   {t('ক্রয়ের তারিখ:', 'Purchased:')}{' '}
                   <strong>{formatModelTestScheduledDateDhaka(activeSubscription.activatedAt, language) || '-'}</strong>
                 </span>
                 <span>
                   {t('মেয়াদোত্তীর্ণ তারিখ:', 'Expires:')}{' '}
-                  <strong className="text-emerald-800">
+                  <strong className="text-emerald-800 dark:text-emerald-400">
                     {formatModelTestScheduledDateDhaka(activeSubscription.expiresAt, language) || '-'}
                   </strong>{' '}
                   ({examDateConfig.timezone})
                 </span>
                 <span>
-                  {t('পেমেন্ট TrxID:', 'TrxID:')} <strong className="font-mono text-[#102A43]">{activeSubscription.transactionId}</strong>
+                  {t('পেমেন্ট TrxID:', 'TrxID:')} <strong className="font-mono text-[#102A43] dark:text-[#D4AF37]">{activeSubscription.transactionId}</strong>
                 </span>
               </div>
-            ) : isSubscriptionActive ? (
-              <p className="text-xs text-emerald-700 font-semibold pt-1">
+            ) : hasPaidSubscription ? (
+              <p className="text-xs text-emerald-700 dark:text-emerald-400 font-semibold pt-1">
                 {currentUser.subscriptionExpiresAt
                   ? `${t('মেয়াদোত্তীর্ণ তারিখ:', 'Expires:')} ${formatModelTestScheduledDateDhaka(currentUser.subscriptionExpiresAt, language) || '-'}`
                   : t('যাচাইকৃত প্রো ও অ্যাডমিন অ্যাক্সেস সক্রিয় রয়েছে।', 'Verified Pro access is active.')}
               </p>
+            ) : isTrialActive && freeTrial?.expiresAt ? (
+              <div className="flex flex-wrap gap-4 text-xs text-slate-600 dark:text-slate-300 pt-1">
+                <span>
+                  {t('অবশিষ্ট সময়:', 'Time Remaining:')}{' '}
+                  <strong className="font-mono tabular-nums text-emerald-800 dark:text-emerald-300">{trialRemainingText}</strong>
+                </span>
+                <span>
+                  {t('মেয়াদ শেষ:', 'Expires:')}{' '}
+                  <strong>{formatBarCouncilExamDateDhaka(freeTrial.expiresAt, language, true) || '-'}</strong>{' '}
+                  ({examDateConfig.timezone})
+                </span>
+              </div>
+            ) : isTrialExpired ? (
+              <p className="text-xs text-amber-900 dark:text-amber-300">
+                {t(
+                  '৭২ ঘণ্টার ফ্রি ট্রায়াল সম্পন্ন হয়েছে। সকল মডেল টেস্ট, প্রশ্নব্যাংক, অনুশীলন ও প্রিয় প্রশ্ন পুনরায় চালু করতে প্রো সাবস্ক্রিপশন অ্যাক্টিভ করুন।',
+                  'Your 72-hour trial has ended. Activate a Pro subscription pass to restore Model Tests, Question Bank, Practice, and Favourites.'
+                )}
+              </p>
             ) : currentUser.subscriptionStatus === 'expired' ? (
-              <p className="text-xs text-amber-900">
+              <p className="text-xs text-amber-900 dark:text-amber-300">
                 {t(
                   'পেইড MCQ ব্যাংক ও ৬০ মিনিটের লাইভ মডেল টেস্টের সুবিধা বন্ধ রয়েছে। প্রবেশাধিকার পুনরায় চালু করতে অনুগ্রহ করে সাবস্ক্রিপশন রিনিউ করুন।',
                   'Access to paid MCQs and full-length mock tests is locked. Please renew to continue preparation.'
                 )}
               </p>
             ) : (
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 {t(
                   'সকল ১০০ নম্বরের পূর্ণাঙ্গ মডেল টেস্ট ও আনলিমিটেড প্র্যাকটিস আনলক করতে আপনার পছন্দমতো পাস বেছে নিন।',
                   'Upgrade to Pro Model Test Pass, Long Course Pass, or Bar Council Exam Pass to unlock all timed 100-mark tests.'
@@ -364,9 +425,9 @@ export const Dashboard: React.FC = () => {
         <div className="shrink-0 flex flex-wrap items-center gap-2.5">
           <button
             onClick={() => setShowPaymentHistoryModal(true)}
-            className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#102A43] font-bold text-xs sm:text-sm transition flex items-center justify-center gap-1.5 cursor-pointer shadow-xs border border-slate-300"
+            className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[#102A43] dark:text-slate-100 font-bold text-xs sm:text-sm transition flex items-center justify-center gap-1.5 cursor-pointer shadow-xs border border-slate-300 dark:border-slate-700"
           >
-            <Receipt className="w-4 h-4 text-[#102A43]" />
+            <Receipt className="w-4 h-4 text-[#102A43] dark:text-[#D4AF37]" />
             <span>{t('পেমেন্ট ইতিহাস', 'Payment History')}</span>
           </button>
 
@@ -376,23 +437,118 @@ export const Dashboard: React.FC = () => {
           >
             <Crown className="w-4 h-4 text-[#D4AF37]" />
             <span>
-              {isSubscriptionActive 
-                ? t('প্ল্যান পরিবর্তন / বৃদ্ধি', 'Change / Extend Plan') 
-                : currentUser.subscriptionStatus === 'expired'
-                  ? t('পুনরায় রিনিউ করুন', 'Renew Subscription')
+              {hasPaidSubscription
+                ? t('প্ল্যান পরিবর্তন / বৃদ্ধি', 'Change / Extend Plan')
+                : currentUser.subscriptionStatus === 'expired' || isTrialExpired
+                  ? t('সাবস্ক্রিপশন কিনুন / রিনিউ', 'Renew / Buy Pass')
                   : t('প্রো সাবস্ক্রিপশন কিনুন', 'Upgrade to Pro Pass')}
             </span>
           </button>
         </div>
       </div>
 
+      {/* Study Modules & Assessment Quick Access */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <button
+          type="button"
+          onClick={() => setActiveScreen('verification_exam')}
+          className="text-left p-4 rounded-2xl bg-white dark:bg-slate-900 border border-[#D4AF37]/60 dark:border-[#D4AF37]/40 hover:border-[#D4AF37] shadow-xs transition flex flex-col justify-between gap-3 cursor-pointer group"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="w-10 h-10 rounded-xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <span className="text-[11px] font-bold text-[#D4AF37]">
+              {t('প্রথম ২০ জন প্রো', 'Top 20 Promo')}
+            </span>
+          </div>
+          <div>
+            <h3 className="text-sm font-black text-[#102A43] dark:text-white group-hover:text-[#D4AF37] transition">
+              {t('৬০ মিনিটের যাচাই পরীক্ষা', 'Verification Exam')}
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">
+              {t('যাচাই পরীক্ষায় অংশ নিন ও ১ মাসের ফ্রি প্রো অ্যাক্সেস জিতুন।', 'Take the 60-min assessment for 30-day Pro promo access.')}
+            </p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveScreen('study_materials')}
+          className="text-left p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#102A43] dark:hover:border-[#D4AF37]/60 shadow-xs transition flex flex-col justify-between gap-3 cursor-pointer group"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#102A43] dark:text-[#D4AF37] flex items-center justify-center shrink-0">
+              <Library className="w-5 h-5" />
+            </div>
+            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              {t('৯টি সেকশন', '9 Sections')}
+            </span>
+          </div>
+          <div>
+            <h3 className="text-sm font-black text-[#102A43] dark:text-white group-hover:text-[#D4AF37] transition">
+              {t('স্টাডি ম্যাটেরিয়াল রিডার', 'Study Materials Reader')}
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">
+              {t('মূল আইন, অধ্যায় ও টপিকভিত্তিক টেক্সট রিডার ও বুকমার্ক।', 'Structured Bare Act & study notes web reader with bookmarks.')}
+            </p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveScreen('drafting')}
+          className="text-left p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#102A43] dark:hover:border-[#D4AF37]/60 shadow-xs transition flex flex-col justify-between gap-3 cursor-pointer group"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#102A43] dark:text-[#D4AF37] flex items-center justify-center shrink-0">
+              <PenTool className="w-5 h-5" />
+            </div>
+            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              {t('পৃথক মডিউল', 'Dedicated')}
+            </span>
+          </div>
+          <div>
+            <h3 className="text-sm font-black text-[#102A43] dark:text-white group-hover:text-[#D4AF37] transition">
+              {t('ড্রাফটিং টেমপ্লেট', 'Legal Drafting')}
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">
+              {t('আর্জি, জবাব, দরখাস্ত ও আইনি ড্রাফটিং নমুনা অনুশীলন।', 'Plaints, written statements, petitions, and drafting models.')}
+            </p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveScreen('problem_solution')}
+          className="text-left p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#102A43] dark:hover:border-[#D4AF37]/60 shadow-xs transition flex flex-col justify-between gap-3 cursor-pointer group"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#102A43] dark:text-[#D4AF37] flex items-center justify-center shrink-0">
+              <Scale className="w-5 h-5" />
+            </div>
+            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              {t('পৃথক মডিউল', 'Dedicated')}
+            </span>
+          </div>
+          <div>
+            <h3 className="text-sm font-black text-[#102A43] dark:text-white group-hover:text-[#D4AF37] transition">
+              {t('প্রবলেম সলিউশন ব্যাংক', 'Problem Solutions')}
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">
+              {t('ঘটনাভিত্তিক প্রশ্ন ও ধাপে ধাপে আইনি যুক্তি সমাধান।', 'Scenario-based legal problems with step-by-step reasoning.')}
+            </p>
+          </div>
+        </button>
+      </section>
+
       {/* Bar Council Official Exam Date & Countdown (Announcement-Based) */}
       <div
         data-testid="bar-council-exam-date-banner"
         className={`rounded-3xl border p-5 sm:p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4 ${
           examCountdown.isAnnounced
-            ? 'bg-gradient-to-r from-amber-50 via-white to-amber-50/70 border-[#D4AF37]/60'
-            : 'bg-slate-50 border-slate-200'
+            ? 'bg-gradient-to-r from-amber-50 via-white to-amber-50/70 dark:from-slate-900 dark:via-slate-900 dark:to-amber-950/20 border-[#D4AF37]/60'
+            : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800'
         }`}
       >
         <div className="flex items-start gap-3.5">
@@ -400,37 +556,38 @@ export const Dashboard: React.FC = () => {
             className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
               examCountdown.isAnnounced
                 ? 'bg-[#102A43] text-[#D4AF37]'
-                : 'bg-slate-200 text-slate-600'
+                : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
             }`}
           >
             <Calendar className="w-5 h-5" />
           </div>
           <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#102A43] bg-white px-2.5 py-0.5 rounded-full border border-slate-200">
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              <span className="font-bold uppercase tracking-wider text-[#102A43] dark:text-[#D4AF37]">
                 {t('বার কাউন্সিল মূল পরীক্ষা', 'Bar Council Official Exam')}
               </span>
-              <span className="text-[11px] text-slate-500 font-medium">
+              <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+              <span className="text-slate-500 dark:text-slate-400 font-medium">
                 {examDateConfig.timezone || 'Asia/Dhaka'}
               </span>
             </div>
 
             {examCountdown.isAnnounced && formattedBarCouncilExamDate ? (
               <>
-                <h3 className="text-base sm:text-lg font-black text-[#102A43]">
+                <h3 className="text-base sm:text-lg font-black text-[#102A43] dark:text-white">
                   {language === 'bn' ? examDateConfig.examTitleBn : examDateConfig.examTitleEn}
                 </h3>
-                <p className="text-xs sm:text-sm font-semibold text-slate-700">
+                <p className="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300">
                   {t('ঘোষিত পরীক্ষার তারিখ:', 'Announced Exam Date:')}{' '}
-                  <strong className="text-[#102A43]">{formattedBarCouncilExamDate}</strong>
+                  <strong className="text-[#102A43] dark:text-[#D4AF37]">{formattedBarCouncilExamDate}</strong>
                 </p>
               </>
             ) : (
               <>
-                <h3 className="text-base sm:text-lg font-bold text-[#102A43]">
+                <h3 className="text-base sm:text-lg font-bold text-[#102A43] dark:text-white">
                   {t('বার কাউন্সিল পরীক্ষার তারিখ এখনো ঘোষণা হয়নি', 'Bar Council exam date has not been announced yet')}
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   {t(
                     'বাংলাদেশ বার কাউন্সিল কর্তৃক পরীক্ষার অফিসিয়াল তারিখ প্রকাশিত হলে এখানে প্রদর্শিত হবে।',
                     'The official Bar Council examination schedule will appear here once announced.'
@@ -446,33 +603,33 @@ export const Dashboard: React.FC = () => {
             {examCountdown.isUpcoming ? (
               <div className="grid grid-cols-4 gap-2 text-center">
                 <div className="px-3 py-2 rounded-2xl bg-[#102A43] text-white min-w-[58px]">
-                  <span className="text-lg sm:text-xl font-black font-mono text-[#D4AF37] block leading-none">
+                  <span className="text-lg sm:text-xl font-black font-mono tabular-nums text-[#D4AF37] block leading-none">
                     {examCountdown.days}
                   </span>
                   <span className="text-[10px] text-slate-300 mt-1 block">{t('দিন', 'Days')}</span>
                 </div>
                 <div className="px-3 py-2 rounded-2xl bg-[#102A43] text-white min-w-[58px]">
-                  <span className="text-lg sm:text-xl font-black font-mono text-[#D4AF37] block leading-none">
+                  <span className="text-lg sm:text-xl font-black font-mono tabular-nums text-[#D4AF37] block leading-none">
                     {String(examCountdown.hours).padStart(2, '0')}
                   </span>
                   <span className="text-[10px] text-slate-300 mt-1 block">{t('ঘণ্টা', 'Hrs')}</span>
                 </div>
                 <div className="px-3 py-2 rounded-2xl bg-[#102A43] text-white min-w-[58px]">
-                  <span className="text-lg sm:text-xl font-black font-mono text-[#D4AF37] block leading-none">
+                  <span className="text-lg sm:text-xl font-black font-mono tabular-nums text-[#D4AF37] block leading-none">
                     {String(examCountdown.minutes).padStart(2, '0')}
                   </span>
                   <span className="text-[10px] text-slate-300 mt-1 block">{t('মিনিট', 'Min')}</span>
                 </div>
                 <div className="px-3 py-2 rounded-2xl bg-[#102A43] text-white min-w-[58px]">
-                  <span className="text-lg sm:text-xl font-black font-mono text-[#D4AF37] block leading-none">
+                  <span className="text-lg sm:text-xl font-black font-mono tabular-nums text-[#D4AF37] block leading-none">
                     {String(examCountdown.seconds).padStart(2, '0')}
                   </span>
                   <span className="text-[10px] text-slate-300 mt-1 block">{t('সেকেন্ড', 'Sec')}</span>
                 </div>
               </div>
             ) : (
-              <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold border border-slate-200">
-                <Clock className="w-3.5 h-3.5 text-slate-500" />
+              <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold border border-slate-200 dark:border-slate-700">
+                <Clock className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
                 <span>{t('নির্ধারিত সময় অতিক্রান্ত হয়েছে', 'Scheduled Date Passed')}</span>
               </span>
             )}
@@ -487,46 +644,46 @@ export const Dashboard: React.FC = () => {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         
         {/* Total Completed Tests */}
-        <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-2.5 sm:gap-4 min-w-0">
-          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-slate-100 text-[#102A43] flex items-center justify-center shrink-0">
+        <div className="bg-white dark:bg-slate-900 p-3.5 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs flex items-center gap-2.5 sm:gap-4 min-w-0">
+          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#102A43] dark:text-[#D4AF37] flex items-center justify-center shrink-0">
             <FileText className="w-5 h-5 sm:w-6 sm:h-6" />
           </div>
           <div className="min-w-0">
-            <p className="text-[11px] sm:text-xs text-slate-500 font-semibold uppercase tracking-wider truncate">{t('সম্পন্ন পরীক্ষা', 'Tests Completed')}</p>
-            <p className="text-xl sm:text-2xl font-black text-[#102A43] mt-0.5">{totalAttempts}</p>
+            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider truncate">{t('সম্পন্ন পরীক্ষা', 'Tests Completed')}</p>
+            <p className="text-xl sm:text-2xl font-black text-[#102A43] dark:text-white mt-0.5 tabular-nums">{totalAttempts}</p>
           </div>
         </div>
 
         {/* Average Score */}
-        <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-2.5 sm:gap-4 min-w-0">
-          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+        <div className="bg-white dark:bg-slate-900 p-3.5 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs flex items-center gap-2.5 sm:gap-4 min-w-0">
+          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
             <TrendingUp className="w-5 h-5 sm:w-6 sm:h-6" />
           </div>
           <div className="min-w-0">
-            <p className="text-[11px] sm:text-xs text-slate-500 font-semibold uppercase tracking-wider truncate">{t('গড় স্কোর (মার্কস)', 'Average Score')}</p>
-            <p className="text-xl sm:text-2xl font-black text-emerald-800 mt-0.5 font-mono">{avgScore}</p>
+            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider truncate">{t('গড় স্কোর (মার্কস)', 'Average Score')}</p>
+            <p className="text-xl sm:text-2xl font-black text-emerald-800 dark:text-emerald-400 mt-0.5 font-mono tabular-nums">{avgScore}</p>
           </div>
         </div>
 
         {/* Accuracy Rate */}
-        <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-2.5 sm:gap-4 min-w-0">
-          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-amber-50 text-[#D4AF37] flex items-center justify-center shrink-0">
-            <Target className="w-5 h-5 sm:w-6 sm:h-6 text-amber-600" />
+        <div className="bg-white dark:bg-slate-900 p-3.5 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs flex items-center gap-2.5 sm:gap-4 min-w-0">
+          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-[#D4AF37] flex items-center justify-center shrink-0">
+            <Target className="w-5 h-5 sm:w-6 sm:h-6 text-amber-600 dark:text-[#D4AF37]" />
           </div>
           <div className="min-w-0">
-            <p className="text-[11px] sm:text-xs text-slate-500 font-semibold uppercase tracking-wider truncate">{t('নির্ভুলতার হার', 'Accuracy Rate')}</p>
-            <p className="text-xl sm:text-2xl font-black text-[#102A43] mt-0.5 font-mono">{accuracyRate}%</p>
+            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider truncate">{t('নির্ভুলতার হার', 'Accuracy Rate')}</p>
+            <p className="text-xl sm:text-2xl font-black text-[#102A43] dark:text-white mt-0.5 font-mono tabular-nums">{accuracyRate}%</p>
           </div>
         </div>
 
         {/* Study Progress */}
-        <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-2.5 sm:gap-4 min-w-0">
-          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-[#243B53]/10 text-[#102A43] flex items-center justify-center shrink-0">
-            <Compass className="w-5 h-5 sm:w-6 sm:h-6 text-[#102A43]" />
+        <div className="bg-white dark:bg-slate-900 p-3.5 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs flex items-center gap-2.5 sm:gap-4 min-w-0">
+          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-[#243B53]/10 dark:bg-slate-800 text-[#102A43] dark:text-[#D4AF37] flex items-center justify-center shrink-0">
+            <Compass className="w-5 h-5 sm:w-6 sm:h-6" />
           </div>
           <div className="min-w-0">
-            <p className="text-[11px] sm:text-xs text-slate-500 font-semibold uppercase tracking-wider truncate">{t('সিলেবাস কভারেজ', 'Study Progress')}</p>
-            <p className="text-xl sm:text-2xl font-black text-[#102A43] mt-0.5 font-mono">{studyProgressPct}%</p>
+            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider truncate">{t('সিলেবাস কভারেজ', 'Study Progress')}</p>
+            <p className="text-xl sm:text-2xl font-black text-[#102A43] dark:text-white mt-0.5 font-mono tabular-nums">{studyProgressPct}%</p>
           </div>
         </div>
 
@@ -536,24 +693,29 @@ export const Dashboard: React.FC = () => {
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <h2 className="text-xl font-bold text-[#102A43] tracking-tight flex items-center gap-2">
+            <h2 className="text-xl font-bold text-[#102A43] dark:text-white tracking-tight flex items-center gap-2">
               <span>{t('উপলব্ধ ৬০ মিনিটের মডেল টেস্টসমূহ', 'Available 60-Minute Mock Tests')}</span>
             </h2>
-            <p className="text-xs sm:text-sm text-slate-500">
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
               {t('বার কাউন্সিলের অফিসিয়াল পরীক্ষার অনুরূপ সময় ও নেগেটিভ মার্কিং', 'Official 60-minute duration with server-timed countdown')}
             </p>
           </div>
 
-          <div className="flex items-center gap-3 text-xs text-slate-500">
-            {isSubscriptionActive ? (
-              <span className="text-emerald-700 font-semibold flex items-center gap-1">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+          <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+            {hasPaidSubscription ? (
+              <span className="text-emerald-700 dark:text-emerald-400 font-semibold flex items-center gap-1">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                 <span>{t('প্রো এক্সেস সক্রিয়: অ্যাডমিন নির্ধারিত লাইভ পরীক্ষা দৃশ্যমান', 'Pro Access Active')}</span>
               </span>
+            ) : isTrialActive ? (
+              <span className="text-emerald-700 dark:text-emerald-400 font-semibold flex items-center gap-1">
+                <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>{t('৩ দিনের ফ্রি এক্সেস সক্রিয়: সক্রিয় লাইভ পরীক্ষা দৃশ্যমান', '3-Day Free Access Active')}</span>
+              </span>
             ) : (
-              <span className="text-amber-800 font-semibold flex items-center gap-1">
-                <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-                <span>{t('ফ্রি ডেমো টেস্ট উন্মুক্ত', 'Free Demo Test Open for All')}</span>
+              <span className="text-amber-800 dark:text-amber-300 font-semibold flex items-center gap-1">
+                <Lock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                <span>{t('সক্রিয় পাস বা ট্রায়াল প্রয়োজন', 'Active Pass or Trial Required')}</span>
               </span>
             )}
           </div>
@@ -572,65 +734,64 @@ export const Dashboard: React.FC = () => {
                 key={exam.id} 
                 className={`p-5 rounded-3xl border transition flex flex-col justify-between ${
                   isCompleted 
-                    ? 'bg-emerald-50/20 border-emerald-200 shadow-xs' 
+                    ? 'bg-emerald-50/20 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800 shadow-xs' 
                     : isLive && exam.isPaid
-                      ? 'bg-white border-[#D4AF37] ring-1 ring-[#D4AF37]/40 shadow-sm'
-                      : 'bg-white border-slate-200 shadow-xs hover:border-[#D4AF37]/50'
+                      ? 'bg-white dark:bg-slate-900 border-[#D4AF37] ring-1 ring-[#D4AF37]/40 shadow-sm'
+                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 shadow-xs hover:border-[#D4AF37]/50'
                 }`}
               >
                 <div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-[#102A43]">
-                        BAR SPECIAL MOCK
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2 text-[11px]">
+                    <div className="flex flex-wrap items-center gap-2 font-bold">
+                      <span className="uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                        {t('বার স্পেশাল মক', 'Bar Special Mock')}
                       </span>
 
-                      {/* State Badges */}
                       {isCompleted ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center gap-1">
-                          <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                          <span>{t('সম্পন্ন', 'Completed')}</span>
-                        </span>
-                      ) : !exam.isPaid ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-200 flex items-center gap-1">
-                          <Award className="w-3 h-3 text-blue-600" />
-                          <span>{t('সবার জন্য ফ্রি', 'Free Demo')}</span>
-                        </span>
+                        <>
+                          <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                          <span className="text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1">
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>{t('সম্পন্ন', 'Completed')}</span>
+                          </span>
+                        </>
                       ) : isLive ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse"></span>
-                          <span>{liveDisplay.statusText}</span>
-                        </span>
+                        <>
+                          <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                          <span className="text-emerald-700 dark:text-emerald-400 font-bold">
+                            {liveDisplay.statusText}
+                          </span>
+                        </>
                       ) : null}
                     </div>
 
-                    <span className="text-xs font-mono font-bold text-slate-500 flex items-center gap-1 bg-slate-50 px-2 py-0.5 rounded-lg border border-slate-100">
+                    <span className="text-xs font-mono tabular-nums font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1">
                       <Clock className="w-3.5 h-3.5 text-[#D4AF37]" />
                       <span>{exam.durationMinutes} {t('মিনিট', 'mins')}</span>
                     </span>
                   </div>
 
-                  <h3 className="font-bold text-slate-900 text-base mb-1">
+                  <h3 className="font-bold text-slate-900 dark:text-white text-base mb-1">
                     {language === 'bn' ? exam.titleBn : exam.titleEn}
                   </h3>
 
-                  <p className="text-xs text-slate-500 mb-3 line-clamp-2">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mb-3 line-clamp-2">
                     {language === 'bn' ? exam.descriptionBn : exam.descriptionEn}
                   </p>
 
                   {liveDisplay.dateLineText && (
-                    <div className="mb-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-50 border border-slate-200 text-[11px] font-semibold text-slate-700">
-                      <Calendar className="w-3.5 h-3.5 text-[#102A43] shrink-0" />
+                    <div className="mb-3 inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                      <Calendar className="w-3.5 h-3.5 text-[#102A43] dark:text-[#D4AF37] shrink-0" />
                       <span>{liveDisplay.dateLineText}</span>
                     </div>
                   )}
 
                   {/* Previous Result Summary if completed */}
                   {isCompleted && (
-                    <div className="p-3 rounded-2xl bg-white border border-emerald-200 mb-3 text-xs flex items-center justify-between">
+                    <div className="p-3 rounded-2xl bg-white dark:bg-slate-950/60 border border-emerald-200 dark:border-emerald-800/70 mb-3 text-xs flex items-center justify-between">
                       <div>
-                        <span className="text-slate-500 block text-[11px]">{t('আপনার অর্জিত স্কোর:', 'Your Score:')}</span>
-                        <strong className="text-emerald-800 font-mono text-sm">
+                        <span className="text-slate-500 dark:text-slate-400 block text-[11px]">{t('আপনার অর্জিত স্কোর:', 'Your Score:')}</span>
+                        <strong className="text-emerald-800 dark:text-emerald-400 font-mono tabular-nums text-sm">
                           {takenResult.finalScore} / {takenResult.totalQuestions} ({takenResult.percentage}%)
                         </strong>
                       </div>
@@ -638,7 +799,7 @@ export const Dashboard: React.FC = () => {
                         <span className="text-slate-400 block text-[10px]">
                           {formatModelTestScheduledDateDhaka(takenResult.submittedAt, language) || ''}
                         </span>
-                        <span className={`font-bold text-[11px] ${takenResult.passed ? 'text-emerald-600' : 'text-amber-700'}`}>
+                        <span className={`font-bold text-[11px] ${takenResult.passed ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
                           {takenResult.passed ? t('উত্তীর্ণ (PASSED)', 'PASSED') : t('পুনর্বিবেচনা (REVIEW)', 'REVIEW')}
                         </span>
                       </div>
@@ -646,8 +807,8 @@ export const Dashboard: React.FC = () => {
                   )}
                 </div>
 
-                <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="text-xs text-slate-500 flex items-center gap-3">
+                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-3">
                     <span>-{exam.negativeMarkRatio} {t('নেগেটিভ', 'Negative')}</span>
                   </div>
 
@@ -655,9 +816,9 @@ export const Dashboard: React.FC = () => {
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         onClick={() => viewResult(takenResult.id)}
-                        className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+                        className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
                       >
-                        <FileText className="w-3.5 h-3.5 text-[#102A43]" />
+                        <FileText className="w-3.5 h-3.5 text-[#102A43] dark:text-[#D4AF37]" />
                         <span>{t('ফলাফল দেখুন', 'View Result')}</span>
                       </button>
 

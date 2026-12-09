@@ -2,8 +2,8 @@
   "modelTests30": [
     {
       "id": "exam_model_test_01",
-      "titleBn": "বার কাউন্সিল পূর্ণাঙ্গ মডেল টেস্ট - 01 (ফ্রি ডেমো)",
-      "titleEn": "Bar Council Full Mock Test - 01 (Free Demo)",
+      "titleBn": "বার কাউন্সিল পূর্ণাঙ্গ মডেল টেস্ট - 01",
+      "titleEn": "Bar Council Full Mock Test - 01",
       "descriptionBn": "১০০ টি বহুনিবার্চনী প্রশ্ন, সময় ৬০ মিনিট। বিষয়বস্তু: অফিসিয়াল সিলেবাস সিমুলেশন (Official Syllabus Simulation)। সঠিক উত্তরের জন্য +১ মার্ক এবং ভুল উত্তরের জন্য -০.২৫ মার্ক কর্তন। পাস মার্ক ৫০%।",
       "descriptionEn": "100 MCQs, duration 60 minutes. Focus: Official Syllabus Simulation. +1 mark for correct and -0.25 negative mark for incorrect answers. Pass threshold: 50%.",
       "type": "full_mock",
@@ -112,14 +112,13 @@
         "q_bank_2854",
         "q_bank_2855"
       ],
-      "isPaid": false,
-      "isActive": true,
+      "isPaid": true,
+      "isActive": false,
       "published": true,
       "releaseExplanationsImmediately": true,
       "negativeMarkRatio": 0.25,
       "positiveMarkRatio": 1,
-      "createdAt": "2026-02-01T00:00:00.000Z",
-      "scheduledDate": "2026-02-01"
+      "createdAt": "2026-02-01T00:00:00.000Z"
     },
     {
       "id": "exam_model_test_02",
@@ -5909,36 +5908,6 @@
       "negativeMarkRatio": 0.25,
       "positiveMarkRatio": 1,
       "createdAt": "2026-02-12T00:00:00Z"
-    },
-    {
-      "id": "exam_quick_demo",
-      "titleBn": "দ্রুত প্রস্তুতি কুইজ (ডেমো প্র্যাকটিস টেস্ট)",
-      "titleEn": "Speed Assessment Quiz (Demo Practice Test)",
-      "descriptionBn": "সকল বিষয়ের মূল ধারাসমূহ নিয়ে দ্রুত যাচাইমূলক পরীক্ষা।",
-      "descriptionEn": "Fast-paced assessment across all Bar Council syllabus subjects.",
-      "type": "practice_quiz",
-      "durationMinutes": 10,
-      "totalMarks": 10,
-      "passThresholdPercentage": 50,
-      "questionIds": [
-        "q_bank_0001",
-        "q_bank_0002",
-        "q_bank_0003",
-        "q_bank_0004",
-        "q_bank_0005",
-        "q_bank_0006",
-        "q_bank_0007",
-        "q_bank_0008",
-        "q_bank_0009",
-        "q_bank_0010"
-      ],
-      "isPaid": false,
-      "isActive": true,
-      "published": true,
-      "releaseExplanationsImmediately": true,
-      "negativeMarkRatio": 0.25,
-      "positiveMarkRatio": 1,
-      "createdAt": "2026-02-15T00:00:00Z"
     }
   ]
 }

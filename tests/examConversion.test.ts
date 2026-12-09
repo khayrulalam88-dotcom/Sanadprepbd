@@ -1416,15 +1416,21 @@ describe('Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs)', () 
     );
     assert.equal(convRes.status, 200);
 
-    // 32a: Free student gets 403 SUBSCRIPTION_REQUIRED
+    // 32a: Free student (post-72h trial) gets 403 SUBSCRIPTION_REQUIRED
     const freeUid = 'student_free_100';
-    h.fsStub.setDoc('users', freeUid, {
-      uid: freeUid,
-      name: 'Free Student',
-      email: 'free100@example.com',
-      role: 'student',
-      subscriptionStatus: 'free'
-    });
+    h.fsStub.setDoc(
+      'users',
+      freeUid,
+      {
+        uid: freeUid,
+        name: 'Free Student',
+        email: 'free100@example.com',
+        role: 'student',
+        subscriptionStatus: 'free',
+        createdAt: '2026-11-20T00:00:00.000Z'
+      },
+      '2026-11-20T00:00:00.000000Z'
+    );
     const freeToken = await h.signStudentToken(freeUid, 'free100@example.com');
     const freeSess = (await (
       await h.handler(

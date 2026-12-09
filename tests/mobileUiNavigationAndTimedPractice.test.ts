@@ -470,14 +470,20 @@ describe('Mobile UI, Notification Bell, Back Navigation & 7-Subject Timed Exam R
       'utf-8'
     );
 
-    // Navbar wraps mobile header controls onto two ordered rows cleanly while restoring single-row on md+
+    const mobileNavSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/MobileBottomNav.tsx'),
+      'utf-8'
+    );
+
+    // Navbar wraps header controls cleanly, keeps desktop links md+, and pairs with MobileBottomNav on small screens
     assert.ok(navbarSrc.includes('flex-wrap items-center justify-between'));
     assert.ok(navbarSrc.includes('md:flex-nowrap'));
-    assert.ok(navbarSrc.includes('order-3 w-full'));
-    assert.ok(navbarSrc.includes('md:order-2 md:w-auto'));
+    assert.ok(navbarSrc.includes('order-3 hidden md:flex'));
+    assert.ok(navbarSrc.includes('md:order-2'));
     assert.ok(navbarSrc.includes('order-2 ml-auto md:order-3 md:ml-0'));
     assert.ok(navbarSrc.includes('hideTaglineOnMobile={true}'));
     assert.ok(navbarSrc.includes('<PWAInstallButton />'));
+    assert.ok(mobileNavSrc.includes('md:hidden fixed bottom-0'));
 
     // Logo compact mobile tagline support without hiding desktop tagline
     assert.ok(logoSrc.includes('hideTaglineOnMobile'));

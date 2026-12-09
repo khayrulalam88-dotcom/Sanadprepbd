@@ -6,7 +6,10 @@ import {
   isSafeRefreshAllowedDuringExam
 } from '../lib/pwaHelpers';
 
-export function usePWAUpdate(activeAttemptStatus?: string | null) {
+export function usePWAUpdate(
+  activeAttemptStatus?: string | null,
+  activeVerificationAttemptStatus?: string | null
+) {
   const [needRefresh, setNeedRefresh] = useState(false);
   const [offlineReady, setOfflineReady] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
@@ -18,10 +21,12 @@ export function usePWAUpdate(activeAttemptStatus?: string | null) {
   const fallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const statusRef = useRef<string | null | undefined>(activeAttemptStatus);
   statusRef.current = activeAttemptStatus;
+  const verificationStatusRef = useRef<string | null | undefined>(activeVerificationAttemptStatus);
+  verificationStatusRef.current = activeVerificationAttemptStatus;
 
   const safeReloadOnce = useCallback(() => {
     if (hasTriggeredReloadRef.current) return;
-    if (!isSafeRefreshAllowedDuringExam(statusRef.current)) return;
+    if (!isSafeRefreshAllowedDuringExam(statusRef.current, verificationStatusRef.current)) return;
     hasTriggeredReloadRef.current = true;
     if (fallbackTimerRef.current) {
       clearTimeout(fallbackTimerRef.current);
@@ -110,7 +115,7 @@ export function usePWAUpdate(activeAttemptStatus?: string | null) {
     if (isUpdating) return;
     setUpdateError(null);
 
-    if (!isSafeRefreshAllowedDuringExam(statusRef.current)) {
+    if (!isSafeRefreshAllowedDuringExam(statusRef.current, verificationStatusRef.current)) {
       return;
     }
 
@@ -128,6 +133,7 @@ export function usePWAUpdate(activeAttemptStatus?: string | null) {
 
       const outcome = await executeSafeServiceWorkerUpdate({
         activeAttemptStatus: statusRef.current,
+        activeVerificationAttemptStatus: verificationStatusRef.current,
         isOffline: isBrowserOffline(),
         registration: reg,
         updateSW: updateSwFnRef.current,

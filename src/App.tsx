@@ -9,6 +9,7 @@ import { Navbar } from './components/Navbar';
 import { LandingPage } from './components/LandingPage';
 import { Logo } from './components/Logo';
 import { PWAStatusAndUpdateBanner } from './components/PWAStatusAndUpdateBanner';
+import { MobileBottomNav } from './components/MobileBottomNav';
 import { AlertTriangle, X } from 'lucide-react';
 
 const Dashboard = lazy(() =>
@@ -68,9 +69,24 @@ const FavouritesView = lazy(() =>
 const AuthGateModal = lazy(() =>
   import('./components/AuthGateModal').then(m => ({ default: m.AuthGateModal }))
 );
+const StudyMaterialsView = lazy(() =>
+  import('./components/StudyMaterialsView').then(m => ({ default: m.StudyMaterialsView }))
+);
+const DraftingView = lazy(() =>
+  import('./components/DraftingView').then(m => ({ default: m.DraftingView }))
+);
+const ProblemSolutionView = lazy(() =>
+  import('./components/ProblemSolutionView').then(m => ({ default: m.ProblemSolutionView }))
+);
+const VerificationExamView = lazy(() =>
+  import('./components/VerificationExamView').then(m => ({ default: m.VerificationExamView }))
+);
+const ProfileView = lazy(() =>
+  import('./components/ProfileView').then(m => ({ default: m.ProfileView }))
+);
 
 const ScreenLoaderFallback: React.FC = () => (
-  <div className="py-20 text-center text-sm font-semibold text-slate-500">
+  <div className="py-20 text-center text-sm font-semibold text-slate-500 dark:text-slate-400">
     লোড হচ্ছে...
   </div>
 );
@@ -96,7 +112,9 @@ const MainContent: React.FC = () => {
     showTestRunner,
     setShowTestRunner,
     examLaunchError,
-    setExamLaunchError
+    setExamLaunchError,
+    activeAttempt,
+    activeVerificationAttemptStatus
   } = useApp();
   const [showPolicyModal, setShowPolicyModal] = useState<'privacy' | 'terms' | null>(null);
 
@@ -109,22 +127,27 @@ const MainContent: React.FC = () => {
   useBackDismissibleModal('test_runner_modal', showTestRunner, () => setShowTestRunner(false));
   useBackDismissibleModal('policy_modal', Boolean(showPolicyModal), () => setShowPolicyModal(null));
 
+  const hideMobileBottomNav =
+    (activeScreen === 'exam' && activeAttempt?.status === 'in_progress') ||
+    (activeScreen === 'verification_exam' && activeVerificationAttemptStatus === 'in_progress') ||
+    activeScreen === 'admin_login';
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#F5F7FA] text-[#243447]">
+    <div className="min-h-screen flex flex-col bg-[#F5F7FA] dark:bg-slate-950 text-[#243447] dark:text-slate-100 transition-colors">
       <Navbar />
       <PWAStatusAndUpdateBanner />
 
       {examLaunchError && (
         <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4">
-          <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm font-semibold flex items-center justify-between gap-3 shadow-xs">
+          <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 text-rose-800 dark:text-rose-200 text-xs sm:text-sm font-semibold flex items-center justify-between gap-3 shadow-xs">
             <div className="flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+              <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
               <span>{examLaunchError}</span>
             </div>
             <button
               type="button"
               onClick={() => setExamLaunchError(null)}
-              className="p-1 rounded-lg hover:bg-rose-100 text-rose-700 cursor-pointer shrink-0"
+              className="p-1 rounded-lg hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 cursor-pointer shrink-0"
               aria-label="Dismiss error"
             >
               <X className="w-4 h-4" />
@@ -133,7 +156,7 @@ const MainContent: React.FC = () => {
         </div>
       )}
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8">
+      <main className={`flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 ${hideMobileBottomNav ? '' : 'pb-16 md:pb-0'}`}>
         {activeScreen === 'landing' ? (
           <LandingPage />
         ) : (
@@ -148,6 +171,11 @@ const MainContent: React.FC = () => {
             {activeScreen === 'favourites' && <FavouritesView />}
             {activeScreen === 'question_bank' && <QuestionBankView />}
             {activeScreen === 'history' && <HistoryView />}
+            {activeScreen === 'study_materials' && <StudyMaterialsView />}
+            {activeScreen === 'drafting' && <DraftingView />}
+            {activeScreen === 'problem_solution' && <ProblemSolutionView />}
+            {activeScreen === 'verification_exam' && <VerificationExamView />}
+            {activeScreen === 'profile' && <ProfileView />}
             {activeScreen === 'admin_login' && <AdminLoginPage />}
             {activeScreen === 'admin' && <AdminPanel />}
           </Suspense>
@@ -171,13 +199,13 @@ const MainContent: React.FC = () => {
       {/* Privacy / Terms Modal */}
       {showPolicyModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border border-slate-100">
-            <h3 className="text-xl font-bold text-[#102A43] mb-3">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border border-slate-100 dark:border-slate-800">
+            <h3 className="text-xl font-bold text-[#102A43] dark:text-white mb-3">
               {showPolicyModal === 'privacy' 
                 ? t('গোপনীয়তা নীতি (Privacy Policy)', 'Privacy Policy') 
                 : t('ব্যবহারের শর্তাবলী (Terms of Service)', 'Terms of Service')}
             </h3>
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed mb-6">
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-6">
               {showPolicyModal === 'privacy' ? (
                 language === 'bn' 
                   ? 'Sanad Prep BD ব্যবহারকারীদের ব্যক্তিগত গোপনীয়তাকে সর্বোচ্চ গুরুত্ব প্রদান করে। পরীক্ষার ফলাফল, সংরক্ষিত উত্তর এবং একাউন্ট তথ্য সম্পূর্ণ সুরক্ষিত রাখা হয়। আমরা কখনোই কোনো তৃতীয় পক্ষের সাথে শিক্ষার্থীদের ব্যক্তিগত তথ্য শেয়ার বা বিক্রয় করি না।'
@@ -191,7 +219,7 @@ const MainContent: React.FC = () => {
             <div className="flex justify-end">
               <button
                 onClick={() => setShowPolicyModal(null)}
-                className="px-5 py-2.5 rounded-xl bg-[#102A43] text-white font-bold text-xs cursor-pointer"
+                className="px-5 py-2.5 rounded-xl bg-[#102A43] text-[#D4AF37] font-bold text-xs cursor-pointer"
               >
                 {t('বন্ধ করুন', 'Close')}
               </button>
@@ -201,14 +229,14 @@ const MainContent: React.FC = () => {
       )}
 
       {/* Footer (Section 4 & 1 requirement) */}
-      <footer className="mt-auto border-t border-slate-200 bg-white py-12 text-xs text-slate-500">
+      <footer className={`mt-auto border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-12 text-xs text-slate-500 dark:text-slate-400 transition-colors ${hideMobileBottomNav ? '' : 'pb-24 md:pb-12'}`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
           
           <div className="flex flex-col md:flex-row md:items-start justify-between gap-8">
             {/* Logo and Taglines */}
             <div className="space-y-2 max-w-sm">
               <Logo size="md" variant="full" language={language} />
-              <p className="text-xs text-slate-500 leading-relaxed pt-2">
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed pt-2">
                 {language === 'bn'
                   ? 'বাংলাদেশ বার কাউন্সিল এনরোলমেন্ট পরীক্ষার জন্য আধুনিক, নির্ভরযোগ্য ও কার্যকরী ৬০ মিনিটের লাইভ এমসিকিউ প্রস্তুতি প্ল্যাটফর্ম।'
                   : 'Modern, reliable, and timed preparation platform tailored for the Bangladesh Bar Council Enrollment Examination.'}
@@ -218,50 +246,50 @@ const MainContent: React.FC = () => {
             {/* Quick Links */}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-8 text-xs">
               <div>
-                <h4 className="font-bold text-[#102A43] uppercase tracking-wider mb-3">
+                <h4 className="font-bold text-[#102A43] dark:text-white uppercase tracking-wider mb-3">
                   {t('প্ল্যাটফর্ম', 'Platform')}
                 </h4>
-                <ul className="space-y-2 text-slate-600 font-medium">
+                <ul className="space-y-2 text-slate-600 dark:text-slate-300 font-medium">
                   <li>
-                    <button onClick={() => setActiveScreen('landing')} className="hover:text-[#102A43]">
+                    <button onClick={() => setActiveScreen('landing')} className="hover:text-[#102A43] dark:hover:text-[#D4AF37] cursor-pointer">
                       {t('হোম পেজ', 'Home')}
                     </button>
                   </li>
                   <li>
-                    <button onClick={() => setActiveScreen('dashboard')} className="hover:text-[#102A43]">
+                    <button onClick={() => setActiveScreen('dashboard')} className="hover:text-[#102A43] dark:hover:text-[#D4AF37] cursor-pointer">
                       {t('স্টুডেন্ট ড্যাশবোর্ড', 'Dashboard')}
                     </button>
                   </li>
                   <li>
-                    <button onClick={() => setActiveScreen('subjects')} className="hover:text-[#102A43]">
+                    <button onClick={() => setActiveScreen('subjects')} className="hover:text-[#102A43] dark:hover:text-[#D4AF37] cursor-pointer">
                       {t('আইনভিত্তিক অধ্যায়', 'Subjects')}
                     </button>
                   </li>
                   <li>
-                    <button onClick={() => setActiveScreen('question_bank')} className="hover:text-[#102A43]">
-                      {t('প্রশ্ন সম্ভার ও কাস্টম টেস্ট', 'Question Bank & Custom Tests')}
+                    <button onClick={() => setActiveScreen('study_materials')} className="hover:text-[#102A43] dark:hover:text-[#D4AF37] cursor-pointer">
+                      {t('পাঠ্যসামগ্রী লাইব্রেরি', 'Study Materials')}
                     </button>
                   </li>
                   <li>
-                    <button onClick={() => setActiveScreen('history')} className="hover:text-[#102A43]">
-                      {t('ফলাফল ইতিহাস', 'Exam History')}
+                    <button onClick={() => setActiveScreen('verification_exam')} className="hover:text-[#102A43] dark:hover:text-[#D4AF37] cursor-pointer">
+                      {t('যাচাই পরীক্ষা ও প্রোমো', 'Verification Exam')}
                     </button>
                   </li>
                 </ul>
               </div>
 
               <div>
-                <h4 className="font-bold text-[#102A43] uppercase tracking-wider mb-3">
+                <h4 className="font-bold text-[#102A43] dark:text-white uppercase tracking-wider mb-3">
                   {t('আইনগত নীতি', 'Legal & Policy')}
                 </h4>
-                <ul className="space-y-2 text-slate-600 font-medium">
+                <ul className="space-y-2 text-slate-600 dark:text-slate-300 font-medium">
                   <li>
-                    <button onClick={() => setShowPolicyModal('privacy')} className="hover:text-[#102A43]">
+                    <button onClick={() => setShowPolicyModal('privacy')} className="hover:text-[#102A43] dark:hover:text-[#D4AF37] cursor-pointer">
                       {t('গোপনীয়তা নীতি', 'Privacy Policy')}
                     </button>
                   </li>
                   <li>
-                    <button onClick={() => setShowPolicyModal('terms')} className="hover:text-[#102A43]">
+                    <button onClick={() => setShowPolicyModal('terms')} className="hover:text-[#102A43] dark:hover:text-[#D4AF37] cursor-pointer">
                       {t('ব্যবহারের শর্তাবলী', 'Terms of Service')}
                     </button>
                   </li>
@@ -269,10 +297,10 @@ const MainContent: React.FC = () => {
               </div>
 
               <div>
-                <h4 className="font-bold text-[#102A43] uppercase tracking-wider mb-3">
+                <h4 className="font-bold text-[#102A43] dark:text-white uppercase tracking-wider mb-3">
                   {t('যোগাযোগ ও সহায়তা', 'Contact & Help')}
                 </h4>
-                <p className="text-slate-600 leading-relaxed">
+                <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
                   support@sanadprepbd.com<br />
                   {t('ঢাকা, বাংলাদেশ', 'Dhaka, Bangladesh')}
                 </p>
@@ -281,7 +309,7 @@ const MainContent: React.FC = () => {
           </div>
 
           {/* Bottom Copyright & Strict Non-affiliation Disclaimer */}
-          <div className="pt-8 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-slate-400">
+          <div className="pt-8 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-slate-400">
             <p>
               © {new Date().getFullYear()} Sanad Prep BD. All rights reserved.
             </p>
@@ -296,6 +324,8 @@ const MainContent: React.FC = () => {
 
         </div>
       </footer>
+
+      <MobileBottomNav />
     </div>
   );
 };
@@ -342,19 +372,19 @@ class AppErrorBoundary extends Component<{ children: React.ReactNode }, ErrorBou
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen flex items-center justify-center bg-[#F5F7FA] p-4 text-[#243447]">
-          <div className="max-w-md w-full bg-white rounded-3xl border border-slate-200 shadow-lg p-6 sm:p-8 text-center space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center mx-auto">
+        <div className="min-h-screen flex items-center justify-center bg-[#F5F7FA] dark:bg-slate-950 p-4 text-[#243447] dark:text-slate-100">
+          <div className="max-w-md w-full bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-lg p-6 sm:p-8 text-center space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 flex items-center justify-center mx-auto">
               <AlertTriangle className="w-6 h-6" />
             </div>
-            <h2 className="text-lg font-extrabold text-[#102A43]">
+            <h2 className="text-lg font-extrabold text-[#102A43] dark:text-white">
               অ্যাপ্লিকেশন লোড করতে সমস্যা হয়েছে
             </h2>
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
               ব্রাউজার ক্যাশ বা সাময়িক ত্রুটির কারণে পেজটি সঠিকভাবে রেন্ডার করা যায়নি। নিচের বাটনে ক্লিক করে রিলোড করুন।
             </p>
             {this.state.errorMessage && (
-              <p className="text-[11px] font-mono text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-2.5 break-words text-left">
+              <p className="text-[11px] font-mono text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 rounded-xl p-2.5 break-words text-left">
                 {this.state.errorMessage}
               </p>
             )}

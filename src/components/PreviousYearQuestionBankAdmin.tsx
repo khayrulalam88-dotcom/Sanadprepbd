@@ -733,16 +733,16 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Section Header */}
-      <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#102A43] text-[#D4AF37] text-[11px] font-bold uppercase tracking-wider">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#102A43] text-[#D4AF37] border border-[#D4AF37]/30 text-[11px] font-bold uppercase tracking-wider">
             <History className="w-3.5 h-3.5" />
             <span>{t('বিগত বছরের প্রশ্ন সম্ভার (২০১২–চলমান)', 'Previous Year Bank (2012 Onward)')}</span>
           </span>
-          <h2 className="text-xl sm:text-2xl font-black text-slate-900 mt-2">
+          <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-slate-100 mt-2">
             {t('বিগত বছরের বার কাউন্সিল প্রশ্ন ও মডেল টেস্ট নির্মাতা', 'Previous Year Question Bank & Snapshot Test Builder')}
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
             {t(
               '২০১২ সাল থেকে ২০২৬ ও ভবিষ্যৎ বছরের প্রশ্ন ৭টি মূল বিষয়ের অধীনে সংরক্ষণ করুন এবং অপরিবর্তনীয় মডেল টেস্ট তৈরি করুন।',
               'Manage 2012+ exam questions strictly categorized under the 7 official subjects and build immutable snapshot Model Tests.'
@@ -755,7 +755,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
             type="button"
             onClick={() => void handleSyncCache()}
             disabled={isSyncing}
-            className="px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+            className="min-h-[40px] px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
             <span>{t('সিঙ্ক (D1)', 'Sync Cache')}</span>
@@ -764,9 +764,9 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
           <button
             type="button"
             onClick={openModelTestCreator}
-            className="px-3.5 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-[#102A43] border border-amber-300 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-[#102A43] dark:text-amber-200 border border-amber-300 dark:border-amber-800/60 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer tabular-nums"
           >
-            <Sparkles className="w-4 h-4 text-amber-600" />
+            <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400" />
             <span>
               {checkedMap.size > 0
                 ? t(`নির্বাচিত ${checkedMap.size}টি দিয়ে মডেল টেস্ট`, `Create Test (${checkedMap.size} Selected)`)
@@ -781,7 +781,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
               setCsvResultMsg('');
               setShowCsvModal(true);
             }}
-            className="px-3.5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-xs"
+            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-xs"
           >
             <FileSpreadsheet className="w-4 h-4" />
             <span>{t('CSV ইমপোর্ট (৫০০০ পর্যন্ত)', 'Bulk CSV Import')}</span>
@@ -790,7 +790,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
           <button
             type="button"
             onClick={openAddModal}
-            className="px-4 py-2.5 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-xs"
+            className="min-h-[40px] px-4 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-xs"
           >
             <Plus className="w-4 h-4" />
             <span>{t('নতুন প্রশ্ন যোগ', 'Add Question')}</span>
@@ -799,46 +799,46 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
       </div>
 
       {bannerError && (
-        <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm font-semibold flex items-center justify-between gap-3">
+        <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200 text-xs sm:text-sm font-semibold flex items-center justify-between gap-3">
           <span className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
             <span>{bannerError}</span>
           </span>
           <button
             type="button"
             onClick={() => setBannerError('')}
-            className="text-rose-700 hover:text-rose-900 font-bold cursor-pointer"
+            className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-rose-700 dark:text-rose-300 hover:text-rose-900 dark:hover:text-rose-100 hover:bg-rose-100 dark:hover:bg-rose-900/50 font-bold cursor-pointer transition"
           >
-            ✕
+            <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
       {bannerSuccess && (
-        <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs sm:text-sm font-semibold flex items-center justify-between gap-3">
+        <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-900 dark:text-emerald-200 text-xs sm:text-sm font-semibold flex items-center justify-between gap-3">
           <span className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span>{bannerSuccess}</span>
           </span>
           <button
             type="button"
             onClick={() => setBannerSuccess('')}
-            className="text-emerald-700 hover:text-emerald-900 font-bold cursor-pointer"
+            className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-emerald-700 dark:text-emerald-300 hover:text-emerald-900 dark:hover:text-emerald-100 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 font-bold cursor-pointer transition"
           >
-            ✕
+            <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
       {/* 7 Official Subject Breakdown Strip (Interactive Quick Filter) */}
-      <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-xs space-y-3">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-2">
-            <Layers className="w-4 h-4 text-[#102A43]" />
+          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 flex items-center gap-2">
+            <Layers className="w-4 h-4 text-[#102A43] dark:text-[#D4AF37]" />
             <span>{t('৭টি অনুমোদিত বিষয়ভিত্তিক প্রশ্ন সংখ্যা', 'Question Counts Across All 7 Official Subjects')}</span>
           </h3>
           <div className="flex items-center gap-2 text-xs">
-            <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 font-bold tabular-nums">
+            <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-bold tabular-nums">
               {t(`মোট প্রশ্ন: ${totalAll}`, `Total Bank: ${totalAll}`)}
             </span>
             {filterSubjectId !== 'all' && (
@@ -848,7 +848,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                   setFilterSubjectId('all');
                   setOffset(0);
                 }}
-                className="text-xs font-bold text-[#102A43] underline cursor-pointer"
+                className="min-h-[32px] px-2 text-xs font-bold text-[#102A43] dark:text-[#D4AF37] underline cursor-pointer"
               >
                 {t('সব বিষয় দেখান', 'Show All Subjects')}
               </button>
@@ -875,23 +875,23 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                   setFilterSubjectId(prev => (prev === sub.id ? 'all' : sub.id));
                   setOffset(0);
                 }}
-                className={`p-3 rounded-2xl border text-left transition cursor-pointer ${
+                className={`min-h-[44px] p-3 rounded-2xl border text-left transition cursor-pointer ${
                   isSelected
-                    ? 'bg-[#102A43] text-white border-[#102A43] shadow-sm'
-                    : 'bg-slate-50/70 hover:bg-slate-100 text-slate-800 border-slate-200'
+                    ? 'bg-[#102A43] text-white border-[#102A43] dark:border-[#D4AF37] shadow-sm'
+                    : 'bg-slate-50/70 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-700'
                 }`}
               >
                 <div className="flex items-center justify-between gap-1">
                   <span
                     className={`text-[11px] font-black uppercase tracking-wide ${
-                      isSelected ? 'text-[#D4AF37]' : 'text-[#102A43]'
+                      isSelected ? 'text-[#D4AF37]' : 'text-[#102A43] dark:text-[#D4AF37]'
                     }`}
                   >
                     {sub.code}
                   </span>
                   <span
                     className={`text-sm font-black tabular-nums ${
-                      isSelected ? 'text-white' : 'text-slate-900'
+                      isSelected ? 'text-white' : 'text-slate-900 dark:text-slate-100'
                     }`}
                   >
                     {hasActiveNonSubjectFilter ? yearMatchedCount : overallCount}
@@ -899,7 +899,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                 </div>
                 <p
                   className={`text-[11px] mt-1 line-clamp-1 font-medium ${
-                    isSelected ? 'text-slate-200' : 'text-slate-500'
+                    isSelected ? 'text-slate-200' : 'text-slate-500 dark:text-slate-400'
                   }`}
                 >
                   {language === 'bn' ? sub.nameBn : sub.nameEn}
@@ -907,7 +907,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                 {hasActiveNonSubjectFilter && (
                   <p
                     className={`text-[10px] mt-0.5 tabular-nums ${
-                      isSelected ? 'text-slate-300' : 'text-slate-400'
+                      isSelected ? 'text-slate-300' : 'text-slate-400 dark:text-slate-500'
                     }`}
                   >
                     {t(`মোট: ${overallCount}`, `All yrs: ${overallCount}`)}
@@ -920,11 +920,11 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
       </div>
 
       {/* Filters & Search Bar */}
-      <div className="bg-white rounded-3xl border border-slate-200 p-4 shadow-xs space-y-3">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
           {/* Year Filter */}
           <div>
-            <label className="text-[11px] font-bold text-slate-500 block mb-1">
+            <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block mb-1">
               {t('পরীক্ষার বছর (২০১২+)', 'Exam Year (2012+)')}
             </label>
             <select
@@ -933,7 +933,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                 setFilterYear(e.target.value);
                 setOffset(0);
               }}
-              className="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs bg-white font-semibold"
+              className="w-full min-h-[38px] py-2 px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
             >
               <option value="all">{t('সকল বছর (২০১২+)', 'All Years (2012+)')}</option>
               {availableYears.map(yr => (
@@ -954,14 +954,14 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                   setFilterCustomYear(e.target.value);
                   setOffset(0);
                 }}
-                className="w-full mt-1.5 py-1.5 px-3 rounded-xl border border-slate-300 text-xs font-mono"
+                className="w-full min-h-[36px] mt-1.5 py-1.5 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
               />
             )}
           </div>
 
           {/* Subject Filter */}
           <div>
-            <label className="text-[11px] font-bold text-slate-500 block mb-1">
+            <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block mb-1">
               {t('বিষয় (৭টি মূল আইন)', 'Subject (7 Official)')}
             </label>
             <select
@@ -970,7 +970,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                 setFilterSubjectId(e.target.value);
                 setOffset(0);
               }}
-              className="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs bg-white font-semibold"
+              className="w-full min-h-[38px] py-2 px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
             >
               <option value="all">{t('সকল বিষয় (৭টি)', 'All 7 Subjects')}</option>
               {INITIAL_SUBJECTS.map(s => (
@@ -983,7 +983,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
 
           {/* Topic Filter */}
           <div>
-            <label className="text-[11px] font-bold text-slate-500 block mb-1">
+            <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block mb-1">
               {t('টপিক / ধারা (ঐচ্ছিক)', 'Topic / Section')}
             </label>
             <input
@@ -995,7 +995,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                 setFilterTopic(e.target.value);
                 setOffset(0);
               }}
-              className="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs"
+              className="w-full min-h-[38px] py-2 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
             />
             <datalist id="pyq-topic-options">
               {topicsAvailable.map(tp => (
@@ -1006,7 +1006,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
 
           {/* Difficulty Filter */}
           <div>
-            <label className="text-[11px] font-bold text-slate-500 block mb-1">
+            <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block mb-1">
               {t('কঠিনতার স্তর', 'Difficulty')}
             </label>
             <select
@@ -1015,7 +1015,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                 setFilterDifficulty(e.target.value as 'all' | QuestionDifficulty);
                 setOffset(0);
               }}
-              className="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs bg-white font-semibold"
+              className="w-full min-h-[38px] py-2 px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
             >
               <option value="all">{t('সকল স্তর', 'All Difficulties')}</option>
               <option value="easy">{t('সহজ (Easy)', 'Easy')}</option>
@@ -1026,7 +1026,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
 
           {/* Search */}
           <div className="lg:col-span-2">
-            <label className="text-[11px] font-bold text-slate-500 block mb-1">
+            <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block mb-1">
               {t('প্রশ্ন / সূত্র সার্চ করুন', 'Search Text / Source')}
             </label>
             <div className="flex items-center gap-2">
@@ -1040,7 +1040,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                     setFilterSearch(e.target.value);
                     setOffset(0);
                   }}
-                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs"
+                  className="w-full min-h-[38px] pl-9 pr-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                 />
               </div>
               <button
@@ -1054,7 +1054,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                   setFilterSearch('');
                   setOffset(0);
                 }}
-                className="px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer shrink-0"
+                className="min-h-[38px] px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer shrink-0 transition"
               >
                 {t('রিসেট', 'Reset')}
               </button>
@@ -1063,31 +1063,31 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
         </div>
 
         {/* Status & Pagination Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
               onClick={handleTogglePageSelection}
               disabled={questions.length === 0}
-              className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer disabled:opacity-40"
+              className="min-h-[36px] px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-bold cursor-pointer disabled:opacity-40 transition"
             >
               {questions.length > 0 && questions.every(q => checkedMap.has(q.id))
                 ? t('এই পৃষ্ঠা আনসিলেক্ট', 'Unselect Page')
                 : t('এই পৃষ্ঠা সব নির্বাচন', 'Select Page')}
             </button>
             {checkedMap.size > 0 && (
-              <span className="font-bold text-[#102A43] flex items-center gap-2">
+              <span className="font-bold text-[#102A43] dark:text-[#D4AF37] flex items-center gap-2 tabular-nums">
                 <span>{t(`${checkedMap.size}টি প্রশ্ন নির্বাচিত`, `${checkedMap.size} selected`)}</span>
                 <button
                   type="button"
                   onClick={() => setCheckedMap(new Map())}
-                  className="text-rose-600 underline cursor-pointer font-semibold"
+                  className="text-rose-600 dark:text-rose-400 underline cursor-pointer font-semibold"
                 >
                   {t('মুছুন', 'Clear')}
                 </button>
               </span>
             )}
-            <span className="text-slate-600 font-medium tabular-nums">
+            <span className="text-slate-600 dark:text-slate-300 font-medium tabular-nums">
               {t(
                 `মিল পাওয়া গেছে: ${totalFiltered}টি প্রশ্ন • পৃষ্ঠা ${currentPage}/${totalPages}`,
                 `Showing ${questions.length} of ${totalFiltered} matching questions • Page ${currentPage}/${totalPages}`
@@ -1100,7 +1100,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
               type="button"
               disabled={isLoading || offset <= 0}
               onClick={() => setOffset(prev => Math.max(0, prev - PAGE_SIZE))}
-              className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-bold text-slate-700 flex items-center gap-1 disabled:opacity-40 cursor-pointer"
+              className="min-h-[36px] px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1 disabled:opacity-40 cursor-pointer transition"
             >
               <ChevronLeft className="w-3.5 h-3.5" />
               <span>{t('পূর্ববর্তী', 'Prev')}</span>
@@ -1109,7 +1109,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
               type="button"
               disabled={isLoading || offset + questions.length >= totalFiltered}
               onClick={() => setOffset(prev => prev + PAGE_SIZE)}
-              className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-bold text-slate-700 flex items-center gap-1 disabled:opacity-40 cursor-pointer"
+              className="min-h-[36px] px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1 disabled:opacity-40 cursor-pointer transition"
             >
               <span>{t('পরবর্তী', 'Next')}</span>
               <ChevronRight className="w-3.5 h-3.5" />
@@ -1121,16 +1121,16 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
       {/* Question List */}
       <div className="space-y-3">
         {isLoading && questions.length === 0 ? (
-          <div className="bg-white rounded-3xl border border-slate-200 p-10 text-center text-slate-500 text-sm">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-10 text-center text-slate-500 dark:text-slate-400 text-sm">
             {t('প্রশ্ন লোড হচ্ছে...', 'Loading Previous Year questions...')}
           </div>
         ) : questions.length === 0 ? (
-          <div className="bg-white rounded-3xl border border-slate-200 p-10 text-center space-y-3">
-            <BookOpen className="w-10 h-10 text-slate-300 mx-auto" />
-            <h4 className="font-bold text-slate-800 text-base">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-10 text-center space-y-3">
+            <BookOpen className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
+            <h4 className="font-bold text-slate-800 dark:text-slate-100 text-base">
               {t('কোনো প্রশ্ন পাওয়া যায়নি', 'No Previous Year Questions Found')}
             </h4>
-            <p className="text-xs text-slate-500 max-w-md mx-auto">
+            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
               {t(
                 'নতুন প্রশ্ন যোগ করুন অথবা CSV ফাইলের মাধ্যমে ২০১২ সাল পরবর্তী বার কাউন্সিল প্রশ্ন ইমপোর্ট করুন।',
                 'Add a question manually or bulk import via CSV for years 2012 onward.'
@@ -1146,8 +1146,10 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
             return (
               <div
                 key={q.id}
-                className={`bg-white rounded-2xl border p-4 sm:p-5 transition ${
-                  isChecked ? 'border-[#102A43] ring-1 ring-[#102A43]/20' : 'border-slate-200'
+                className={`bg-white dark:bg-slate-900 rounded-2xl border p-4 sm:p-5 transition ${
+                  isChecked
+                    ? 'border-[#102A43] dark:border-[#D4AF37] ring-1 ring-[#102A43]/20 dark:ring-[#D4AF37]/30'
+                    : 'border-slate-200 dark:border-slate-800'
                 }`}
               >
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
@@ -1156,34 +1158,34 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                       type="checkbox"
                       checked={isChecked}
                       onChange={() => toggleCheckQuestion(q)}
-                      className="mt-1 h-4 w-4 rounded border-slate-300 accent-[#102A43] cursor-pointer shrink-0"
+                      className="mt-1 h-4 w-4 rounded border-slate-300 dark:border-slate-600 accent-[#102A43] dark:accent-[#D4AF37] cursor-pointer shrink-0"
                     />
                     <div className="space-y-2 flex-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                        <span className="font-mono text-slate-400 font-bold">
+                        <span className="font-mono text-slate-400 dark:text-slate-500 font-bold tabular-nums">
                           #{offset + index + 1}
                         </span>
-                        <span className="px-2 py-0.5 rounded-md bg-[#102A43] text-[#D4AF37] font-black tabular-nums">
+                        <span className="px-2 py-0.5 rounded-md bg-[#102A43] text-[#D4AF37] border border-[#D4AF37]/30 font-black tabular-nums">
                           {q.examYear}
                         </span>
-                        <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-900 border border-blue-200 font-bold">
+                        <span className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/50 text-blue-900 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60 font-bold">
                           {sub ? `${sub.code} (${language === 'bn' ? sub.nameBn : sub.nameEn})` : q.subjectId}
                         </span>
-                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold uppercase">
+                        <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold uppercase">
                           {q.difficulty}
                         </span>
                         {q.topicId && (
-                          <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 border border-amber-200 font-semibold">
+                          <span className="px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60 font-semibold">
                             {q.topicId}
                           </span>
                         )}
                       </div>
 
-                      <h4 className="font-bold text-slate-900 text-sm sm:text-base leading-snug">
+                      <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm sm:text-base leading-snug">
                         {q.questionBn}
                       </h4>
                       {q.questionEn && q.questionEn !== q.questionBn && (
-                        <p className="text-xs text-slate-500">{q.questionEn}</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">{q.questionEn}</p>
                       )}
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
@@ -1194,15 +1196,15 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                               key={idx}
                               className={`px-3 py-1.5 rounded-xl border text-xs flex items-center gap-2 ${
                                 isCorrect
-                                  ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-bold'
-                                  : 'bg-slate-50 border-slate-200 text-slate-700'
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800/60 text-emerald-900 dark:text-emerald-200 font-bold'
+                                  : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
                               }`}
                             >
                               <span
                                 className={`w-5 h-5 rounded-md flex items-center justify-center text-[10px] font-black shrink-0 ${
                                   isCorrect
                                     ? 'bg-emerald-600 text-white'
-                                    : 'bg-white border border-slate-300 text-slate-600'
+                                    : 'bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300'
                                 }`}
                               >
                                 {optionLetters[idx]}
@@ -1214,15 +1216,15 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                       </div>
 
                       {(q.explanationBn || q.legalReference) && (
-                        <div className="pt-1 text-xs text-slate-600 space-y-0.5">
+                        <div className="pt-1 text-xs text-slate-600 dark:text-slate-300 space-y-0.5">
                           {q.explanationBn && (
                             <p>
-                              <strong className="text-slate-700">{t('ব্যাখ্যা:', 'Explanation:')}</strong>{' '}
+                              <strong className="text-slate-700 dark:text-slate-200">{t('ব্যাখ্যা:', 'Explanation:')}</strong>{' '}
                               {q.explanationBn}
                             </p>
                           )}
                           {q.legalReference && (
-                            <p className="text-slate-500">
+                            <p className="text-slate-500 dark:text-slate-400">
                               <strong>{t('সূত্র / রেফারেন্স:', 'Source / Reference:')}</strong>{' '}
                               {q.legalReference}
                             </p>
@@ -1236,7 +1238,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => openEditModal(q)}
-                      className="px-3 py-1.5 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold text-xs flex items-center gap-1 cursor-pointer"
+                      className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center gap-1 cursor-pointer transition"
                     >
                       <Edit className="w-3.5 h-3.5" />
                       <span>{t('এডিট', 'Edit')}</span>
@@ -1244,7 +1246,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setDeletingQuestion(q)}
-                      className="px-3 py-1.5 rounded-xl border border-rose-200 hover:bg-rose-50 text-rose-700 font-bold text-xs flex items-center gap-1 cursor-pointer"
+                      className="min-h-[36px] px-3 py-1.5 rounded-xl border border-rose-200 dark:border-rose-800/60 bg-rose-50/50 dark:bg-rose-950/30 hover:bg-rose-50 dark:hover:bg-rose-900/40 text-rose-700 dark:text-rose-400 font-bold text-xs flex items-center gap-1 cursor-pointer transition"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>{t('মুছুন', 'Delete')}</span>
@@ -1259,23 +1261,23 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
 
       {/* ADD / EDIT QUESTION MODAL */}
       {showFormModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[92vh] overflow-y-auto">
-            <div className="sticky top-0 bg-white z-10 px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-2xl max-h-[92vh] overflow-y-auto">
+            <div className="sticky top-0 bg-white dark:bg-slate-900 z-10 px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
               <div>
-                <h3 className="font-black text-slate-900 text-lg">
+                <h3 className="font-black text-slate-900 dark:text-slate-100 text-lg">
                   {editingQuestion
                     ? t('বিগত বছরের প্রশ্ন সম্পাদনা', 'Edit Previous Year Question')
                     : t('নতুন বিগত বছরের প্রশ্ন যোগ করুন', 'Add Previous Year Question')}
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   {t('২০১২ সাল বা তার পরবর্তী যেকোনো বছর এবং অনুমোদিত ৭টি বিষয়ের একটি নির্বাচন করুন।', 'Mandatory: Examination year (>= 2012) and one of the 7 official subjects.')}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowFormModal(false)}
-                className="p-2 rounded-xl hover:bg-slate-100 text-slate-500 cursor-pointer"
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-pointer transition"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1283,7 +1285,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
 
             <form onSubmit={handleSaveQuestion} className="p-6 space-y-4 text-xs sm:text-sm">
               {formError && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2">
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200 text-xs font-semibold flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
                   <span>{formError}</span>
                 </div>
@@ -1291,7 +1293,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     {t('পরীক্ষার বছর (২০১২ থেকে চলমান) *', 'Examination Year (2012+) *')}
                   </label>
                   <div className="flex gap-2">
@@ -1300,7 +1302,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                       onChange={e => {
                         if (e.target.value !== 'custom') setFormExamYear(e.target.value);
                       }}
-                      className="p-2.5 rounded-xl border border-slate-300 bg-white text-xs font-bold flex-1"
+                      className="min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs font-bold tabular-nums flex-1 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                     >
                       {availableYears.map(y => (
                         <option key={y} value={String(y)}>
@@ -1316,20 +1318,20 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                       required
                       value={formExamYear}
                       onChange={e => setFormExamYear(e.target.value)}
-                      className="w-24 p-2.5 rounded-xl border border-slate-300 text-xs font-mono font-bold"
+                      className="w-24 min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs font-mono font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     {t('বিষয় (অনুমোদিত ৭টি) *', 'Subject (7 Official Subjects) *')}
                   </label>
                   <select
                     required
                     value={formSubjectId}
                     onChange={e => setFormSubjectId(e.target.value)}
-                    className="w-full p-2.5 rounded-xl border border-slate-300 bg-white text-xs font-bold"
+                    className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   >
                     {INITIAL_SUBJECTS.map(s => (
                       <option key={s.id} value={s.id}>
@@ -1342,7 +1344,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     {t('টপিক / ধারা (ঐচ্ছিক)', 'Topic (Optional)')}
                   </label>
                   <input
@@ -1350,11 +1352,11 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                     value={formTopic}
                     onChange={e => setFormTopic(e.target.value)}
                     placeholder="e.g. Section 144 CrPC"
-                    className="w-full p-2.5 rounded-xl border border-slate-300 text-xs"
+                    className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     {t('সূত্র / রেফারেন্স (ঐচ্ছিক)', 'Source / Reference')}
                   </label>
                   <input
@@ -1362,17 +1364,17 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                     value={formLegalRef}
                     onChange={e => setFormLegalRef(e.target.value)}
                     placeholder="e.g. Bar Council Exam 2017"
-                    className="w-full p-2.5 rounded-xl border border-slate-300 text-xs"
+                    className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     {t('কঠিনতার স্তর', 'Difficulty')}
                   </label>
                   <select
                     value={formDifficulty}
                     onChange={e => setFormDifficulty(e.target.value as QuestionDifficulty)}
-                    className="w-full p-2.5 rounded-xl border border-slate-300 bg-white text-xs font-bold"
+                    className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   >
                     <option value="easy">Easy</option>
                     <option value="medium">Medium</option>
@@ -1383,13 +1385,13 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
 
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="font-bold text-slate-700">
+                  <label className="font-bold text-slate-700 dark:text-slate-300">
                     {t('প্রশ্নের বিবরণ *', 'Question Text *')}
                   </label>
                   <button
                     type="button"
                     onClick={() => setShowEnglishFields(prev => !prev)}
-                    className="text-[11px] font-bold text-[#102A43] underline cursor-pointer"
+                    className="text-[11px] font-bold text-[#102A43] dark:text-[#D4AF37] underline cursor-pointer"
                   >
                     {showEnglishFields
                       ? t('ইংরেজি ক্ষেত্র লুকান', 'Hide Optional English Fields')
@@ -1402,7 +1404,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                   value={formQuestionBn}
                   onChange={e => setFormQuestionBn(e.target.value)}
                   placeholder={t('প্রশ্নটি লিখুন...', 'Enter MCQ question stem...')}
-                  className="w-full p-3 rounded-xl border border-slate-300 text-xs"
+                  className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                 />
                 {showEnglishFields && (
                   <textarea
@@ -1410,13 +1412,13 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                     value={formQuestionEn}
                     onChange={e => setFormQuestionEn(e.target.value)}
                     placeholder="Optional English question text..."
-                    className="w-full mt-2 p-3 rounded-xl border border-slate-300 text-xs"
+                    className="w-full mt-2 p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   />
                 )}
               </div>
 
               <div className="space-y-2">
-                <label className="font-bold text-slate-700 block">
+                <label className="font-bold text-slate-700 dark:text-slate-300 block">
                   {t('৪টি অপশন ও সঠিক উত্তর নির্বাচন করুন *', '4 Options & Select Correct Answer *')}
                 </label>
                 {(['A', 'B', 'C', 'D'] as const).map((letter, idx) => (
@@ -1424,10 +1426,10 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setFormCorrectIdx(idx)}
-                      className={`w-9 h-9 rounded-xl font-black text-xs flex items-center justify-center border shrink-0 cursor-pointer transition ${
+                      className={`w-10 h-10 rounded-xl font-black text-xs flex items-center justify-center border shrink-0 cursor-pointer transition ${
                         formCorrectIdx === idx
                           ? 'bg-emerald-600 text-white border-emerald-600'
-                          : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
+                          : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                       }`}
                       title={t('সঠিক উত্তর হিসেবে নির্বাচন করুন', 'Mark as correct answer')}
                     >
@@ -1443,7 +1445,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                         setFormOptionsBn(next);
                       }}
                       placeholder={`${t('অপশন', 'Option')} ${letter}`}
-                      className="flex-1 p-2.5 rounded-xl border border-slate-300 text-xs"
+                      className="flex-1 min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                     />
                     {showEnglishFields && (
                       <input
@@ -1455,7 +1457,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                           setFormOptionsEn(next);
                         }}
                         placeholder={`Option ${letter} (En)`}
-                        className="flex-1 p-2.5 rounded-xl border border-slate-300 text-xs"
+                        className="flex-1 min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                       />
                     )}
                   </div>
@@ -1463,7 +1465,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
               </div>
 
               <div>
-                <label className="font-bold text-slate-700 block mb-1">
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                   {t('ব্যাখ্যা (ঐচ্ছিক)', 'Explanation (Optional)')}
                 </label>
                 <textarea
@@ -1471,7 +1473,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                   value={formExplanationBn}
                   onChange={e => setFormExplanationBn(e.target.value)}
                   placeholder={t('সঠিক উত্তরের সংক্ষিপ্ত ব্যাখ্যা...', 'Short legal explanation...')}
-                  className="w-full p-3 rounded-xl border border-slate-300 text-xs"
+                  className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                 />
                 {showEnglishFields && (
                   <textarea
@@ -1479,23 +1481,23 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                     value={formExplanationEn}
                     onChange={e => setFormExplanationEn(e.target.value)}
                     placeholder="Optional English explanation..."
-                    className="w-full mt-2 p-3 rounded-xl border border-slate-300 text-xs"
+                    className="w-full mt-2 p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   />
                 )}
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setShowFormModal(false)}
-                  className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs cursor-pointer"
+                  className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs cursor-pointer transition"
                 >
                   {t('বাতিল', 'Cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={isSavingQuestion}
-                  className="px-5 py-2.5 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs cursor-pointer disabled:opacity-50"
+                  className="min-h-[40px] px-5 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs cursor-pointer disabled:opacity-50 transition"
                 >
                   {isSavingQuestion
                     ? t('সংরক্ষণ হচ্ছে...', 'Saving...')
@@ -1511,17 +1513,17 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
 
       {/* DELETE CONFIRMATION MODAL */}
       {deletingQuestion && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-md p-6 space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-md p-6 space-y-4">
             <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-2xl bg-rose-100 dark:bg-rose-950/50 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800/60 flex items-center justify-center shrink-0">
                 <Trash2 className="w-5 h-5" />
               </div>
               <div>
-                <h4 className="font-black text-slate-900 text-base">
+                <h4 className="font-black text-slate-900 dark:text-slate-100 text-base">
                   {t('প্রশ্নটি মুছে ফেলবেন?', 'Delete Previous Year Question?')}
                 </h4>
-                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
                   {t(
                     'এই প্রশ্নটি বিগত বছরের ব্যাংক থেকে মুছে ফেলা হবে। পূর্বে তৈরি করা কোনো মডেল টেস্টের প্রশ্ন বা উত্তর পরিবর্তিত হবে না।',
                     'This removes the record from Previous Year Question Bank. Any already-created Model Tests remain completely unchanged.'
@@ -1530,7 +1532,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
               </div>
             </div>
 
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-800 font-medium line-clamp-3">
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-200 font-medium line-clamp-3 tabular-nums">
               [{deletingQuestion.examYear}] {deletingQuestion.questionBn}
             </div>
 
@@ -1538,7 +1540,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setDeletingQuestion(null)}
-                className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer"
+                className="min-h-[38px] px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer transition"
               >
                 {t('বাতিল', 'Cancel')}
               </button>
@@ -1546,7 +1548,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                 type="button"
                 disabled={isDeleting}
                 onClick={() => void confirmDeleteQuestion()}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                className="min-h-[38px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50 transition"
               >
                 {isDeleting ? t('মুছে ফেলা হচ্ছে...', 'Deleting...') : t('হ্যাঁ, মুছে ফেলুন', 'Confirm Delete')}
               </button>
@@ -1557,14 +1559,14 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
 
       {/* BULK CSV IMPORT MODAL (Up to 5,000 Questions) */}
       {showCsvModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[92vh] overflow-y-auto">
-            <div className="sticky top-0 bg-white z-10 px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-4xl max-h-[92vh] overflow-y-auto">
+            <div className="sticky top-0 bg-white dark:bg-slate-900 z-10 px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
               <div>
-                <h3 className="font-black text-slate-900 text-lg">
+                <h3 className="font-black text-slate-900 dark:text-slate-100 text-lg">
                   {t('বাল্ক CSV ইমপোর্ট (সর্বোচ্চ ৫,০০০ প্রশ্ন)', 'Bulk CSV Import (Up to 5,000 Questions)')}
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   {t(
                     'সমর্থিত কলাম: year (২০১২+), subject, topic, question, optionA..D, correctAnswer, explanation, source, difficulty',
                     'Supported columns: year (>=2012), subject (7 official), topic, question, optionA..D, correctAnswer, explanation, source, difficulty'
@@ -1574,19 +1576,19 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowCsvModal(false)}
-                className="p-2 rounded-xl hover:bg-slate-100 text-slate-500 cursor-pointer"
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-pointer transition"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <div className="p-6 space-y-5 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-slate-50 border border-slate-200">
+              <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
                 <div className="space-y-1">
-                  <p className="font-bold text-slate-800">
+                  <p className="font-bold text-slate-800 dark:text-slate-100">
                     {t('ধাপ ১: নমুনা CSV টেমপ্লেট দেখুন বা ফাইল আপলোড করুন', 'Step 1: Download template or choose a CSV file')}
                   </p>
-                  <p className="text-slate-500">
+                  <p className="text-slate-500 dark:text-slate-400">
                     {t(
                       'সকল প্রশ্ন ২০১২ বা পরবর্তী বছরের এবং অনুমোদিত ৭টি বিষয়ের (CPC, SRA, CrPC, PC, EA, LA, BCO) হতে হবে।',
                       'Every row requires a valid year (>= 2012) and one of the 7 official subjects.'
@@ -1597,12 +1599,12 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleDownloadCsvTemplate}
-                    className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 font-bold text-slate-700 flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[38px] px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer transition"
                   >
                     <Download className="w-4 h-4" />
                     <span>{t('নমুনা CSV', 'Sample CSV')}</span>
                   </button>
-                  <label className="px-4 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold flex items-center gap-1.5 cursor-pointer">
+                  <label className="min-h-[38px] px-4 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold flex items-center gap-1.5 cursor-pointer transition">
                     <Upload className="w-4 h-4" />
                     <span>{csvFileName || t('CSV ফাইল বাছাই করুন', 'Choose CSV File')}</span>
                     <input
@@ -1619,14 +1621,14 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
               </div>
 
               {csvErrorMsg && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 font-semibold flex items-center gap-2">
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200 font-semibold flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
                   <span>{csvErrorMsg}</span>
                 </div>
               )}
 
               {csvResultMsg && (
-                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold flex items-center gap-2">
+                <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-900 dark:text-emerald-200 font-semibold flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
                   <span>{csvResultMsg}</span>
                 </div>
@@ -1636,42 +1638,42 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                 <div className="space-y-4">
                   {/* Validation Summary */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200">
-                      <span className="text-slate-500 block">{t('মোট সারি', 'Total Rows')}</span>
-                      <strong className="text-lg font-black text-slate-900 tabular-nums">
+                    <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                      <span className="text-slate-500 dark:text-slate-400 block">{t('মোট সারি', 'Total Rows')}</span>
+                      <strong className="text-lg font-black text-slate-900 dark:text-slate-100 tabular-nums">
                         {csvValidation.totalRows}
                       </strong>
                     </div>
-                    <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200">
-                      <span className="text-emerald-700 block">{t('বৈধ প্রশ্ন', 'Valid Rows')}</span>
-                      <strong className="text-lg font-black text-emerald-900 tabular-nums">
+                    <div className="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60">
+                      <span className="text-emerald-700 dark:text-emerald-400 block">{t('বৈধ প্রশ্ন', 'Valid Rows')}</span>
+                      <strong className="text-lg font-black text-emerald-900 dark:text-emerald-200 tabular-nums">
                         {csvValidation.validCount}
                       </strong>
                     </div>
-                    <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200">
-                      <span className="text-amber-700 block">{t('ডুপ্লিকেট', 'Duplicates')}</span>
-                      <strong className="text-lg font-black text-amber-900 tabular-nums">
+                    <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60">
+                      <span className="text-amber-700 dark:text-amber-400 block">{t('ডুপ্লিকেট', 'Duplicates')}</span>
+                      <strong className="text-lg font-black text-amber-900 dark:text-amber-200 tabular-nums">
                         {csvValidation.duplicateCount}
                       </strong>
                     </div>
-                    <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200">
-                      <span className="text-rose-700 block">{t('ত্রুটিপূর্ণ', 'Invalid Rows')}</span>
-                      <strong className="text-lg font-black text-rose-900 tabular-nums">
+                    <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60">
+                      <span className="text-rose-700 dark:text-rose-400 block">{t('ত্রুটিপূর্ণ', 'Invalid Rows')}</span>
+                      <strong className="text-lg font-black text-rose-900 dark:text-rose-200 tabular-nums">
                         {csvValidation.invalidCount}
                       </strong>
                     </div>
                   </div>
 
                   {/* Subject & Year Breakdown Preview */}
-                  <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-                    <p className="font-bold text-slate-700">
+                  <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2">
+                    <p className="font-bold text-slate-700 dark:text-slate-200">
                       {t('ইমপোর্ট-যোগ্য প্রশ্নের বিষয়ভিত্তিক হিসাব:', 'Valid Non-Duplicate Subject Distribution:')}
                     </p>
                     <div className="flex flex-wrap gap-2">
                       {INITIAL_SUBJECTS.map(s => (
                         <span
                           key={s.id}
-                          className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 font-bold text-slate-700 tabular-nums"
+                          className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold text-slate-700 dark:text-slate-200 tabular-nums"
                         >
                           {s.code}: {csvValidation.subjectBreakdown[s.id] || 0}
                         </span>
@@ -1684,7 +1686,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                           .map(([yr, cnt]) => (
                             <span
                               key={yr}
-                              className="px-2 py-0.5 rounded-md bg-[#102A43] text-[#D4AF37] font-bold tabular-nums"
+                              className="px-2 py-0.5 rounded-md bg-[#102A43] text-[#D4AF37] border border-[#D4AF37]/30 font-bold tabular-nums"
                             >
                               {yr}: {cnt}
                             </span>
@@ -1701,10 +1703,10 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                           key={tab}
                           type="button"
                           onClick={() => setCsvReviewFilter(tab)}
-                          className={`px-3 py-1.5 rounded-xl font-bold cursor-pointer ${
+                          className={`min-h-[36px] px-3 py-1.5 rounded-xl font-bold cursor-pointer transition ${
                             csvReviewFilter === tab
-                              ? 'bg-[#102A43] text-white'
-                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                              ? 'bg-[#102A43] text-white border border-[#102A43] dark:border-[#D4AF37]'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                           }`}
                         >
                           {tab.toUpperCase()}
@@ -1712,19 +1714,19 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                       ))}
                     </div>
 
-                    <label className="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                    <label className="flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={csvSkipDuplicates}
                         onChange={e => setCsvSkipDuplicates(e.target.checked)}
-                        className="accent-[#102A43]"
+                        className="w-4 h-4 accent-[#102A43] dark:accent-[#D4AF37]"
                       />
                       <span>{t('ডুপ্লিকেট প্রশ্ন স্বয়ংক্রিয়ভাবে বাদ দিন', 'Automatically skip duplicate questions')}</span>
                     </label>
                   </div>
 
                   {/* Preview Table (bounded to first 150 matching rows for smooth UI) */}
-                  <div className="max-h-64 overflow-y-auto rounded-2xl border border-slate-200 divide-y divide-slate-100">
+                  <div className="max-h-64 overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-800">
                     {csvValidation.parsedQuestions
                       .filter(r => {
                         if (csvReviewFilter === 'valid') return r.isValid && !r.isDuplicate;
@@ -1736,31 +1738,31 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                       .map(row => (
                         <div key={row.rowNumber} className="p-3 flex flex-col gap-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono font-bold text-slate-400">Row {row.rowNumber}</span>
-                            <span className="px-2 py-0.5 rounded bg-slate-100 font-bold">
+                            <span className="font-mono font-bold text-slate-400 dark:text-slate-500 tabular-nums">Row {row.rowNumber}</span>
+                            <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold tabular-nums">
                               {row.examYear ?? 'INVALID YEAR'}
                             </span>
-                            <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-800 font-bold">
+                            <span className="px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-blue-300 font-bold">
                               {row.subjectCode}
                             </span>
                             {row.isValid && !row.isDuplicate && (
-                              <span className="text-emerald-700 font-bold">VALID</span>
+                              <span className="text-emerald-700 dark:text-emerald-400 font-bold">VALID</span>
                             )}
                             {row.isDuplicate && (
-                              <span className="text-amber-700 font-bold">DUPLICATE</span>
+                              <span className="text-amber-700 dark:text-amber-400 font-bold">DUPLICATE</span>
                             )}
                             {!row.isValid && (
-                              <span className="text-rose-700 font-bold">INVALID</span>
+                              <span className="text-rose-700 dark:text-rose-400 font-bold">INVALID</span>
                             )}
                           </div>
-                          <p className="text-slate-800 font-medium line-clamp-1">{row.question}</p>
+                          <p className="text-slate-800 dark:text-slate-200 font-medium line-clamp-1">{row.question}</p>
                           {row.errors.map((err, i) => (
-                            <p key={i} className="text-rose-700 font-semibold">
+                            <p key={i} className="text-rose-700 dark:text-rose-400 font-semibold">
                               • {err}
                             </p>
                           ))}
                           {row.warnings.map((w, i) => (
-                            <p key={i} className="text-amber-700 font-semibold">
+                            <p key={i} className="text-amber-700 dark:text-amber-400 font-semibold">
                               • {w}
                             </p>
                           ))}
@@ -1770,13 +1772,13 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
 
                   {csvProgress && (
                     <div className="space-y-1">
-                      <div className="flex justify-between text-[11px] font-bold text-slate-700">
+                      <div className="flex justify-between text-[11px] font-bold text-slate-700 dark:text-slate-300">
                         <span>{t('আপলোড অগ্রগতি:', 'Upload Progress:')}</span>
                         <span className="tabular-nums">
                           {csvProgress.sent} / {csvProgress.total}
                         </span>
                       </div>
-                      <div className="h-2 rounded-full bg-slate-200 overflow-hidden">
+                      <div className="h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
                         <div
                           className="h-full bg-emerald-600 transition-all"
                           style={{
@@ -1787,11 +1789,11 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                     </div>
                   )}
 
-                  <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                  <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                     <button
                       type="button"
                       onClick={() => setShowCsvModal(false)}
-                      className="px-4 py-2.5 rounded-xl border border-slate-300 font-bold text-slate-700 cursor-pointer"
+                      className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 font-bold text-slate-700 dark:text-slate-200 cursor-pointer transition"
                     >
                       {t('বন্ধ করুন', 'Close')}
                     </button>
@@ -1799,7 +1801,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                       type="button"
                       disabled={csvImporting || csvValidation.validCount === 0}
                       onClick={() => void handleExecuteCsvImport()}
-                      className="px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold cursor-pointer disabled:opacity-50"
+                      className="min-h-[40px] px-5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold cursor-pointer disabled:opacity-50 transition"
                     >
                       {csvImporting
                         ? t('ইমপোর্ট হচ্ছে...', 'Importing...')
@@ -1815,22 +1817,22 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
 
       {/* CREATE IMMUTABLE MODEL TEST MODAL */}
       {showModelTestModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[92vh] overflow-y-auto">
-            <div className="sticky top-0 bg-white z-10 px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-3xl max-h-[92vh] overflow-y-auto">
+            <div className="sticky top-0 bg-white dark:bg-slate-900 z-10 px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
               <div>
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-700">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>{t('ইমিউটেবল স্ন্যাপশট নির্মাতা', 'Immutable Snapshot Model Test Creator')}</span>
                 </span>
-                <h3 className="font-black text-slate-900 text-lg">
+                <h3 className="font-black text-slate-900 dark:text-slate-100 text-lg">
                   {t('বিগত বছরের প্রশ্ন থেকে মডেল টেস্ট তৈরি করুন', 'Create Model Test from Previous Year Bank')}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setShowModelTestModal(false)}
-                className="p-2 rounded-xl hover:bg-slate-100 text-slate-500 cursor-pointer"
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-pointer transition"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1838,19 +1840,19 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
 
             <form onSubmit={handleCreateModelTest} className="p-6 space-y-5 text-xs">
               {mtError && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 font-semibold flex items-center gap-2">
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200 font-semibold flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
                   <span>{mtError}</span>
                 </div>
               )}
 
               {mtCreatedExam && (
-                <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 space-y-1">
+                <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-900 dark:text-emerald-200 space-y-1">
                   <div className="flex items-center gap-2 font-black">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                     <span>{t('মডেল টেস্ট সফলভাবে তৈরি হয়েছে!', 'Model Test Created Successfully!')}</span>
                   </div>
-                  <p>
+                  <p className="tabular-nums">
                     {mtCreatedExam.titleBn} • {mtCreatedExam.questionIds.length} MCQs •{' '}
                     {mtCreatedExam.durationMinutes} mins
                   </p>
@@ -1860,7 +1862,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
               {/* Titles & Settings */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     {t('পরীক্ষার নাম (বাংলা) *', 'Title (Bangla) *')}
                   </label>
                   <input
@@ -1868,11 +1870,11 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                     required
                     value={mtTitleBn}
                     onChange={e => setMtTitleBn(e.target.value)}
-                    className="w-full p-2.5 rounded-xl border border-slate-300 font-semibold"
+                    className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     {t('পরীক্ষার নাম (ইংরেজি) *', 'Title (English) *')}
                   </label>
                   <input
@@ -1880,14 +1882,14 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                     required
                     value={mtTitleEn}
                     onChange={e => setMtTitleEn(e.target.value)}
-                    className="w-full p-2.5 rounded-xl border border-slate-300 font-semibold"
+                    className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     {t('সময় (মিনিট)', 'Duration (min)')}
                   </label>
                   <input
@@ -1896,11 +1898,11 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                     max={300}
                     value={mtDuration}
                     onChange={e => setMtDuration(Number(e.target.value))}
-                    className="w-full p-2.5 rounded-xl border border-slate-300 font-mono font-bold"
+                    className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     {t('নেগেটিভ মার্ক', 'Negative Mark')}
                   </label>
                   <input
@@ -1910,31 +1912,31 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                     max={2}
                     value={mtNegativeMark}
                     onChange={e => setMtNegativeMark(Number(e.target.value))}
-                    className="w-full p-2.5 rounded-xl border border-slate-300 font-mono font-bold"
+                    className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   />
                 </div>
-                <label className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50 font-bold text-slate-700 cursor-pointer mt-5">
+                <label className="flex items-center gap-2 min-h-[40px] p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 font-bold text-slate-700 dark:text-slate-200 cursor-pointer mt-5">
                   <input
                     type="checkbox"
                     checked={mtIsPaid}
                     onChange={e => setMtIsPaid(e.target.checked)}
-                    className="accent-[#102A43]"
+                    className="w-4 h-4 accent-[#102A43] dark:accent-[#D4AF37]"
                   />
                   <span>{t('পেইড (Pro)', 'Paid (Pro Only)')}</span>
                 </label>
-                <label className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50 font-bold text-slate-700 cursor-pointer mt-5">
+                <label className="flex items-center gap-2 min-h-[40px] p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 font-bold text-slate-700 dark:text-slate-200 cursor-pointer mt-5">
                   <input
                     type="checkbox"
                     checked={mtIsActive}
                     onChange={e => setMtIsActive(e.target.checked)}
-                    className="accent-[#102A43]"
+                    className="w-4 h-4 accent-[#102A43] dark:accent-[#D4AF37]"
                   />
                   <span>{t('লাইভ / চালু', 'Active Immediately')}</span>
                 </label>
               </div>
 
               {/* Selection Mode Tabs */}
-              <div className="space-y-3 p-4 rounded-2xl bg-slate-50 border border-slate-200">
+              <div className="space-y-3 p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
                 <div className="flex flex-wrap items-center gap-2">
                   {(
                     [
@@ -1950,10 +1952,10 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                       key={mode.id}
                       type="button"
                       onClick={() => setMtSelectionMode(mode.id)}
-                      className={`px-3.5 py-2 rounded-xl font-bold cursor-pointer transition ${
+                      className={`min-h-[38px] px-3.5 py-2 rounded-xl font-bold cursor-pointer transition tabular-nums ${
                         mtSelectionMode === mode.id
-                          ? 'bg-[#102A43] text-[#D4AF37]'
-                          : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'
+                          ? 'bg-[#102A43] text-[#D4AF37] border border-[#102A43] dark:border-[#D4AF37]'
+                          : 'bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
                       }`}
                     >
                       {mode.label}
@@ -1966,13 +1968,13 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                     {/* Multi-Year Selection */}
                     <div>
                       <div className="flex items-center justify-between mb-1.5">
-                        <span className="font-bold text-slate-700">
+                        <span className="font-bold text-slate-700 dark:text-slate-200">
                           {t('বছর নির্বাচন করুন (একাধিক বা সব):', 'Select Years (1, Multiple, or All):')}
                         </span>
                         <button
                           type="button"
                           onClick={() => setMtYears([])}
-                          className="text-[11px] font-bold text-[#102A43] underline cursor-pointer"
+                          className="text-[11px] font-bold text-[#102A43] dark:text-[#D4AF37] underline cursor-pointer"
                         >
                           {t('সকল বছর', 'All Years')}
                         </button>
@@ -1990,12 +1992,12 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                                   prev.includes(yr) ? prev.filter(x => x !== yr) : [...prev, yr]
                                 )
                               }
-                              className={`px-2.5 py-1 rounded-lg font-bold tabular-nums cursor-pointer border ${
+                              className={`min-h-[32px] px-2.5 py-1 rounded-lg font-bold tabular-nums cursor-pointer border transition ${
                                 active
-                                  ? 'bg-[#102A43] text-[#D4AF37] border-[#102A43]'
+                                  ? 'bg-[#102A43] text-[#D4AF37] border-[#102A43] dark:border-[#D4AF37]'
                                   : hasQs
-                                  ? 'bg-white text-slate-800 border-slate-300 hover:bg-slate-100'
-                                  : 'bg-slate-100 text-slate-400 border-slate-200'
+                                  ? 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                                  : 'bg-slate-100 dark:bg-slate-800/50 text-slate-400 dark:text-slate-500 border-slate-200 dark:border-slate-700'
                               }`}
                             >
                               {yr}
@@ -2008,13 +2010,13 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                     {/* Multi-Subject Selection */}
                     <div>
                       <div className="flex items-center justify-between mb-1.5">
-                        <span className="font-bold text-slate-700">
+                        <span className="font-bold text-slate-700 dark:text-slate-200">
                           {t('বিষয় নির্বাচন করুন (১টি, একাধিক বা ৭টি):', 'Select Subjects (1, Multiple, or All 7):')}
                         </span>
                         <button
                           type="button"
                           onClick={() => setMtSubjectIds([])}
-                          className="text-[11px] font-bold text-[#102A43] underline cursor-pointer"
+                          className="text-[11px] font-bold text-[#102A43] dark:text-[#D4AF37] underline cursor-pointer"
                         >
                           {t('৭টি বিষয়ই অন্তর্ভুক্ত', 'All 7 Subjects')}
                         </button>
@@ -2033,10 +2035,10 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                                     : [...prev, s.id]
                                 )
                               }
-                              className={`px-3 py-1.5 rounded-lg font-bold cursor-pointer border ${
+                              className={`min-h-[34px] px-3 py-1.5 rounded-lg font-bold tabular-nums cursor-pointer border transition ${
                                 active
-                                  ? 'bg-[#102A43] text-[#D4AF37] border-[#102A43]'
-                                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                                  ? 'bg-[#102A43] text-[#D4AF37] border-[#102A43] dark:border-[#D4AF37]'
+                                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                               }`}
                             >
                               {s.code} ({subjectCounts[s.id] ?? 0})
@@ -2053,12 +2055,12 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                         placeholder={t('টপিক ফিল্টার (ঐচ্ছিক)', 'Topic filter (optional)')}
                         value={mtTopic}
                         onChange={e => setMtTopic(e.target.value)}
-                        className="p-2 rounded-xl border border-slate-300 bg-white"
+                        className="min-h-[38px] p-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                       />
                       <select
                         value={mtDifficulty}
                         onChange={e => setMtDifficulty(e.target.value as 'all' | QuestionDifficulty)}
-                        className="p-2 rounded-xl border border-slate-300 bg-white font-semibold"
+                        className="min-h-[38px] p-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                       >
                         <option value="all">{t('সকল কঠিনতা', 'All Difficulties')}</option>
                         <option value="easy">Easy</option>
@@ -2073,7 +2075,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                           value={mtRandomCount}
                           onChange={e => setMtRandomCount(Number(e.target.value))}
                           placeholder="Random count (e.g. 100)"
-                          className="p-2 rounded-xl border border-slate-300 bg-white font-mono font-bold"
+                          className="min-h-[38px] p-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                         />
                       ) : (
                         <input
@@ -2081,7 +2083,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                           placeholder={t('সার্চ (ঐচ্ছিক)', 'Search text (optional)')}
                           value={mtSearch}
                           onChange={e => setMtSearch(e.target.value)}
-                          className="p-2 rounded-xl border border-slate-300 bg-white"
+                          className="min-h-[38px] p-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                         />
                       )}
                     </div>
@@ -2089,12 +2091,12 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                 )}
 
                 {/* Live Selection Count & 7-Subject Breakdown Preview */}
-                <div className="p-3.5 rounded-2xl bg-white border border-slate-200 space-y-2">
+                <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-bold text-slate-800">
+                    <span className="font-bold text-slate-800 dark:text-slate-100">
                       {t('তৈরির পূর্বে নির্বাচিত প্রশ্নের সারসংক্ষেপ:', 'Live Selected Question Preview:')}
                     </span>
-                    <span className="px-3 py-1 rounded-lg bg-[#102A43] text-[#D4AF37] font-black tabular-nums">
+                    <span className="px-3 py-1 rounded-lg bg-[#102A43] text-[#D4AF37] border border-[#D4AF37]/30 font-black tabular-nums">
                       {mtLoadingPool && mtSelectionMode !== 'manual'
                         ? t('হিসাব করা হচ্ছে...', 'Calculating...')
                         : t(
@@ -2108,21 +2110,21 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                     {INITIAL_SUBJECTS.map(s => (
                       <span
                         key={s.id}
-                        className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 font-bold text-slate-700 tabular-nums"
+                        className="px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold text-slate-700 dark:text-slate-200 tabular-nums"
                       >
                         {s.code}: {modelTestPreviewBreakdown.breakdown[s.id] || 0}
                       </span>
                     ))}
                   </div>
                   {modelTestPreviewBreakdown.isEstimate && mtPoolPreview.total > 0 && (
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                       {t(
                         `ফিল্টারকৃত মোট ${mtPoolPreview.total}টি প্রশ্ন থেকে দৈবচয়নভাবে ${modelTestPreviewBreakdown.selectedCount}টি নেওয়া হবে।`,
                         `Randomly samples ${modelTestPreviewBreakdown.selectedCount} from ${mtPoolPreview.total} matching questions.`
                       )}
                     </p>
                   )}
-                  <p className="text-[11px] text-emerald-700 font-semibold">
+                  <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-semibold">
                     {t(
                       'স্ন্যাপশট সুরক্ষা: মডেল টেস্ট তৈরি হওয়ার পর মূল প্রশ্ন ব্যাংকে কোনো প্রশ্ন এডিট বা ডিলিট করলেও এই পরীক্ষার প্রশ্ন ও উত্তর অপরিবর্তিত থাকবে।',
                       'Snapshot Protection: Later edits or deletions in Previous Year Question Bank will never alter this Model Test.'
@@ -2131,18 +2133,18 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setShowModelTestModal(false)}
-                  className="px-4 py-2.5 rounded-xl border border-slate-300 font-bold text-slate-700 cursor-pointer"
+                  className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 font-bold text-slate-700 dark:text-slate-200 cursor-pointer transition"
                 >
                   {t('বন্ধ করুন', 'Close')}
                 </button>
                 <button
                   type="submit"
                   disabled={mtCreating || modelTestPreviewBreakdown.selectedCount === 0}
-                  className="px-5 py-2.5 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold cursor-pointer disabled:opacity-50"
+                  className="min-h-[40px] px-5 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold cursor-pointer disabled:opacity-50 transition"
                 >
                   {mtCreating
                     ? t('মডেল টেস্ট তৈরি হচ্ছে...', 'Creating Model Test...')

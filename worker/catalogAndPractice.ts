@@ -153,7 +153,7 @@ function normalizeExamRecord(d: Record<string, unknown> & { id: string }): Exam 
   return {
     ...(d as unknown as Omit<Exam, 'id'>),
     id: d.id,
-    isActive: d.isActive !== undefined ? Boolean(d.isActive) : !d.isPaid || d.id === 'exam_model_test_01',
+    isActive: d.isActive !== undefined ? Boolean(d.isActive) : !d.isPaid,
     scheduledDate: typeof d.scheduledDate === 'string' && d.scheduledDate ? d.scheduledDate : undefined
   };
 }
@@ -804,7 +804,12 @@ export async function handlePhase2Routes(
       );
     }
 
-    await ensureSanitizedQuestionsSyncedD1(db, userClient, { ttlMs, nowMs, isOwner });
+    await ensureSanitizedQuestionsSyncedD1(db, userClient, {
+      ttlMs,
+      nowMs,
+      isOwner,
+      allowEmptyOnForbidden: true
+    });
 
     const demoOnlyApplied = !hasSubjectPractice;
     const { questions, total } = await querySanitizedQuestionsFromD1(db, {

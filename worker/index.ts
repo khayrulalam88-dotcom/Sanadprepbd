@@ -14,6 +14,8 @@ import {
   checkUserHasActiveSubscriptionKeyless,
   consumeRateLimitD1,
   createOrReplaceSessionD1,
+  getFreeTrialStatusKeyless,
+  provisionOrGetFreeTrialKeyless,
   revokeSessionOnLogoutD1,
   upsertExamsBatchD1,
   validateAndTouchSessionD1,
@@ -41,6 +43,8 @@ import { handleExamsAndResultsRoutes } from './examsAndResults.ts';
 import { handlePreviousYearBankRoutes } from './previousYearBank.ts';
 import { handleUnifiedBankRoutes } from './unifiedBank.ts';
 import { handlePyqPracticeAndNoticeRoutes } from './pyqPracticeAndNotices.ts';
+import { handleContentAndMaterialsRoutes } from './contentAndMaterials.ts';
+import { handleVerificationExamRoutes } from './verificationExam.ts';
 
 export { assertOwnerAdmin, isOwnerUser };
 
@@ -538,7 +542,7 @@ export function createWorkerHandler(deps?: WorkerDependencies) {
                   examDocs.map(d => ({
                     ...(d as unknown as Omit<Exam, 'id'>),
                     id: d.id,
-                    isActive: d.isActive !== undefined ? Boolean(d.isActive) : !d.isPaid || d.id === 'exam_model_test_01'
+                    isActive: d.isActive !== undefined ? Boolean(d.isActive) : !d.isPaid
                   })),
                   nowIso
                 ).catch(() => undefined);
@@ -550,12 +554,18 @@ export function createWorkerHandler(deps?: WorkerDependencies) {
           }
         }
 
-        const subStatus = await checkUserHasActiveSubscriptionKeyless(
-          env.DB,
-          userClient,
-          authUser.uid,
-          nowMs
-        );
+        const [subStatus, freeTrial] = await Promise.all([
+          checkUserHasActiveSubscriptionKeyless(
+            env.DB,
+            userClient,
+            authUser.uid,
+            nowMs
+          ),
+          provisionOrGetFreeTrialKeyless(env.DB, userClient, authUser, env, {
+            nowMs,
+            isNewRegistration: body.isNewRegistration === true
+          })
+        ]);
 
         return withStandardHeaders(
           jsonResponse(
@@ -564,7 +574,8 @@ export function createWorkerHandler(deps?: WorkerDependencies) {
               success: true,
               sessionId,
               session: newSession,
-              activeSubscription: subStatus.activeSubscription
+              activeSubscription: subStatus.activeSubscription,
+              freeTrial
             },
             rateLimitHeaders
           ),
@@ -592,19 +603,23 @@ export function createWorkerHandler(deps?: WorkerDependencies) {
         });
 
         const userClient = firestoreClient.withToken(authUser.idToken);
-        const subStatus = await checkUserHasActiveSubscriptionKeyless(
-          env.DB,
-          userClient,
-          authUser.uid,
-          nowMs
-        );
+        const [subStatus, freeTrial] = await Promise.all([
+          checkUserHasActiveSubscriptionKeyless(
+            env.DB,
+            userClient,
+            authUser.uid,
+            nowMs
+          ),
+          getFreeTrialStatusKeyless(env.DB, userClient, authUser, env, nowMs)
+        ]);
         return withStandardHeaders(
           jsonResponse(
             200,
             {
               active: true,
               session,
-              activeSubscription: subStatus.activeSubscription
+              activeSubscription: subStatus.activeSubscription,
+              freeTrial
             },
             rateLimitHeaders
           ),
@@ -791,6 +806,71 @@ export function createWorkerHandler(deps?: WorkerDependencies) {
           jsonResponse(pyqResult.status, pyqResult.payload, {
             ...rateLimitHeaders,
             ...(pyqResult.headers || {})
+          }),
+          request,
+          pathname,
+          isProduction,
+          corsOrigin
+        );
+      }
+
+      const contentResult = await handleContentAndMaterialsRoutes({
+        request,
+        url,
+        pathname,
+        method,
+        env,
+        projectId,
+        nowMs,
+        firestoreClient,
+        jwksFetcher: deps?.jwksFetcher,
+        tokenVerifier: deps?.tokenVerifier
+      });
+      if (contentResult) {
+        return withStandardHeaders(
+          jsonResponse(contentResult.status, contentResult.payload, {
+            ...rateLimitHeaders,
+            ...(contentResult.headers || {})
+          }),
+          request,
+          pathname,
+          isProduction,
+          corsOrigin
+        );
+      }
+
+      const verifResult = await handleVerificationExamRoutes({
+        request,
+        url,
+        pathname,
+        method,
+        env,
+        projectId,
+        nowMs,
+        firestoreClient,
+        jwksFetcher: deps?.jwksFetcher,
+        tokenVerifier: deps?.tokenVerifier
+      });
+      if (verifResult) {
+        if (verifResult.rawTextBody !== undefined) {
+          return withStandardHeaders(
+            new Response(verifResult.rawTextBody, {
+              status: verifResult.status,
+              headers: {
+                ...rateLimitHeaders,
+                ...(verifResult.headers || {})
+              }
+            }),
+            request,
+            pathname,
+            isProduction,
+            corsOrigin
+          );
+        }
+        return withStandardHeaders(
+          jsonResponse(verifResult.status, verifResult.payload, {
+            ...rateLimitHeaders,
+            ...(verifResult.headers || {})
           }),
           request,
           pathname,

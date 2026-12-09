@@ -71,25 +71,25 @@ export const FullMockExamsView: React.FC = () => {
           <button
             type="button"
             onClick={() => setActiveScreen('dashboard')}
-            className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-600 hover:text-[#102A43] transition mb-2 cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-[#102A43] dark:hover:text-[#D4AF37] transition mb-2 cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>{t('ড্যাশবোর্ডে ফিরে যান', 'Back to Dashboard')}</span>
           </button>
 
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-bold text-[#D4AF37] uppercase tracking-wider bg-[#102A43] px-3 py-1 rounded-full">
+            <span className="text-xs font-bold text-[#B48A1E] dark:text-[#D4AF37] uppercase tracking-wider">
               {t('সক্রিয় পূর্ণাঙ্গ মডেল টেস্ট তালিকা', 'Active Full Mock Exam List')}
             </span>
           </div>
 
-          <h1 className="text-2xl sm:text-3xl font-black text-[#102A43] tracking-tight mt-3">
+          <h1 className="text-2xl sm:text-3xl font-black text-[#102A43] dark:text-white tracking-tight mt-2">
             {t('৬০ মিনিটের পূর্ণাঙ্গ মডেল টেস্ট সমূহ', '60-Minute Full Mock Model Tests')}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
             {t(
-              'অ্যাডমিন কর্তৃক সক্রিয়কৃত প্রকাশিত পূর্ণাঙ্গ মডেল টেস্টসমূহ থেকে আপনার পছন্দের পরীক্ষা শুরু করুন। (ফ্রি ডেমো পরীক্ষা ড্যাশবোর্ডে আলাদাভাবে প্রদর্শিত হয়)',
-              'Choose any active, published full mock examination below. Free Demo exams remain separate on the dashboard.'
+              'অ্যাডমিন কর্তৃক সক্রিয়কৃত প্রকাশিত পূর্ণাঙ্গ মডেল টেস্টসমূহ থেকে আপনার পছন্দের পরীক্ষা শুরু করুন।',
+              'Choose any active, published full mock examination below.'
             )}
           </p>
         </div>
@@ -98,15 +98,15 @@ export const FullMockExamsView: React.FC = () => {
       {launchError && (
         <div
           role="alert"
-          className="rounded-2xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs sm:text-sm text-rose-800 font-semibold flex items-center gap-2.5"
+          className="rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 px-4 py-3 text-xs sm:text-sm text-rose-800 dark:text-rose-200 font-semibold flex items-center gap-2.5"
         >
-          <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+          <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
           <span>{launchError}</span>
         </div>
       )}
 
       {eligibleResult.exams.length === 0 ? (
-        <div className="bg-white rounded-3xl border-2 border-slate-200 p-8 sm:p-12 text-center shadow-xs space-y-5">
+        <div className="bg-white dark:bg-slate-900 rounded-3xl border-2 border-slate-200 dark:border-slate-800 p-8 sm:p-12 text-center shadow-xs space-y-5">
           <div className="w-16 h-16 rounded-2xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center mx-auto shadow-sm">
             {eligibleResult.reason === 'SUBSCRIPTION_REQUIRED' ? (
               <Crown className="w-8 h-8" />
@@ -116,12 +116,12 @@ export const FullMockExamsView: React.FC = () => {
           </div>
 
           <div className="space-y-2 max-w-xl mx-auto">
-            <h2 className="text-xl sm:text-2xl font-black text-[#102A43]">
+            <h2 className="text-xl sm:text-2xl font-black text-[#102A43] dark:text-white">
               {eligibleResult.reason === 'SUBSCRIPTION_REQUIRED'
                 ? t('প্রো সাবস্ক্রিপশন প্রয়োজন', 'Pro Subscription Required')
                 : t('কোনো সক্রিয় পূর্ণাঙ্গ মডেল টেস্ট নেই', 'No Active Full Mock Tests Available')}
             </h2>
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
               {language === 'bn'
                 ? eligibleResult.messageBn ||
                   'বর্তমানে কোনো সক্রিয় ৬০ মিনিটের পূর্ণাঙ্গ মডেল টেস্ট চালু নেই।'
@@ -135,7 +135,7 @@ export const FullMockExamsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => openSubscriptionModal(packages[0]?.id)}
-                className="px-6 py-3 rounded-xl bg-[#D4AF37] hover:bg-[#b89528] text-[#102A43] font-black text-xs sm:text-sm shadow-sm transition cursor-pointer flex items-center gap-2"
+                className="px-6 py-3 rounded-xl bg-[#D4AF37] hover:bg-[#b89528] text-[#102A43] font-black text-xs sm:text-sm shadow-sm transition cursor-pointer flex items-center gap-2 min-h-[44px]"
               >
                 <Crown className="w-4 h-4" />
                 <span>{t('সাবস্ক্রিপশন প্যাকেজ দেখুন', 'View Subscription Plans')}</span>
@@ -145,7 +145,7 @@ export const FullMockExamsView: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveScreen('dashboard')}
-              className="px-5 py-3 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-white font-bold text-xs sm:text-sm transition cursor-pointer flex items-center gap-2"
+              className="px-5 py-3 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-white font-bold text-xs sm:text-sm transition cursor-pointer flex items-center gap-2 min-h-[44px]"
             >
               <ArrowLeft className="w-4 h-4 text-[#D4AF37]" />
               <span>{t('ড্যাশবোর্ডে ফিরে যান', 'Return to Dashboard')}</span>
@@ -165,31 +165,31 @@ export const FullMockExamsView: React.FC = () => {
                 key={exam.id}
                 className={`p-6 rounded-3xl border transition flex flex-col justify-between ${
                   isCompleted
-                    ? 'bg-emerald-50/20 border-emerald-200 shadow-xs'
-                    : 'bg-white border-[#D4AF37]/60 shadow-sm hover:border-[#D4AF37]'
+                    ? 'bg-emerald-50/20 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/60 shadow-xs'
+                    : 'bg-white dark:bg-slate-900 border-[#D4AF37]/60 shadow-sm hover:border-[#D4AF37]'
                 }`}
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-3">
                     <div className="flex items-center gap-2">
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#102A43] text-[#D4AF37]">
+                      <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-[#102A43] text-[#D4AF37]">
                         BAR SPECIAL MOCK
                       </span>
 
                       {isCompleted ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center gap-1">
-                          <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1">
+                          <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
                           <span>{t('সম্পন্ন', 'Completed')}</span>
                         </span>
                       ) : (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 flex items-center gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
                           <span>{liveDisplay.statusText}</span>
                         </span>
                       )}
                     </div>
 
-                    <span className="text-xs font-mono font-bold text-slate-600 flex items-center gap-1 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200">
+                    <span className="text-xs font-mono tabular-nums font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700">
                       <Clock className="w-3.5 h-3.5 text-[#D4AF37]" />
                       <span>
                         {exam.durationMinutes} {t('মিনিট', 'mins')}
@@ -197,34 +197,34 @@ export const FullMockExamsView: React.FC = () => {
                     </span>
                   </div>
 
-                  <h2 className="text-lg font-extrabold text-[#102A43] mb-1.5">
+                  <h2 className="text-lg font-extrabold text-[#102A43] dark:text-white mb-1.5">
                     {language === 'bn' ? exam.titleBn : exam.titleEn}
                   </h2>
 
-                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed mb-3 line-clamp-2">
+                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-3 line-clamp-2">
                     {language === 'bn' ? exam.descriptionBn : exam.descriptionEn}
                   </p>
 
                   {liveDisplay.dateLineText && (
-                    <div className="mb-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-50 border border-slate-200 text-[11px] font-semibold text-slate-700">
-                      <Calendar className="w-3.5 h-3.5 text-[#102A43] shrink-0" />
+                    <div className="mb-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                      <Calendar className="w-3.5 h-3.5 text-[#102A43] dark:text-[#D4AF37] shrink-0" />
                       <span>{liveDisplay.dateLineText}</span>
                     </div>
                   )}
 
                   {isCompleted && takenResult && (
-                    <div className="p-3 rounded-2xl bg-white border border-emerald-200 mb-4 text-xs flex items-center justify-between">
+                    <div className="p-3 rounded-2xl bg-white dark:bg-slate-800 border border-emerald-200 dark:border-emerald-800/60 mb-4 text-xs flex items-center justify-between">
                       <div>
-                        <span className="text-slate-500 block text-[11px]">
+                        <span className="text-slate-500 dark:text-slate-400 block text-[11px]">
                           {t('আপনার সর্বশেষ স্কোর:', 'Your Latest Score:')}
                         </span>
-                        <strong className="text-emerald-800 font-mono text-sm">
+                        <strong className="text-emerald-800 dark:text-emerald-300 font-mono tabular-nums text-sm">
                           {takenResult.finalScore} / {takenResult.totalQuestions} ({takenResult.percentage}%)
                         </strong>
                       </div>
                       <span
                         className={`font-bold text-[11px] ${
-                          takenResult.passed ? 'text-emerald-600' : 'text-amber-700'
+                          takenResult.passed ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-300'
                         }`}
                       >
                         {takenResult.passed ? t('উত্তীর্ণ (PASSED)', 'PASSED') : t('পর্যালোচনা', 'REVIEW')}
@@ -233,8 +233,8 @@ export const FullMockExamsView: React.FC = () => {
                   )}
                 </div>
 
-                <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-                  <div className="text-xs text-slate-600 font-semibold flex items-center gap-3">
+                <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-xs text-slate-600 dark:text-slate-400 font-semibold flex items-center gap-3 tabular-nums">
                     <span>
                       -{exam.negativeMarkRatio} {t('নেগেটিভ', 'Negative')}
                     </span>
@@ -245,9 +245,9 @@ export const FullMockExamsView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => viewResult(takenResult.id)}
-                        className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+                        className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer min-h-[40px]"
                       >
-                        <FileText className="w-3.5 h-3.5 text-[#102A43]" />
+                        <FileText className="w-3.5 h-3.5 text-[#102A43] dark:text-[#D4AF37]" />
                         <span>{t('ফলাফল দেখুন', 'View Result')}</span>
                       </button>
                     )}
@@ -256,7 +256,7 @@ export const FullMockExamsView: React.FC = () => {
                       type="button"
                       disabled={Boolean(startingExamId)}
                       onClick={() => handleStartExam(exam.id)}
-                      className="px-4 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37]/40 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-60"
+                      className="px-4 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37]/40 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-60 min-h-[40px]"
                     >
                       {isCompleted ? <RefreshCw className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
                       <span>

@@ -400,16 +400,28 @@ describe('Dashboard Full Mock Selection & Practice Revisit Regression Tests', ()
     clearRateLimitBucketsForTests();
   });
 
-  test('1. Full Mock button launches a real active published non-demo full mock (never Demo, no hardcoded ID)', () => {
+  test('1. Full Mock button launches a real active published non-demo full mock (no hardcoded ID, demo safety filter intact)', () => {
     const customExams: Exam[] = INITIAL_EXAMS.map(e =>
       e.id === 'exam_model_test_05' ? { ...e, isActive: true, published: true } : e
     );
 
-    const demoExam = customExams.find(e => e.id === 'exam_model_test_01')!;
-    assert.equal(isDemoFullMockExam(demoExam), true);
-    assert.equal(isGenuineActiveFullMock(demoExam), false);
+    const modelTest01 = customExams.find(e => e.id === 'exam_model_test_01')!;
+    assert.equal(modelTest01.isPaid, true);
+    assert.equal(modelTest01.isActive, false);
+    assert.equal(isDemoFullMockExam(modelTest01), false);
+    assert.equal(isGenuineActiveFullMock(modelTest01), false);
 
-    // Even though Free Demo is index 0 in INITIAL_EXAMS, Pro subscriber launches real active mock
+    // Explicit legacy Demo fixture is still rejected by safety filter
+    const explicitDemoFixture: Exam = {
+      ...modelTest01,
+      id: 'exam_legacy_demo_fixture',
+      titleEn: 'Legacy Mock (Free Demo)',
+      isPaid: false,
+      isActive: true
+    };
+    assert.equal(isDemoFullMockExam(explicitDemoFixture), true);
+    assert.equal(isGenuineActiveFullMock(explicitDemoFixture), false);
+
     const proSelection = selectEligibleFullMockExam({
       exams: customExams,
       isSubscriptionActive: true,
@@ -441,7 +453,7 @@ describe('Dashboard Full Mock Selection & Practice Revisit Regression Tests', ()
     };
 
     const withTwoActive = [
-      customExams[0], // Free Demo
+      explicitDemoFixture,
       dynamicActiveMock,
       customExams.find(e => e.id === 'exam_model_test_05')!
     ];
@@ -459,7 +471,7 @@ describe('Dashboard Full Mock Selection & Practice Revisit Regression Tests', ()
       takenExamIds: ['exam_custom_live_mock_abc', 'exam_model_test_05']
     });
     assert.ok(repeatedClick.exam);
-    assert.notEqual(repeatedClick.exam.id, 'exam_model_test_01');
+    assert.notEqual(repeatedClick.exam.id, 'exam_legacy_demo_fixture');
     assert.equal(isDemoFullMockExam(repeatedClick.exam), false);
   });
 
@@ -498,7 +510,7 @@ describe('Dashboard Full Mock Selection & Practice Revisit Regression Tests', ()
 
     // Case C: Unpublished or pending conversion full mock must not be selected
     const unpublishedOnly: Exam[] = [
-      INITIAL_EXAMS[0], // Free Demo
+      INITIAL_EXAMS[0],
       { ...INITIAL_EXAMS[1], isActive: true, published: false },
       {
         ...INITIAL_EXAMS[2],
@@ -514,7 +526,7 @@ describe('Dashboard Full Mock Selection & Practice Revisit Regression Tests', ()
     assert.equal(unpublishedResult.exam, null);
     assert.equal(unpublishedResult.reason, 'NO_ACTIVE_FULL_MOCK');
 
-    // Case D: Dashboard routes to dedicated 'tests' list view, keeps visibleMockExams Free Demo card intact,
+    // Case D: Dashboard routes to dedicated 'tests' list view, removes Free Demo UI copy,
     // and FullMockExamsView renders all active genuine mocks via getEligibleFullMockExams without Demo fallback
     const dashboardSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/Dashboard.tsx'),
@@ -527,6 +539,8 @@ describe('Dashboard Full Mock Selection & Practice Revisit Regression Tests', ()
     assert.equal(dashboardSrc.includes('startExam(visibleMockExams[0].id)'), false);
     assert.ok(dashboardSrc.includes("setActiveScreen('tests')"));
     assert.ok(dashboardSrc.includes('visibleMockExams.map'));
+    assert.equal(dashboardSrc.includes('Free Demo'), false);
+    assert.equal(dashboardSrc.includes('ফ্রি ডেমো'), false);
     assert.ok(fullMockListSrc.includes('getEligibleFullMockExams'));
     assert.equal(fullMockListSrc.includes('exam_model_test_01'), false);
 

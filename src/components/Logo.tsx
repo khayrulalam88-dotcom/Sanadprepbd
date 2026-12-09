@@ -78,7 +78,7 @@ export const Logo: React.FC<LogoProps> = ({
       {variant !== 'mark-only' && (
         <div className="flex flex-col text-left min-w-0">
           <div className="flex items-center gap-1 sm:gap-1.5 leading-none whitespace-nowrap">
-            <span className={`font-black tracking-tight ${textSizes[size]} ${isLight ? 'text-white' : 'text-slate-900'}`}>
+            <span className={`font-black tracking-tight ${textSizes[size]} ${isLight ? 'text-white' : 'text-slate-900 dark:text-white'}`}>
               Sanad Prep
             </span>
             <span className={`font-black tracking-tight text-[#EA580C] ${hideTaglineOnMobile ? 'text-base sm:text-xl' : 'text-lg sm:text-xl'}`}>
@@ -90,7 +90,7 @@ export const Logo: React.FC<LogoProps> = ({
             <p
               className={`text-[10px] sm:text-[11px] font-semibold tracking-tight mt-1 ${
                 hideTaglineOnMobile ? 'hidden sm:block' : ''
-              } ${isLight ? 'text-slate-300' : 'text-slate-600'}`}
+              } ${isLight ? 'text-slate-300' : 'text-slate-600 dark:text-slate-300'}`}
             >
               {language === 'bn' ? 'অনুশীলনে দক্ষতা, প্রস্তুতিতে আত্মবিশ্বাস' : 'Skill in Practice, Confidence in Preparation'}
             </p>

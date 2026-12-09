@@ -70,6 +70,8 @@ import {
   consumeRateLimit,
   resolveWorkspacePath,
   checkUserHasActiveSubscription,
+  getFreeTrialStatusExpress,
+  provisionOrGetFreeTrialExpress,
   resolveExpressPackageAccess,
   getAllQuestionsAuthoritative,
   getSanitizedQuestionsAuthoritative,
@@ -100,6 +102,8 @@ import {
   type MemoryMirror
 } from './server/services/firestoreBackend.ts';
 import { registerUnifiedAdminRoutes } from './server/routes/unifiedAdminRoutes.ts';
+import { registerContentRoutes } from './server/routes/contentRoutes.ts';
+import { registerVerificationExamRoutes } from './server/routes/verificationExamRoutes.ts';
 import { isGeminiConfigured } from './server/services/geminiService.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -826,7 +830,7 @@ export function createSanadPrepApp(options?: {
           return {
             id: d.id,
             ...data,
-            isActive: data.isActive !== undefined ? data.isActive : (!data.isPaid || d.id === 'exam_model_test_01'),
+            isActive: data.isActive !== undefined ? data.isActive : !data.isPaid,
             scheduledDate: data.scheduledDate || undefined,
             liveDate: typeof data.liveDate === 'string' && data.liveDate ? data.liveDate : undefined,
             isDeleted: Boolean(data.isDeleted)
@@ -1580,18 +1584,31 @@ export function createSanadPrepApp(options?: {
         mirror.userActiveSessions[userId] = sessionId;
       }
 
-      const subStatus = await checkUserHasActiveSubscription(
-        userId,
-        mirror,
-        db,
-        allowMemoryFallback,
-        useFirestore()
-      );
+      const [subStatus, freeTrial] = await Promise.all([
+        checkUserHasActiveSubscription(
+          userId,
+          mirror,
+          db,
+          allowMemoryFallback,
+          useFirestore()
+        ),
+        provisionOrGetFreeTrialExpress({
+          uid: userId,
+          email: userEmail,
+          isOwner: isOwnerUser(req.authUser),
+          isNewRegistration: req.body?.isNewRegistration === true,
+          mirror,
+          db,
+          allowMemoryFallback,
+          useFirestoreDb: useFirestore()
+        })
+      ]);
       return res.json({
         success: true,
         sessionId,
         session: newSession,
-        activeSubscription: subStatus.activeSubscription
+        activeSubscription: subStatus.activeSubscription,
+        freeTrial
       });
     } catch (err) {
       return sendRouteError(res, 'POST /api/auth/session', err, 'SESSION_CREATE_FAILED', 'Failed to establish session.');
@@ -1601,17 +1618,28 @@ export function createSanadPrepApp(options?: {
   app.get('/api/auth/session/status', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {
     try {
       const uid = req.authUser!.uid;
-      const subStatus = await checkUserHasActiveSubscription(
-        uid,
-        mirror,
-        db,
-        allowMemoryFallback,
-        useFirestore()
-      );
+      const [subStatus, freeTrial] = await Promise.all([
+        checkUserHasActiveSubscription(
+          uid,
+          mirror,
+          db,
+          allowMemoryFallback,
+          useFirestore()
+        ),
+        getFreeTrialStatusExpress({
+          uid,
+          isOwner: isOwnerUser(req.authUser),
+          mirror,
+          db,
+          allowMemoryFallback,
+          useFirestoreDb: useFirestore()
+        })
+      ]);
       return res.json({
         active: true,
         session: req.session || null,
-        activeSubscription: subStatus.activeSubscription
+        activeSubscription: subStatus.activeSubscription,
+        freeTrial
       });
     } catch (err) {
       return sendRouteError(res, 'GET /api/auth/session/status', err);
@@ -3956,18 +3984,32 @@ export function createSanadPrepApp(options?: {
       if (userId !== req.authUser!.uid && !isOwnerUser(req.authUser)) {
         return res.status(403).json({ error: 'FORBIDDEN', message: 'Cannot access another user subscription.' });
       }
-      const subStatus = await checkUserHasActiveSubscription(
-        String(userId),
-        mirror,
-        db,
-        allowMemoryFallback,
-        useFirestore()
-      );
+      const requestedUid = String(userId);
+      const [subStatus, freeTrial] = await Promise.all([
+        checkUserHasActiveSubscription(
+          requestedUid,
+          mirror,
+          db,
+          allowMemoryFallback,
+          useFirestore()
+        ),
+        requestedUid === req.authUser!.uid
+          ? getFreeTrialStatusExpress({
+              uid: requestedUid,
+              isOwner: isOwnerUser(req.authUser),
+              mirror,
+              db,
+              allowMemoryFallback,
+              useFirestoreDb: useFirestore()
+            })
+          : Promise.resolve(undefined)
+      ]);
       if (!subStatus.active || !subStatus.activeSubscription) {
         return res.json({
           hasActiveSubscription: false,
           status: subStatus.active ? 'pro' : 'free',
-          activeSubscription: null
+          activeSubscription: null,
+          ...(freeTrial ? { freeTrial } : {})
         });
       }
       const daysRemaining = Math.max(
@@ -3978,7 +4020,8 @@ export function createSanadPrepApp(options?: {
         hasActiveSubscription: true,
         status: 'pro',
         activeSubscription: subStatus.activeSubscription,
-        daysRemaining
+        daysRemaining,
+        ...(freeTrial ? { freeTrial } : {})
       });
     } catch (err) {
       return sendRouteError(res, 'GET /api/subscriptions/active/:userId', err);
@@ -4455,7 +4498,7 @@ export function createSanadPrepApp(options?: {
             isActive:
               examData.isActive !== undefined
                 ? examData.isActive
-                : (!examData.isPaid || resolvedExamId === 'exam_model_test_01')
+                : !examData.isPaid
           };
 
           const resolvedIds =
@@ -5366,6 +5409,32 @@ export function createSanadPrepApp(options?: {
     } catch (err) {
       return sendRouteError(res, 'POST /api/notifications/token', err);
     }
+  });
+
+  registerContentRoutes({
+    app,
+    db,
+    mirror,
+    useFirestore,
+    allowMemoryFallback,
+    requireFirebaseAuth,
+    authenticateSession,
+    requireOwnerAdmin,
+    sendRouteError,
+    questionBankCacheTtlMs: options?.questionBankCacheTtlMs
+  });
+
+  registerVerificationExamRoutes({
+    app,
+    db,
+    mirror,
+    useFirestore,
+    allowMemoryFallback,
+    verifyIdToken,
+    requireFirebaseAuth,
+    requireOwnerAdmin,
+    sendRouteError,
+    questionBankCacheTtlMs: options?.questionBankCacheTtlMs
   });
 
   app.use('/api', (_req, res) => {

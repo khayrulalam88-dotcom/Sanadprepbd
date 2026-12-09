@@ -4,13 +4,24 @@ import { buildOfflineActionMessage, isBrowserOffline } from './pwaHelpers';
 import type {
   AdminNotice,
   AuditLog,
+  ContentChapter,
+  ContentSection,
+  ContentSectionId,
+  ContentTopic,
+  CsvImportLog,
+  CsvImportTargetType,
+  DraftingCategory,
+  DraftingItem,
   EffectivePackagePricing,
   Exam,
   ExamAttempt,
   ExamDateConfig,
   ExamResult,
   FavouriteQuestionItem,
+  FreeTrialAccess,
   LeaderboardEntry,
+  MaterialBookmark,
+  MaterialReadingProgress,
   NoticeAudienceType,
   NoticeCategory,
   NoticeStatus,
@@ -18,14 +29,17 @@ import type {
   PackageDiscountConfig,
   PaymentRequest,
   PaymentSettings,
+  PdfProcessingJob,
   PreviousYearPracticeAttempt,
   PreviousYearPracticeMeta,
   PreviousYearQuestion,
+  ProblemSolutionItem,
   PublicLeaderboardEntry,
   Question,
   QuestionDifficulty,
   QuestionStatus,
   StudentSession,
+  StudyMaterial,
   Subject,
   SubjectPracticeProgressSummary,
   SubjectPracticeQueueResponse,
@@ -33,8 +47,13 @@ import type {
   SupportContactSettings,
   UserProfile,
   UserRole,
-  UserSubscription
+  UserSubscription,
+  VerificationAttempt,
+  VerificationExamConfig,
+  VerificationParticipant,
+  VerificationPromoGrant
 } from '../types';
+import type { CsvImportPreviewReport, CsvTemplateSpec } from '../utils/masterCsvParser';
 
 const rawBase =
   typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL
@@ -230,15 +249,20 @@ export async function apiFetchExams() {
 }
 
 // Auth & Session
-export async function apiCreateSession(userName?: string, deviceInfo?: string) {
+export async function apiCreateSession(
+  userName?: string,
+  deviceInfo?: string,
+  isNewRegistration?: boolean
+) {
   return apiRequest<{
     success: boolean;
     sessionId: string;
     session: StudentSession;
     activeSubscription: UserSubscription | null;
+    freeTrial?: FreeTrialAccess | null;
   }>('/api/auth/session', {
     method: 'POST',
-    body: { userName, deviceInfo },
+    body: { userName, deviceInfo, isNewRegistration },
     requireAuth: true
   });
 }
@@ -248,6 +272,7 @@ export async function apiCheckSessionStatus() {
     active: boolean;
     session: StudentSession | null;
     activeSubscription: UserSubscription | null;
+    freeTrial?: FreeTrialAccess | null;
   }>('/api/auth/session/status', {
     method: 'GET',
     requireAuth: true
@@ -1172,4 +1197,448 @@ export async function apiAdminCreateUnifiedModelTest(payload: UnifiedModelTestCr
   });
 }
 
+// =========================================================================
+// 9 CONTENT SECTIONS, STUDY MATERIALS, OCR, DRAFTING & PROBLEM SOLUTION API
+// =========================================================================
+export interface SectionWithCounts extends ContentSection {
+  chapterCount: number;
+  topicCount: number;
+  materialCount: number;
+}
+
+export async function apiFetchSections() {
+  return apiRequest<{ sections: SectionWithCounts[] }>('/api/sections');
+}
+
+export async function apiFetchMaterials(params?: {
+  sectionId?: ContentSectionId | 'all';
+  chapterId?: string;
+  topicId?: string;
+  search?: string;
+}) {
+  const sp = new URLSearchParams();
+  if (params?.sectionId && params.sectionId !== 'all') sp.set('sectionId', params.sectionId);
+  if (params?.chapterId) sp.set('chapterId', params.chapterId);
+  if (params?.topicId) sp.set('topicId', params.topicId);
+  if (params?.search) sp.set('search', params.search);
+  const qs = sp.toString() ? `?${sp.toString()}` : '';
+  return apiRequest<{
+    sections: ContentSection[];
+    chapters: ContentChapter[];
+    topics: ContentTopic[];
+    materials: StudyMaterial[];
+  }>(`/api/materials${qs}`);
+}
+
+export async function apiFetchMaterialById(id: string) {
+  return apiRequest<{ material: StudyMaterial }>(`/api/materials/${encodeURIComponent(id)}`);
+}
+
+export async function apiFetchMyMaterialBookmarks() {
+  return apiRequest<{
+    bookmarks: MaterialBookmark[];
+    progress: MaterialReadingProgress[];
+  }>('/api/materials/bookmarks/my', { requireAuth: true });
+}
+
+export async function apiBookmarkMaterial(id: string, blockId?: string, note?: string) {
+  return apiRequest<{ success: boolean; bookmark: MaterialBookmark }>(
+    `/api/materials/${encodeURIComponent(id)}/bookmark`,
+    {
+      method: 'POST',
+      body: { blockId, note },
+      requireAuth: true
+    }
+  );
+}
+
+export async function apiRemoveMaterialBookmark(id: string) {
+  return apiRequest<{ success: boolean; removed: boolean }>(
+    `/api/materials/${encodeURIComponent(id)}/bookmark`,
+    {
+      method: 'DELETE',
+      requireAuth: true
+    }
+  );
+}
+
+export async function apiSaveMaterialProgress(
+  id: string,
+  lastBlockId: string | undefined,
+  progressPercentage: number,
+  completed = false
+) {
+  return apiRequest<{ success: boolean; progress: MaterialReadingProgress }>(
+    `/api/materials/${encodeURIComponent(id)}/progress`,
+    {
+      method: 'POST',
+      body: { lastBlockId, progressPercentage, completed },
+      requireAuth: true
+    }
+  );
+}
+
+export async function apiFetchDraftingItems(category?: DraftingCategory | 'all', search?: string) {
+  const sp = new URLSearchParams();
+  if (category && category !== 'all') sp.set('category', category);
+  if (search) sp.set('search', search);
+  const qs = sp.toString() ? `?${sp.toString()}` : '';
+  return apiRequest<{ items: DraftingItem[] }>(`/api/drafting${qs}`);
+}
+
+export async function apiFetchProblemSolutions(relatedSubjectId?: string, search?: string) {
+  const sp = new URLSearchParams();
+  if (relatedSubjectId && relatedSubjectId !== 'all') sp.set('relatedSubjectId', relatedSubjectId);
+  if (search) sp.set('search', search);
+  const qs = sp.toString() ? `?${sp.toString()}` : '';
+  return apiRequest<{ items: ProblemSolutionItem[] }>(`/api/problem-solutions${qs}`);
+}
+
+// Owner Admin: Chapters, Topics, Study Materials & PDF OCR
+export async function apiAdminFetchChapters(sectionId?: ContentSectionId | 'all') {
+  const qs = sectionId && sectionId !== 'all' ? `?sectionId=${encodeURIComponent(sectionId)}` : '';
+  return apiRequest<{ chapters: ContentChapter[]; topics: ContentTopic[] }>(`/api/admin/chapters${qs}`, {
+    requireAuth: true
+  });
+}
+
+export async function apiAdminSaveChapter(payload: Partial<ContentChapter> & { sectionId: ContentSectionId; titleBn: string }) {
+  return apiRequest<{ success: boolean; chapter: ContentChapter }>('/api/admin/chapters', {
+    method: 'POST',
+    body: payload,
+    requireAuth: true
+  });
+}
+
+export async function apiAdminDeleteChapter(id: string) {
+  return apiRequest<{ success: boolean; deleted: boolean }>(`/api/admin/chapters/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    requireAuth: true
+  });
+}
+
+export async function apiAdminSaveTopic(
+  payload: Partial<ContentTopic> & { sectionId: ContentSectionId; chapterId: string; titleBn: string }
+) {
+  return apiRequest<{ success: boolean; topic: ContentTopic }>('/api/admin/topics', {
+    method: 'POST',
+    body: payload,
+    requireAuth: true
+  });
+}
+
+export async function apiAdminDeleteTopic(id: string) {
+  return apiRequest<{ success: boolean; deleted: boolean }>(`/api/admin/topics/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    requireAuth: true
+  });
+}
+
+export async function apiAdminFetchMaterials(sectionId?: ContentSectionId | 'all') {
+  const qs = sectionId && sectionId !== 'all' ? `?sectionId=${encodeURIComponent(sectionId)}` : '';
+  return apiRequest<{ materials: StudyMaterial[]; jobs: PdfProcessingJob[] }>(
+    `/api/admin/materials${qs}`,
+    { requireAuth: true }
+  );
+}
+
+export async function apiAdminUploadPdfMaterial(payload: {
+  fileName: string;
+  mimeType: string;
+  base64Data: string;
+  sectionId: ContentSectionId;
+  chapterId?: string;
+  topicId?: string;
+  titleBn?: string;
+  titleEn?: string;
+  summaryBn?: string;
+  summaryEn?: string;
+  ocrLanguage?: string;
+}) {
+  return apiRequest<{
+    success: boolean;
+    job: PdfProcessingJob;
+    material: StudyMaterial;
+    warnings?: string[];
+  }>('/api/admin/materials/upload-pdf', {
+    method: 'POST',
+    body: payload,
+    requireAuth: true
+  });
+}
+
+export async function apiAdminSaveMaterial(
+  payload: Partial<StudyMaterial> & { sectionId: ContentSectionId; titleBn: string; plainText: string }
+) {
+  return apiRequest<{ success: boolean; material: StudyMaterial }>('/api/admin/materials', {
+    method: 'POST',
+    body: payload,
+    requireAuth: true
+  });
+}
+
+export async function apiAdminApproveMaterial(id: string, published = true) {
+  return apiRequest<{ success: boolean; material: StudyMaterial }>(
+    `/api/admin/materials/${encodeURIComponent(id)}/approve`,
+    {
+      method: 'POST',
+      body: { published },
+      requireAuth: true
+    }
+  );
+}
+
+export async function apiAdminDeleteMaterial(id: string) {
+  return apiRequest<{ success: boolean; deleted: boolean }>(`/api/admin/materials/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    requireAuth: true
+  });
+}
+
+// Owner Admin: Drafting & Problem Solutions CRUD
+export async function apiAdminFetchDrafting() {
+  return apiRequest<{ items: DraftingItem[] }>('/api/admin/drafting', { requireAuth: true });
+}
+
+export async function apiAdminSaveDrafting(
+  payload: Partial<DraftingItem> & { category: DraftingCategory; titleBn: string; templateTextBn: string }
+) {
+  return apiRequest<{ success: boolean; item: DraftingItem }>('/api/admin/drafting', {
+    method: 'POST',
+    body: payload,
+    requireAuth: true
+  });
+}
+
+export async function apiAdminDeleteDrafting(id: string) {
+  return apiRequest<{ success: boolean; deleted: boolean }>(`/api/admin/drafting/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    requireAuth: true
+  });
+}
+
+export async function apiAdminFetchProblemSolutions() {
+  return apiRequest<{ items: ProblemSolutionItem[] }>('/api/admin/problem-solutions', { requireAuth: true });
+}
+
+export async function apiAdminSaveProblemSolution(
+  payload: Partial<ProblemSolutionItem> & { titleBn: string; scenarioBn: string; modelAnswerBn: string }
+) {
+  return apiRequest<{ success: boolean; item: ProblemSolutionItem }>('/api/admin/problem-solutions', {
+    method: 'POST',
+    body: payload,
+    requireAuth: true
+  });
+}
+
+export async function apiAdminDeleteProblemSolution(id: string) {
+  return apiRequest<{ success: boolean; deleted: boolean }>(
+    `/api/admin/problem-solutions/${encodeURIComponent(id)}`,
+    {
+      method: 'DELETE',
+      requireAuth: true
+    }
+  );
+}
+
+// Owner Admin: Master CSV Bulk Import
+export async function apiAdminGetCsvTemplate(targetType: CsvImportTargetType, sectionId: ContentSectionId) {
+  const qs = new URLSearchParams({ targetType, sectionId }).toString();
+  return apiRequest<{ template: CsvTemplateSpec }>(`/api/admin/csv/template?${qs}`, {
+    requireAuth: true
+  });
+}
+
+export async function apiAdminPreviewCsv(payload: {
+  targetType: CsvImportTargetType;
+  sectionId: ContentSectionId;
+  csvText: string;
+}) {
+  return apiRequest<{ preview: CsvImportPreviewReport }>('/api/admin/csv/preview', {
+    method: 'POST',
+    body: payload,
+    requireAuth: true
+  });
+}
+
+export async function apiAdminImportCsv(payload: {
+  targetType: CsvImportTargetType;
+  sectionId: ContentSectionId;
+  csvText: string;
+  fileName?: string;
+}) {
+  return apiRequest<{
+    success: boolean;
+    log: CsvImportLog;
+    preview: CsvImportPreviewReport;
+  }>('/api/admin/csv/import', {
+    method: 'POST',
+    body: payload,
+    requireAuth: true
+  });
+}
+
+export async function apiAdminGetCsvLogs() {
+  return apiRequest<{ logs: CsvImportLog[] }>('/api/admin/csv/logs', { requireAuth: true });
+}
+
+// =========================================================================
+// 60-MINUTE ONLINE VERIFICATION EXAM & ATOMIC 20-GRANT PROMO API
+// =========================================================================
+export interface VerificationExamOverviewResponse {
+  config: VerificationExamConfig & { questionCount: number };
+  activeGrantsCount: number;
+  remainingPromoSlots: number;
+  myAttempt: VerificationAttempt | null;
+  myGrant: VerificationPromoGrant | null;
+}
+
+export interface VerificationAdminCandidateRow {
+  participant: VerificationParticipant;
+  attempt: VerificationAttempt | null;
+  grant: VerificationPromoGrant | null;
+}
+
+export async function apiFetchVerificationOverview() {
+  return apiRequest<VerificationExamOverviewResponse>('/api/verification-exam/overview');
+}
+
+export async function apiStartVerificationExam(payload: {
+  fullName: string;
+  mobile: string;
+  email: string;
+  institution?: string;
+  educationLevel?: string;
+  consentAccepted: boolean;
+}) {
+  return apiRequest<{
+    success: boolean;
+    resumed: boolean;
+    participant: VerificationParticipant;
+    attempt: VerificationAttempt;
+    questions: Question[];
+    durationMinutes: number;
+    deadlineTime: string;
+  }>('/api/verification-exam/start', {
+    method: 'POST',
+    body: payload
+  });
+}
+
+export async function apiSaveVerificationAnswer(attemptId: string, answers: Record<string, number>) {
+  return apiRequest<{ success: boolean; answeredCount: number; lastSavedAt: string }>(
+    '/api/verification-exam/answer',
+    {
+      method: 'POST',
+      body: { attemptId, answers }
+    }
+  );
+}
+
+export async function apiSubmitVerificationExam(
+  attemptId: string,
+  answers: Record<string, number>,
+  isAutoTimeout = false
+) {
+  return apiRequest<{
+    success: boolean;
+    alreadySubmitted?: boolean;
+    attempt: VerificationAttempt;
+    eligibility?: { eligible: boolean; reasonBn: string; reasonEn: string };
+    promoResult: {
+      granted: boolean;
+      alreadyGranted?: boolean;
+      grant?: VerificationPromoGrant | null;
+      reasonBn?: string;
+      reasonEn?: string;
+      remainingPromoSlots: number;
+    };
+  }>('/api/verification-exam/submit', {
+    method: 'POST',
+    body: { attemptId, answers, isAutoTimeout }
+  });
+}
+
+export async function apiAdminFetchVerificationOverview() {
+  return apiRequest<{
+    config: VerificationExamConfig;
+    candidates: VerificationAdminCandidateRow[];
+    grants: VerificationPromoGrant[];
+    stats: {
+      totalParticipants: number;
+      completedAttempts: number;
+      activeGrantsCount: number;
+      promoGrantLimit: number;
+      remainingPromoSlots: number;
+    };
+  }>('/api/admin/verification-exam', { requireAuth: true });
+}
+
+export async function apiAdminSaveVerificationConfig(payload: Partial<VerificationExamConfig>) {
+  return apiRequest<{ success: boolean; config: VerificationExamConfig }>(
+    '/api/admin/verification-exam/config',
+    {
+      method: 'POST',
+      body: payload,
+      requireAuth: true
+    }
+  );
+}
+
+export async function apiAdminUpdateVerificationGrant(
+  attemptId: string,
+  action: 'grant' | 'revoke' = 'grant'
+) {
+  return apiRequest<{
+    success: boolean;
+    granted: boolean;
+    alreadyGranted?: boolean;
+    grant?: VerificationPromoGrant;
+    reasonBn?: string;
+    reasonEn?: string;
+    remainingPromoSlots?: number;
+  }>(`/api/admin/verification-exam/grants/${encodeURIComponent(attemptId)}`, {
+    method: 'POST',
+    body: { action },
+    requireAuth: true
+  });
+}
+
+export async function apiAdminDownloadVerificationCsv(): Promise<{ ok: boolean; error?: string }> {
+  if (isBrowserOffline()) {
+    return { ok: false, error: buildOfflineActionMessage('general') };
+  }
+  const token = await getBearerToken();
+  if (!token) {
+    return { ok: false, error: 'অনুগ্রহ করে প্রথমে অ্যাডমিন হিসেবে সাইন ইন করুন।' };
+  }
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  if (activeSessionIdForHeader) {
+    headers['X-Session-Id'] = activeSessionIdForHeader;
+  }
+  try {
+    const res = await fetch(resolveApiRequestUrl('/api/admin/verification-exam/export'), {
+      method: 'GET',
+      headers
+    });
+    if (!res.ok) {
+      return { ok: false, error: `CSV এক্সপোর্ট ব্যর্থ হয়েছে (HTTP ${res.status})` };
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'sanadprep-verification-candidates.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'CSV ডাউনলোড ব্যর্থ হয়েছে।'
+    };
+  }
+}
 

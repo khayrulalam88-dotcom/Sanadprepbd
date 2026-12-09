@@ -4,31 +4,48 @@ import { fileURLToPath } from 'url';
 import { initializeApp as initializeAdminApp, getApps as getAdminApps, App } from 'firebase-admin/app';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { getFirestore, Firestore, Timestamp } from 'firebase-admin/firestore';
-import type {
-  ServerQuestion,
-  Question,
-  Exam,
-  ExamAttempt,
-  ExamResult,
-  PaymentRequest,
-  UserSubscription,
-  UserProfile,
-  LeaderboardEntry,
-  Subject,
-  SubscriptionPackage,
-  ExamDateConfig,
-  AuditLog,
-  PreviousYearQuestion,
-  PreviousYearPracticeAttempt,
-  AdminNotice,
-  FavouriteQuestionItem,
-  SubjectPracticeProgressSummary,
-  SubjectPracticeQueueItem
+import {
+  FREE_TRIAL_DURATION_MS,
+  type ServerQuestion,
+  type Question,
+  type Exam,
+  type ExamAttempt,
+  type ExamResult,
+  type PaymentRequest,
+  type UserSubscription,
+  type UserProfile,
+  type LeaderboardEntry,
+  type Subject,
+  type SubscriptionPackage,
+  type ExamDateConfig,
+  type AuditLog,
+  type PreviousYearQuestion,
+  type PreviousYearPracticeAttempt,
+  type AdminNotice,
+  type FavouriteQuestionItem,
+  type FreeTrialAccess,
+  type SubjectPracticeProgressSummary,
+  type SubjectPracticeQueueItem,
+  type ContentChapter,
+  type ContentTopic,
+  type StudyMaterial,
+  type PdfProcessingJob,
+  type MaterialBookmark,
+  type MaterialReadingProgress,
+  type DraftingItem,
+  type ProblemSolutionItem,
+  type VerificationExamConfig,
+  type VerificationParticipant,
+  type VerificationAttempt,
+  type VerificationPromoGrant,
+  type CsvImportLog
 } from '../../src/types/index.ts';
 import { INITIAL_SUBJECTS } from '../../src/data/mockData.ts';
 import { INITIAL_EXAMS, SUBJECT_PRACTICE_TESTS } from '../../src/data/initialExams.ts';
 import { INITIAL_PACKAGES, INITIAL_EXAM_DATE_CONFIG } from '../../src/data/initialPackages.ts';
 import {
+  buildFreeTrialAccessSummary,
+  createIneligibleFreeTrialSummary,
   evaluatePackageAccess,
   type PackageAccessProfile
 } from '../../src/utils/packageAccess.ts';
@@ -407,6 +424,33 @@ export interface MemoryMirror {
       }
     >
   >;
+  contentChapters: ContentChapter[];
+  contentTopics: ContentTopic[];
+  studyMaterials: StudyMaterial[];
+  pdfJobs: PdfProcessingJob[];
+  materialBookmarks: MaterialBookmark[];
+  materialProgress: MaterialReadingProgress[];
+  draftingItems: DraftingItem[];
+  problemSolutions: ProblemSolutionItem[];
+  verificationConfigs: Record<string, VerificationExamConfig>;
+  verificationParticipants: VerificationParticipant[];
+  verificationAttempts: VerificationAttempt[];
+  verificationPromoGrants: VerificationPromoGrant[];
+  csvImportLogs: CsvImportLog[];
+  freeTrials: Record<string, FreeTrialRecord>;
+}
+
+export interface FreeTrialRecord {
+  uid: string;
+  normalizedEmail: string;
+  registeredAt: string;
+  activatedAt: string;
+  expiresAt: string;
+  status: 'active' | 'expired';
+  trialGranted: boolean;
+  denialReason: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export function createMemoryMirror(): MemoryMirror {
@@ -456,7 +500,21 @@ export function createMemoryMirror(): MemoryMirror {
     practiceCycles: {},
     favourites: {},
     examQuestionSnapshots: {},
-    examQuestionKeySnapshots: {}
+    examQuestionKeySnapshots: {},
+    contentChapters: [],
+    contentTopics: [],
+    studyMaterials: [],
+    pdfJobs: [],
+    materialBookmarks: [],
+    materialProgress: [],
+    draftingItems: [],
+    problemSolutions: [],
+    verificationConfigs: {},
+    verificationParticipants: [],
+    freeTrials: {},
+    verificationAttempts: [],
+    verificationPromoGrants: [],
+    csvImportLogs: []
   };
 }
 
@@ -674,6 +732,311 @@ export async function checkUserHasActiveSubscription(
   return { active: false, activeSubscription: null, activePackageId: null, reason: 'EXPIRED_OR_FREE' };
 }
 
+function normalizeTrialEmailExpress(rawEmail?: string | null): string {
+  return typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
+}
+
+function recordToFreeTrialAccess(rec: FreeTrialRecord, nowMs: number): FreeTrialAccess {
+  if (!rec.trialGranted) {
+    return createIneligibleFreeTrialSummary(
+      'ineligible',
+      rec.denialReason || 'TRIAL_ALREADY_USED'
+    );
+  }
+  return buildFreeTrialAccessSummary({
+    registeredAt: rec.registeredAt,
+    activatedAt: rec.activatedAt,
+    expiresAt: rec.expiresAt,
+    trialGranted: true,
+    denialReason: rec.denialReason,
+    nowMs
+  });
+}
+
+function docToFreeTrialRecord(raw: Record<string, unknown>, docId: string): FreeTrialRecord | null {
+  const registeredAt = timestampToIso(raw.registeredAt);
+  const activatedAt = timestampToIso(raw.activatedAt) || registeredAt;
+  const expiresAt = timestampToIso(raw.expiresAt);
+  if (!registeredAt || !activatedAt || !expiresAt) return null;
+  const trialGranted = raw.trialGranted !== false;
+  const expMs = Date.parse(expiresAt);
+  return {
+    uid: typeof raw.uid === 'string' && raw.uid.trim() ? raw.uid.trim() : docId,
+    normalizedEmail: normalizeTrialEmailExpress(
+      typeof raw.normalizedEmail === 'string' ? raw.normalizedEmail : ''
+    ),
+    registeredAt,
+    activatedAt,
+    expiresAt,
+    status: trialGranted && Number.isFinite(expMs) && expMs > Date.now() ? 'active' : 'expired',
+    trialGranted,
+    denialReason: typeof raw.denialReason === 'string' && raw.denialReason ? raw.denialReason : null,
+    createdAt: timestampToIso(raw.createdAt) || registeredAt,
+    updatedAt: timestampToIso(raw.updatedAt) || registeredAt
+  };
+}
+
+export async function getFreeTrialStatusExpress(params: {
+  uid: string;
+  isOwner?: boolean;
+  mirror: MemoryMirror;
+  db?: Firestore;
+  allowMemoryFallback?: boolean;
+  useFirestoreDb?: boolean;
+  nowMs?: number;
+}): Promise<FreeTrialAccess> {
+  const nowMs = params.nowMs ?? Date.now();
+  if (params.isOwner) {
+    return createIneligibleFreeTrialSummary('not_applicable', 'OWNER_ADMIN');
+  }
+  const db = params.db || adminDb;
+  const useFirestoreDb = params.useFirestoreDb !== false;
+
+  if (useFirestoreDb) {
+    try {
+      const snap = await db.collection('freeTrials').doc(params.uid).get();
+      if (snap.exists) {
+        const rec = docToFreeTrialRecord((snap.data() || {}) as Record<string, unknown>, snap.id);
+        if (rec) return recordToFreeTrialAccess(rec, nowMs);
+      }
+      return createIneligibleFreeTrialSummary('ineligible', 'NO_TRIAL_RECORD');
+    } catch (err) {
+      if (!params.allowMemoryFallback) throw err;
+    }
+  }
+
+  if (!params.allowMemoryFallback) {
+    throw new Error('FIRESTORE_UNAVAILABLE: Trial check requires Firestore in production.');
+  }
+
+  const memRec = params.mirror.freeTrials[params.uid];
+  if (memRec) {
+    return recordToFreeTrialAccess(memRec, nowMs);
+  }
+  return createIneligibleFreeTrialSummary('ineligible', 'NO_TRIAL_RECORD');
+}
+
+async function hasPriorAccountActivityExpress(params: {
+  uid: string;
+  mirror: MemoryMirror;
+  db: Firestore;
+  allowMemoryFallback: boolean;
+  useFirestoreDb: boolean;
+}): Promise<boolean> {
+  const { uid, mirror, db, useFirestoreDb } = params;
+  if (useFirestoreDb) {
+    try {
+      const [subSnap, paySnap, resSnap, attSnap] = await Promise.all([
+        db.collection('subscriptions').where('userId', '==', uid).limit(1).get(),
+        db.collection('paymentRequests').where('userId', '==', uid).limit(1).get(),
+        db.collection('examResults').where('userId', '==', uid).limit(1).get(),
+        db.collection('examAttempts').where('userId', '==', uid).limit(1).get()
+      ]);
+      return !subSnap.empty || !paySnap.empty || !resSnap.empty || !attSnap.empty;
+    } catch (err) {
+      if (!params.allowMemoryFallback) throw err;
+    }
+  }
+
+  const hasSub = mirror.subscriptions.some(s => s.userId === uid);
+  const hasPay = mirror.paymentRequests.some(p => p.userId === uid);
+  const hasResult = mirror.examResults.some(r => r.userId === uid);
+  const hasAttempt = Object.values(mirror.examAttempts).some(a => a.userId === uid);
+  return hasSub || hasPay || hasResult || hasAttempt;
+}
+
+export async function provisionOrGetFreeTrialExpress(params: {
+  uid: string;
+  email?: string | null;
+  isOwner?: boolean;
+  isNewRegistration?: boolean;
+  mirror: MemoryMirror;
+  db?: Firestore;
+  allowMemoryFallback?: boolean;
+  useFirestoreDb?: boolean;
+  nowMs?: number;
+}): Promise<FreeTrialAccess> {
+  const nowMs = params.nowMs ?? Date.now();
+  if (params.isOwner) {
+    return createIneligibleFreeTrialSummary('not_applicable', 'OWNER_ADMIN');
+  }
+
+  const db = params.db || adminDb;
+  const useFirestoreDb = params.useFirestoreDb !== false;
+  const allowMemoryFallback = Boolean(params.allowMemoryFallback);
+
+  const existing = await getFreeTrialStatusExpress({
+    uid: params.uid,
+    isOwner: false,
+    mirror: params.mirror,
+    db,
+    allowMemoryFallback,
+    useFirestoreDb,
+    nowMs
+  });
+  if (
+    existing.trialGranted ||
+    (existing.denialReason && existing.denialReason !== 'NO_TRIAL_RECORD')
+  ) {
+    return existing;
+  }
+
+  const normalizedEmail = normalizeTrialEmailExpress(params.email);
+  const nowIso = new Date(nowMs).toISOString();
+
+  // Check normalized email uniqueness across all existing granted trials
+  let duplicateEmailUid: string | null = null;
+  if (normalizedEmail) {
+    if (useFirestoreDb) {
+      try {
+        const emailSnap = await db
+          .collection('freeTrials')
+          .where('normalizedEmail', '==', normalizedEmail)
+          .get();
+        if (emailSnap && !emailSnap.empty) {
+          const hitDoc = emailSnap.docs.find(
+            d => d.id !== params.uid && d.data()?.trialGranted === true
+          );
+          if (hitDoc) {
+            duplicateEmailUid = hitDoc.id;
+          }
+        }
+      } catch {
+        // Non-fatal fallback if index or query unavailable
+      }
+    } else if (allowMemoryFallback) {
+      const memDup = Object.values(params.mirror.freeTrials).find(
+        t => t.normalizedEmail === normalizedEmail && t.trialGranted && t.uid !== params.uid
+      );
+      if (memDup) duplicateEmailUid = memDup.uid;
+    }
+  }
+
+  const saveTrialRecord = async (rec: FreeTrialRecord): Promise<void> => {
+    if (useFirestoreDb) {
+      await db.collection('freeTrials').doc(rec.uid).set({
+        uid: rec.uid,
+        normalizedEmail: rec.normalizedEmail,
+        registeredAt: isoToTimestamp(rec.registeredAt),
+        activatedAt: isoToTimestamp(rec.activatedAt),
+        expiresAt: isoToTimestamp(rec.expiresAt),
+        status: rec.status,
+        trialGranted: rec.trialGranted,
+        denialReason: rec.denialReason,
+        createdAt: isoToTimestamp(rec.createdAt),
+        updatedAt: isoToTimestamp(rec.updatedAt)
+      });
+    } else if (allowMemoryFallback) {
+      params.mirror.freeTrials[rec.uid] = rec;
+    }
+  };
+
+  if (duplicateEmailUid) {
+    await saveTrialRecord({
+      uid: params.uid,
+      normalizedEmail,
+      registeredAt: nowIso,
+      activatedAt: nowIso,
+      expiresAt: nowIso,
+      status: 'expired',
+      trialGranted: false,
+      denialReason: 'TRIAL_ALREADY_USED_FOR_EMAIL',
+      createdAt: nowIso,
+      updatedAt: nowIso
+    }).catch(() => undefined);
+    return createIneligibleFreeTrialSummary('ineligible', 'TRIAL_ALREADY_USED_FOR_EMAIL');
+  }
+
+  let registeredAtMs: number | null = null;
+  if (useFirestoreDb) {
+    const userSnap = await db.collection('users').doc(params.uid).get().catch(() => null);
+    if (userSnap?.exists) {
+      const uData = userSnap.data() || {};
+      const candidateIso =
+        timestampToIso(userSnap.createTime) ||
+        timestampToIso(uData.createdAt) ||
+        (typeof uData.createdAt === 'string' ? uData.createdAt : undefined);
+      if (candidateIso) {
+        const parsed = Date.parse(candidateIso);
+        if (Number.isFinite(parsed)) registeredAtMs = Math.min(parsed, nowMs);
+      }
+    }
+    if (registeredAtMs === null && adminAuth) {
+      const authRecord = await adminAuth.getUser(params.uid).catch(() => null);
+      if (authRecord?.metadata?.creationTime) {
+        const parsed = Date.parse(authRecord.metadata.creationTime);
+        if (Number.isFinite(parsed)) registeredAtMs = Math.min(parsed, nowMs);
+      }
+    }
+  } else if (allowMemoryFallback) {
+    const memUser = params.mirror.users[params.uid];
+    if (memUser?.createdAt) {
+      const parsed = Date.parse(memUser.createdAt);
+      if (Number.isFinite(parsed)) registeredAtMs = Math.min(parsed, nowMs);
+    }
+  }
+
+  const hasPriorActivity = await hasPriorAccountActivityExpress({
+    uid: params.uid,
+    mirror: params.mirror,
+    db,
+    allowMemoryFallback,
+    useFirestoreDb
+  });
+
+  if (registeredAtMs === null) {
+    if (!params.isNewRegistration || hasPriorActivity) {
+      return createIneligibleFreeTrialSummary(
+        'ineligible',
+        hasPriorActivity ? 'TRIAL_INELIGIBLE_EXISTING_ACCOUNT' : 'REGISTRATION_TIMESTAMP_REQUIRED'
+      );
+    }
+    registeredAtMs = nowMs;
+  } else if (hasPriorActivity) {
+    await saveTrialRecord({
+      uid: params.uid,
+      normalizedEmail,
+      registeredAt: new Date(registeredAtMs).toISOString(),
+      activatedAt: new Date(registeredAtMs).toISOString(),
+      expiresAt: new Date(registeredAtMs).toISOString(),
+      status: 'expired',
+      trialGranted: false,
+      denialReason: 'TRIAL_INELIGIBLE_EXISTING_ACCOUNT',
+      createdAt: nowIso,
+      updatedAt: nowIso
+    }).catch(() => undefined);
+    return createIneligibleFreeTrialSummary('ineligible', 'TRIAL_INELIGIBLE_EXISTING_ACCOUNT');
+  }
+
+  const registeredAtIso = new Date(registeredAtMs).toISOString();
+  const expiresAtMs = registeredAtMs + FREE_TRIAL_DURATION_MS;
+  const expiresAtIso = new Date(expiresAtMs).toISOString();
+  const isActive = expiresAtMs > nowMs;
+
+  const rec: FreeTrialRecord = {
+    uid: params.uid,
+    normalizedEmail,
+    registeredAt: registeredAtIso,
+    activatedAt: registeredAtIso,
+    expiresAt: expiresAtIso,
+    status: isActive ? 'active' : 'expired',
+    trialGranted: true,
+    denialReason: null,
+    createdAt: nowIso,
+    updatedAt: nowIso
+  };
+  await saveTrialRecord(rec);
+
+  return buildFreeTrialAccessSummary({
+    registeredAt: registeredAtIso,
+    activatedAt: registeredAtIso,
+    expiresAt: expiresAtIso,
+    trialGranted: true,
+    denialReason: null,
+    nowMs
+  });
+}
+
 export async function resolveExpressPackageAccess(
   uid: string,
   isOwner: boolean,
@@ -697,13 +1060,23 @@ export async function resolveExpressPackageAccess(
     };
   }
 
-  const subCheck = await checkUserHasActiveSubscription(
-    uid,
-    mirror,
-    db,
-    allowMemoryFallback,
-    useFirestoreDb
-  );
+  const [subCheck, freeTrial] = await Promise.all([
+    checkUserHasActiveSubscription(
+      uid,
+      mirror,
+      db,
+      allowMemoryFallback,
+      useFirestoreDb
+    ),
+    getFreeTrialStatusExpress({
+      uid,
+      isOwner: false,
+      mirror,
+      db,
+      allowMemoryFallback,
+      useFirestoreDb
+    })
+  ]);
   const resolvedPkgId = subCheck.activeSubscription?.packageId || subCheck.activePackageId || null;
   let packageObj: SubscriptionPackage | null = null;
   if (resolvedPkgId) {
@@ -726,7 +1099,8 @@ export async function resolveExpressPackageAccess(
     activeSubscription: subCheck.activeSubscription,
     activePackageId: resolvedPkgId,
     packageObj,
-    hasActiveFallback: subCheck.active
+    hasActiveFallback: subCheck.active,
+    freeTrial
   });
 
   return { access, subCheck };
@@ -1039,7 +1413,7 @@ export async function getAuthoritativeExam(
         return {
           id: snap.id,
           ...data,
-          isActive: data.isActive !== undefined ? data.isActive : (!data.isPaid || snap.id === 'exam_model_test_01'),
+          isActive: data.isActive !== undefined ? data.isActive : !data.isPaid,
           scheduledDate: data.scheduledDate || undefined,
           liveDate: typeof data.liveDate === 'string' && data.liveDate ? data.liveDate : undefined,
           isDeleted: Boolean(data.isDeleted)

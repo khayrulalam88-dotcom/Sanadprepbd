@@ -10,6 +10,7 @@ import {
   ExamAttempt, 
   ExamResult, 
   FavouriteQuestionItem,
+  FreeTrialAccess,
   OverallPracticeProgress,
   PaymentRequest, 
   AuditLog,
@@ -25,7 +26,9 @@ import {
   PublicLeaderboardEntry,
   AdminNotice,
   PackageDiscountConfig,
-  EffectivePackagePricing
+  EffectivePackagePricing,
+  ThemeMode,
+  ResolvedTheme
 } from '../types';
 import { toPublicLeaderboardEntry } from '../utils/leaderboardProjection';
 import {
@@ -150,6 +153,10 @@ interface AppContextType {
   language: Language;
   toggleLanguage: () => void;
   t: (bn: string, en: string) => string;
+  themeMode: ThemeMode;
+  resolvedTheme: ResolvedTheme;
+  setThemeMode: (mode: ThemeMode) => void;
+  toggleThemeMode: () => void;
   currentUser: UserProfile;
   switchRole: (role: UserRole) => void;
   updateUserProfile: (data: Partial<UserProfile>) => void;
@@ -222,6 +229,7 @@ interface AppContextType {
   updateExamDateConfig: (config: Partial<ExamDateConfig>) => Promise<{ success: boolean; error?: string }>;
   subscriptions: UserSubscription[];
   activeSubscription: UserSubscription | null;
+  freeTrial: FreeTrialAccess | null;
   calculateDaysRemaining: (expiresAt?: string) => number;
   adminUpdateUser: (params: {
     userId: string;
@@ -255,6 +263,9 @@ interface AppContextType {
 
   // Exams & Custom Model Test
   activeAttempt: ExamAttempt | null;
+  activeVerificationAttemptStatus: 'in_progress' | 'submitted' | 'timed_out' | null;
+  setActiveVerificationAttemptStatus: (status: 'in_progress' | 'submitted' | 'timed_out' | null) => void;
+  refreshSessionSubscription: () => Promise<UserSubscription | null>;
   currentExamForAttempt: Exam | null;
   startExam: (examId: string) => Promise<{ success: boolean; reason?: string }>;
   createAndStartCustomExam: (config: {
@@ -455,8 +466,41 @@ const createGuestUserProfile = (): UserProfile => ({
   createdAt: new Date().toISOString(),
 });
 
+const LOCAL_STORAGE_KEY_THEME = 'sanadprep_theme_mode';
+
+function resolveThemeFromMode(mode: ThemeMode): ResolvedTheme {
+  if (mode === 'dark') return 'dark';
+  if (mode === 'light') return 'light';
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  return 'light';
+}
+
 export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [language, setLanguage] = useState<Language>('bn');
+  const [themeMode, setThemeModeState] = useState<ThemeMode>(() => {
+    try {
+      const saved = localStorage.getItem(LOCAL_STORAGE_KEY_THEME);
+      if (saved === 'light' || saved === 'dark' || saved === 'system') {
+        return saved;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return 'system';
+  });
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
+    resolveThemeFromMode(
+      (() => {
+        try {
+          const saved = localStorage.getItem(LOCAL_STORAGE_KEY_THEME);
+          if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
+        } catch {}
+        return 'system';
+      })()
+    )
+  );
   const [currentUser, setCurrentUser] = useState<UserProfile>(createGuestUserProfile);
 
   const [subjects] = useState<Subject[]>(INITIAL_SUBJECTS);
@@ -479,7 +523,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           if (test1 && test1.questionIds.length === 100) {
             return filtered.map((e: Exam) => ({
               ...e,
-              isActive: e.isActive !== undefined ? e.isActive : (!e.isPaid || e.id === 'exam_model_test_01')
+              isActive: e.isActive !== undefined ? e.isActive : !e.isPaid
             }));
           }
         }
@@ -569,6 +613,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   // Subscriptions Ledger (Loaded strictly from Firestore for authenticated session)
   const [subscriptions, setSubscriptions] = useState<UserSubscription[]>([]);
+  const [freeTrial, setFreeTrial] = useState<FreeTrialAccess | null>(null);
+  const [trialNowMs, setTrialNowMs] = useState<number>(() => Date.now());
 
   // Payment Settings (Configurable bKash & Nagad numbers)
   const [paymentSettings, setPaymentSettings] = useState<PaymentSettings>(() => {
@@ -741,6 +787,51 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     } catch (e) {}
     return null;
   });
+  const [activeVerificationAttemptStatus, setActiveVerificationAttemptStatus] = useState<
+    'in_progress' | 'submitted' | 'timed_out' | null
+  >(null);
+
+  useEffect(() => {
+    const applyResolved = () => {
+      const next = resolveThemeFromMode(themeMode);
+      setResolvedTheme(next);
+      if (typeof document !== 'undefined') {
+        document.documentElement.classList.toggle('dark', next === 'dark');
+        document.documentElement.style.colorScheme = next;
+        const themeMeta = document.querySelector('meta[name="theme-color"]');
+        if (themeMeta) {
+          themeMeta.setAttribute('content', next === 'dark' ? '#020617' : '#102A43');
+        }
+      }
+    };
+
+    applyResolved();
+    try {
+      localStorage.setItem(LOCAL_STORAGE_KEY_THEME, themeMode);
+    } catch {
+      // ignore storage failure
+    }
+
+    if (themeMode !== 'system' || typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return;
+    }
+
+    const mql = window.matchMedia('(prefers-color-scheme: dark)');
+    const handleChange = () => applyResolved();
+    if (typeof mql.addEventListener === 'function') {
+      mql.addEventListener('change', handleChange);
+      return () => mql.removeEventListener('change', handleChange);
+    }
+    return undefined;
+  }, [themeMode]);
+
+  const setThemeMode = useCallback((mode: ThemeMode) => {
+    setThemeModeState(mode);
+  }, []);
+
+  const toggleThemeMode = useCallback(() => {
+    setThemeModeState(prev => (prev === 'light' ? 'dark' : prev === 'dark' ? 'system' : 'light'));
+  }, []);
 
   const [activeResult, setActiveResult] = useState<ExamResult | null>(null);
   const [selectedSubjectForPractice, setSelectedSubjectForPractice] = useState<Subject | null>(null);
@@ -1295,7 +1386,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     async (
       fbUser: { uid: string; email?: string | null; displayName?: string | null; emailVerified?: boolean | null },
       isAdmin: boolean,
-      opts?: { forceNewSession?: boolean; signInProvider?: string | null }
+      opts?: { forceNewSession?: boolean; signInProvider?: string | null; isNewRegistration?: boolean }
     ) => {
       const uid = fbUser.uid;
       if (!opts?.forceNewSession && activeSyncRef.current?.uid === uid) {
@@ -1313,6 +1404,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             session: StudentSession;
             sessionId: string;
             activeSubscription: UserSubscription | null;
+            freeTrial?: FreeTrialAccess | null;
           } | null = null;
           const storedSessionId = !opts?.forceNewSession ? readStoredActiveSession(uid) : null;
 
@@ -1323,12 +1415,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
               activeSessData = {
                 sessionId: storedSessionId,
                 session: statusRes.data.session,
-                activeSubscription: statusRes.data.activeSubscription ?? null
+                activeSubscription: statusRes.data.activeSubscription ?? null,
+                freeTrial: statusRes.data.freeTrial ?? null
               };
             } else if (statusRes.code === 'SESSION_REVOKED') {
               setApiSessionId(null);
               clearStoredActiveSession();
               setCurrentSession(null);
+              setFreeTrial(null);
               setIsSessionRevoked(true);
               setSessionRevokedReason(
                 statusRes.message ||
@@ -1340,13 +1434,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
               clearStoredActiveSession();
               const recreated = await apiCreateSession(
                 fbUser.displayName || undefined,
-                typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 80) : 'Web Browser'
+                typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 80) : 'Web Browser',
+                Boolean(opts?.isNewRegistration)
               );
               if (recreated.ok && recreated.data) {
                 activeSessData = {
                   sessionId: recreated.data.sessionId,
                   session: recreated.data.session,
-                  activeSubscription: recreated.data.activeSubscription ?? null
+                  activeSubscription: recreated.data.activeSubscription ?? null,
+                  freeTrial: recreated.data.freeTrial ?? null
                 };
               }
             } else {
@@ -1358,13 +1454,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           } else {
             const sessionRes = await apiCreateSession(
               fbUser.displayName || undefined,
-              typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 80) : 'Web Browser'
+              typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 80) : 'Web Browser',
+              Boolean(opts?.isNewRegistration)
             );
             if (sessionRes.ok && sessionRes.data) {
               activeSessData = {
                 sessionId: sessionRes.data.sessionId,
                 session: sessionRes.data.session,
-                activeSubscription: sessionRes.data.activeSubscription ?? null
+                activeSubscription: sessionRes.data.activeSubscription ?? null,
+                freeTrial: sessionRes.data.freeTrial ?? null
               };
             } else {
               setApiSessionId(null);
@@ -1383,6 +1481,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           setCurrentSession(activeSessData.session);
           setApiSessionId(activeSessData.sessionId);
           writeStoredActiveSession(uid, activeSessData.sessionId);
+          if (activeSessData.freeTrial !== undefined) {
+            setFreeTrial(activeSessData.freeTrial ?? null);
+            setTrialNowMs(Date.now());
+          }
           setIsSessionRevoked(false);
           setSessionRevokedReason('');
 
@@ -1505,7 +1607,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           const syncCapProfile = evaluatePackageAccess({
             isOwner: isOwnerAdminSession,
             activeSubscription: activeSubForCap,
-            hasActiveFallback: hasActiveSub
+            hasActiveFallback: hasActiveSub,
+            freeTrial: activeSessData.freeTrial ?? null
           });
 
           const [practiceProgRes, favRes] = await Promise.all([
@@ -1574,6 +1677,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       const resolvedName = fbUser.displayName || candidateName || 'শিক্ষার্থী';
 
       let existingProfile: UserProfile;
+      let isNewlyCreatedProfile = isSignUp;
       if (fbUser.emailVerified) {
         const initRes = await ensureUserProfileInitialized({
           authUser: {
@@ -1605,6 +1709,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           };
         }
         existingProfile = initRes.profile;
+        isNewlyCreatedProfile = Boolean(isSignUp || initRes.created);
       } else {
         existingProfile = {
           uid,
@@ -1631,7 +1736,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         return { success: true, needsEmailVerification: true };
       }
 
-      await syncAuthenticatedUserData(fbUser, false, { forceNewSession: true, signInProvider });
+      await syncAuthenticatedUserData(fbUser, false, {
+        forceNewSession: true,
+        signInProvider,
+        isNewRegistration: isNewlyCreatedProfile
+      });
 
       setActiveScreen('dashboard');
       return { success: true };
@@ -1709,7 +1818,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
         setCurrentUser({ ...initRes.profile, role: 'student' });
         setExamLaunchError(null);
-        await syncAuthenticatedUserData(fbUser, false, { forceNewSession: true, signInProvider });
+        await syncAuthenticatedUserData(fbUser, false, {
+          forceNewSession: true,
+          signInProvider,
+          isNewRegistration: Boolean(initRes.created)
+        });
         setActiveScreen('dashboard');
       }
       return { verified };
@@ -1905,6 +2018,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setAdminQuestionsState({ status: 'idle', questionCount: 0 });
     setQuestions([]);
     setSubscriptions([]);
+    setFreeTrial(null);
     setPaymentRequests([]);
     setExamResults([]);
     setAnsweredQuestions({});
@@ -2046,7 +2160,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         );
         setExamLaunchError(null);
         setIsLoggedIn(true);
-        await syncAuthenticatedUserData(fbUser, serverAdminVerified, { forceNewSession: false, signInProvider });
+        await syncAuthenticatedUserData(fbUser, serverAdminVerified, {
+          forceNewSession: false,
+          signInProvider,
+          isNewRegistration: Boolean(initRes.created && !serverAdminVerified)
+        });
       } else {
         examBatcherRef.current?.reset();
         activeAttemptRef.current = null;
@@ -2080,6 +2198,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         });
         setQuestions([]);
         setSubscriptions([]);
+        setFreeTrial(null);
         setPaymentRequests([]);
         setExamResults([]);
         setAnsweredQuestions({});
@@ -2315,6 +2434,23 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return Math.max(0, Math.ceil(diff / (1000 * 60 * 60 * 24)));
   };
 
+  useEffect(() => {
+    if (!freeTrial || freeTrial.status !== 'active' || !freeTrial.expiresAt) return;
+    const expiresMs = Date.parse(freeTrial.expiresAt);
+    if (!Number.isFinite(expiresMs)) return;
+    const delayMs = expiresMs - Date.now();
+    if (delayMs <= 0) {
+      setTrialNowMs(Date.now());
+      setFreeTrial(prev => (prev ? { ...prev, status: 'expired', eligible: false, remainingMs: 0, isExpired: true } : prev));
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setTrialNowMs(Date.now());
+      setFreeTrial(prev => (prev ? { ...prev, status: 'expired', eligible: false, remainingMs: 0, isExpired: true } : prev));
+    }, Math.min(delayMs + 250, 2147483000));
+    return () => window.clearTimeout(timer);
+  }, [freeTrial]);
+
   // Check if current user has active Pro access & explicit package capabilities
   const isOwnerAuthenticated = isLoggedIn && isVerifiedAdmin && isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser, verifiedSignInProvider));
   const activePackageObj = useMemo(
@@ -2333,7 +2469,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           !!currentUser.uid &&
           currentUser.subscriptionStatus === 'pro' &&
           !!currentUser.subscriptionExpiresAt &&
-          new Date(currentUser.subscriptionExpiresAt).getTime() > Date.now()
+          new Date(currentUser.subscriptionExpiresAt).getTime() > trialNowMs,
+        freeTrial,
+        nowMs: trialNowMs
       }),
     [
       activePackageObj,
@@ -2342,8 +2480,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       currentUser.subscriptionExpiresAt,
       currentUser.subscriptionStatus,
       currentUser.uid,
+      freeTrial,
       isLoggedIn,
-      isOwnerAuthenticated
+      isOwnerAuthenticated,
+      trialNowMs
     ]
   );
   const hasCapability = useCallback(
@@ -2798,6 +2938,32 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     ]);
     return true;
   };
+
+  const refreshSessionSubscription = useCallback(async (): Promise<UserSubscription | null> => {
+    if (!auth?.currentUser) return null;
+    const statusRes = await apiCheckSessionStatus();
+    if (!statusRes.ok || !statusRes.data) return null;
+    if (statusRes.data.freeTrial !== undefined) {
+      setFreeTrial(statusRes.data.freeTrial ?? null);
+      setTrialNowMs(Date.now());
+    }
+    const sub = statusRes.data.activeSubscription ?? null;
+    if (sub) {
+      setSubscriptions(prev => {
+        const exists = prev.some(item => item.id === sub.id);
+        return exists ? prev.map(item => (item.id === sub.id ? sub : item)) : [sub, ...prev];
+      });
+      setCurrentUser(prev => ({
+        ...prev,
+        subscriptionStatus: 'pro',
+        subscriptionExpiresAt: sub.expiresAt,
+        activePackageId: sub.packageId,
+        activePackageNameBn: sub.packageNameBn,
+        activePackageNameEn: sub.packageNameEn
+      }));
+    }
+    return sub;
+  }, []);
 
   const currentExamForAttempt = activeAttempt 
     ? (exams.find(e => e.id === activeAttempt.examId) || null)
@@ -4171,6 +4337,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         language,
         toggleLanguage,
         t,
+        themeMode,
+        resolvedTheme,
+        setThemeMode,
+        toggleThemeMode,
         currentUser,
         switchRole,
         updateUserProfile,
@@ -4208,6 +4378,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         updateExamDateConfig,
         subscriptions,
         activeSubscription,
+        freeTrial,
         calculateDaysRemaining,
         adminUpdateUser,
         currentSession,
@@ -4219,6 +4390,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setActiveScreen,
         syncModalHistory,
         activeAttempt,
+        activeVerificationAttemptStatus,
+        setActiveVerificationAttemptStatus,
+        refreshSessionSubscription,
         currentExamForAttempt,
         startExam,
         createAndStartCustomExam,

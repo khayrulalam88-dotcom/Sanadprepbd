@@ -117,12 +117,10 @@ export function generate30ModelTests(allQuestions: Question[]): Exam[] {
       }
     }
 
-    const isFirstDemo = testNum === 1;
-
     modelTests.push({
       id: `exam_model_test_${testNumPadded}`,
-      titleBn: `বার কাউন্সিল পূর্ণাঙ্গ মডেল টেস্ট - ${testNumPadded} ${isFirstDemo ? '(ফ্রি ডেমো)' : ''}`,
-      titleEn: `Bar Council Full Mock Test - ${testNumPadded} ${isFirstDemo ? '(Free Demo)' : ''}`,
+      titleBn: `বার কাউন্সিল পূর্ণাঙ্গ মডেল টেস্ট - ${testNumPadded}`,
+      titleEn: `Bar Council Full Mock Test - ${testNumPadded}`,
       descriptionBn: `১০০ টি বহুনিবার্চনী প্রশ্ন, সময় ৬০ মিনিট। বিষয়বস্তু: ${theme.bn}। সঠিক উত্তরের জন্য +১ মার্ক এবং ভুল উত্তরের জন্য -০.২৫ মার্ক কর্তন। পাস মার্ক ৫০%।`,
       descriptionEn: `100 MCQs, duration 60 minutes. Focus: ${theme.en}. +1 mark for correct and -0.25 negative mark for incorrect answers. Pass threshold: 50%.`,
       type: 'full_mock',
@@ -130,14 +128,13 @@ export function generate30ModelTests(allQuestions: Question[]): Exam[] {
       totalMarks: 100,
       passThresholdPercentage: 50,
       questionIds: selectedQuestionIds,
-      isPaid: !isFirstDemo, // Model Test 1 is Free; Tests 2 to 30 require Pro subscription
-      isActive: isFirstDemo, // Test 1 is live; Tests 2 to 30 are pre-created and activated by admin on desired dates
+      isPaid: true,
+      isActive: false,
       published: true,
       releaseExplanationsImmediately: true,
       negativeMarkRatio: 0.25,
       positiveMarkRatio: 1.0,
-      createdAt: new Date('2026-02-01T00:00:00Z').toISOString(),
-      scheduledDate: isFirstDemo ? '2026-02-01' : undefined
+      createdAt: new Date('2026-02-01T00:00:00Z').toISOString()
     });
   }
 

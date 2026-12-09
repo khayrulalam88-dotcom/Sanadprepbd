@@ -328,6 +328,167 @@
         "createdAt": { "type": "string" }
       },
       "required": ["userId", "questionId", "createdAt"]
+    },
+    "ContentChapter": {
+      "title": "ContentChapter",
+      "description": "Chapter entry scoped strictly to one of the 9 top-level sections",
+      "type": "object",
+      "properties": {
+        "sectionId": { "type": "string", "maxLength": 64 },
+        "titleBn": { "type": "string", "maxLength": 200 },
+        "titleEn": { "type": "string", "maxLength": 200 },
+        "displayOrder": { "type": "number" },
+        "published": { "type": "boolean" }
+      },
+      "required": ["sectionId", "titleBn", "titleEn", "published"]
+    },
+    "ContentTopic": {
+      "title": "ContentTopic",
+      "description": "Topic entry linked to a chapter within one of the 9 sections",
+      "type": "object",
+      "properties": {
+        "sectionId": { "type": "string", "maxLength": 64 },
+        "chapterId": { "type": "string", "maxLength": 128 },
+        "titleBn": { "type": "string", "maxLength": 200 },
+        "titleEn": { "type": "string", "maxLength": 200 },
+        "displayOrder": { "type": "number" },
+        "published": { "type": "boolean" }
+      },
+      "required": ["sectionId", "chapterId", "titleBn", "titleEn", "published"]
+    },
+    "StudyMaterial": {
+      "title": "StudyMaterial",
+      "description": "Web-based structured study note/bare-act reading material approved by Owner Admin (no raw student PDF download link)",
+      "type": "object",
+      "properties": {
+        "sectionId": { "type": "string", "maxLength": 64 },
+        "chapterId": { "type": "string", "maxLength": 128 },
+        "topicId": { "type": "string", "maxLength": 128 },
+        "titleBn": { "type": "string", "maxLength": 250 },
+        "titleEn": { "type": "string", "maxLength": 250 },
+        "extractionMethod": { "type": "string", "enum": ["manual", "digital_pdf", "ocr_pdf", "hybrid_pdf", "csv"] },
+        "approvedByAdmin": { "type": "boolean" },
+        "published": { "type": "boolean" }
+      },
+      "required": ["sectionId", "titleBn", "titleEn", "approvedByAdmin", "published"]
+    },
+    "PdfProcessingJob": {
+      "title": "PdfProcessingJob",
+      "description": "Owner-only PDF extraction & Tesseract OCR job status",
+      "type": "object",
+      "properties": {
+        "fileName": { "type": "string", "maxLength": 200 },
+        "mimeType": { "type": "string", "maxLength": 100 },
+        "byteSize": { "type": "number" },
+        "status": { "type": "string", "enum": ["uploaded", "processing", "needs_review", "approved", "rejected", "failed"] },
+        "pageCount": { "type": "number" }
+      },
+      "required": ["fileName", "status"]
+    },
+    "MaterialBookmark": {
+      "title": "MaterialBookmark",
+      "description": "Per-student study material bookmark",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "materialId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["userId", "materialId", "createdAt"]
+    },
+    "MaterialReadingProgress": {
+      "title": "MaterialReadingProgress",
+      "description": "Per-student study material reading progress",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "materialId": { "type": "string", "maxLength": 128 },
+        "progressPercentage": { "type": "number" },
+        "completed": { "type": "boolean" }
+      },
+      "required": ["userId", "materialId", "progressPercentage"]
+    },
+    "DraftingItem": {
+      "title": "DraftingItem",
+      "description": "Dedicated Drafting section guide & pleading template",
+      "type": "object",
+      "properties": {
+        "sectionId": { "type": "string", "maxLength": 64 },
+        "category": { "type": "string", "enum": ["plaint", "written_statement", "affidavit", "application_petition", "legal_notice"] },
+        "titleBn": { "type": "string", "maxLength": 200 },
+        "titleEn": { "type": "string", "maxLength": 200 },
+        "published": { "type": "boolean" }
+      },
+      "required": ["sectionId", "category", "titleBn", "titleEn", "published"]
+    },
+    "ProblemSolutionItem": {
+      "title": "ProblemSolutionItem",
+      "description": "Dedicated Problem Solution legal reasoning & model answer item",
+      "type": "object",
+      "properties": {
+        "sectionId": { "type": "string", "maxLength": 64 },
+        "titleBn": { "type": "string", "maxLength": 200 },
+        "titleEn": { "type": "string", "maxLength": 200 },
+        "published": { "type": "boolean" }
+      },
+      "required": ["sectionId", "titleBn", "titleEn", "published"]
+    },
+    "VerificationExamConfig": {
+      "title": "VerificationExamConfig",
+      "description": "Admin-configurable 60-minute Online Verification Exam & promotional limit settings",
+      "type": "object",
+      "properties": {
+        "durationMinutes": { "type": "number" },
+        "promoGrantLimit": { "type": "number" },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["durationMinutes", "promoGrantLimit", "isActive"]
+    },
+    "VerificationParticipant": {
+      "title": "VerificationParticipant",
+      "description": "Protected verification exam participant intake record",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string", "maxLength": 120 },
+        "normalizedMobile": { "type": "string", "maxLength": 32 },
+        "normalizedEmail": { "type": "string", "maxLength": 150 },
+        "consentAccepted": { "type": "boolean" }
+      },
+      "required": ["fullName", "normalizedMobile", "normalizedEmail", "consentAccepted"]
+    },
+    "VerificationAttempt": {
+      "title": "VerificationAttempt",
+      "description": "Server-timed 60-minute Verification Exam attempt",
+      "type": "object",
+      "properties": {
+        "participantId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["in_progress", "submitted", "timed_out"] },
+        "deadlineTime": { "type": "string" }
+      },
+      "required": ["participantId", "status", "deadlineTime"]
+    },
+    "VerificationPromoGrant": {
+      "title": "VerificationPromoGrant",
+      "description": "Auditable 1-month promotional access allocation (hard-capped at 20 grants)",
+      "type": "object",
+      "properties": {
+        "participantId": { "type": "string", "maxLength": 128 },
+        "grantNumber": { "type": "number" },
+        "status": { "type": "string", "enum": ["granted", "revoked"] },
+        "expiresAt": { "type": "string" }
+      },
+      "required": ["participantId", "grantNumber", "status", "expiresAt"]
+    },
+    "CsvImportLog": {
+      "title": "CsvImportLog",
+      "description": "Audit log of Admin CSV bulk import batches",
+      "type": "object",
+      "properties": {
+        "targetType": { "type": "string", "maxLength": 64 },
+        "sectionId": { "type": "string", "maxLength": 64 },
+        "importedCount": { "type": "number" }
+      },
+      "required": ["targetType", "sectionId", "importedCount"]
     }
   },
   "firestore": {
@@ -406,6 +567,58 @@
     "/favouriteQuestions/{favouriteId}": {
       "schema": { "$ref": "#/entities/FavouriteQuestion" },
       "description": "Private per-student favourite/wishlist questions"
+    },
+    "/contentChapters/{chapterId}": {
+      "schema": { "$ref": "#/entities/ContentChapter" },
+      "description": "Chapters organized across the 9 top-level sections"
+    },
+    "/contentTopics/{topicId}": {
+      "schema": { "$ref": "#/entities/ContentTopic" },
+      "description": "Topics organized across the 9 top-level sections"
+    },
+    "/studyMaterials/{materialId}": {
+      "schema": { "$ref": "#/entities/StudyMaterial" },
+      "description": "Published web-only structured study materials (no raw student PDF download links)"
+    },
+    "/pdfJobs/{jobId}": {
+      "schema": { "$ref": "#/entities/PdfProcessingJob" },
+      "description": "Owner-only PDF extraction & OCR job records"
+    },
+    "/materialBookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/MaterialBookmark" },
+      "description": "Per-student study material bookmarks"
+    },
+    "/materialProgress/{progressId}": {
+      "schema": { "$ref": "#/entities/MaterialReadingProgress" },
+      "description": "Per-student study material reading progress"
+    },
+    "/draftingItems/{itemId}": {
+      "schema": { "$ref": "#/entities/DraftingItem" },
+      "description": "Dedicated Drafting guides and pleading templates"
+    },
+    "/problemSolutions/{itemId}": {
+      "schema": { "$ref": "#/entities/ProblemSolutionItem" },
+      "description": "Dedicated Problem Solution legal scenarios and model answers"
+    },
+    "/verificationConfigs/{configId}": {
+      "schema": { "$ref": "#/entities/VerificationExamConfig" },
+      "description": "60-minute Online Verification Exam configuration"
+    },
+    "/verificationParticipants/{participantId}": {
+      "schema": { "$ref": "#/entities/VerificationParticipant" },
+      "description": "Protected verification exam participant intake records"
+    },
+    "/verificationAttempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/VerificationAttempt" },
+      "description": "Server-timed 60-minute Verification Exam attempts"
+    },
+    "/verificationPromoGrants/{grantId}": {
+      "schema": { "$ref": "#/entities/VerificationPromoGrant" },
+      "description": "Atomic 20-grant 1-month promotional access ledger"
+    },
+    "/csvImportLogs/{logId}": {
+      "schema": { "$ref": "#/entities/CsvImportLog" },
+      "description": "Owner-only CSV bulk import audit logs"
     }
   }
 }

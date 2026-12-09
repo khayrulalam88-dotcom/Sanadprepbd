@@ -30,6 +30,7 @@ import {
   findPaymentRequestByTrxIdD1,
   findSubscriptionByTrxIdD1,
   getExamFromCacheD1,
+  getFreeTrialStatusKeyless,
   getPaymentRequestD1,
   hasPaymentAuditLogD1,
   insertPaymentRequestAtomicD1,
@@ -41,11 +42,13 @@ import {
   listUnsyncedAuditLogsD1,
   listUnsyncedExamAttemptsD1,
   listUnsyncedExamResultsD1,
+  listUnsyncedFreeTrialsD1,
   listUnsyncedLeaderboardD1,
   listUnsyncedPaymentRequestsD1,
   markAuditLogsSyncedD1,
   markExamAttemptsSyncedD1,
   markExamResultsSyncedD1,
+  markFreeTrialsSyncedD1,
   markLeaderboardSyncedD1,
   markPaymentsSyncedD1,
   normalizeSubscriptionDoc,
@@ -224,15 +227,23 @@ export async function syncEdgeRecordsWithOwnerFirestore(
   resultsSynced: number;
   leaderboardSynced: number;
   auditLogsSynced: number;
+  freeTrialsSynced: number;
 }> {
-  const [unsyncedPayments, unsyncedAttempts, unsyncedResults, unsyncedLeaderboard, unsyncedAudits] =
-    await Promise.all([
-      listUnsyncedPaymentRequestsD1(db),
-      listUnsyncedExamAttemptsD1(db, 100),
-      listUnsyncedExamResultsD1(db, 100),
-      listUnsyncedLeaderboardD1(db, 100),
-      listUnsyncedAuditLogsD1(db, 100)
-    ]);
+  const [
+    unsyncedPayments,
+    unsyncedAttempts,
+    unsyncedResults,
+    unsyncedLeaderboard,
+    unsyncedAudits,
+    unsyncedFreeTrials
+  ] = await Promise.all([
+    listUnsyncedPaymentRequestsD1(db),
+    listUnsyncedExamAttemptsD1(db, 100),
+    listUnsyncedExamResultsD1(db, 100),
+    listUnsyncedLeaderboardD1(db, 100),
+    listUnsyncedAuditLogsD1(db, 100),
+    listUnsyncedFreeTrialsD1(db, 100)
+  ]);
 
   const ops: FirestoreWriteOp[] = [];
   for (const p of unsyncedPayments) {
@@ -284,6 +295,26 @@ export async function syncEdgeRecordsWithOwnerFirestore(
       merge: true
     });
   }
+  for (const trial of unsyncedFreeTrials) {
+    ops.push({
+      type: 'set',
+      collection: 'freeTrials',
+      docId: trial.uid,
+      data: {
+        uid: trial.uid,
+        normalizedEmail: trial.normalized_email,
+        registeredAt: new FirestoreTimestampValue(trial.registered_at),
+        activatedAt: new FirestoreTimestampValue(trial.activated_at),
+        expiresAt: new FirestoreTimestampValue(trial.expires_at),
+        status: trial.status,
+        trialGranted: Boolean(trial.trial_granted),
+        denialReason: trial.denial_reason || null,
+        createdAt: new FirestoreTimestampValue(trial.created_at),
+        updatedAt: new FirestoreTimestampValue(trial.updated_at)
+      },
+      merge: true
+    });
+  }
 
   if (ops.length > 0) {
     await commitWritesChunked(ownerClient, ops);
@@ -292,7 +323,8 @@ export async function syncEdgeRecordsWithOwnerFirestore(
       markExamAttemptsSyncedD1(db, unsyncedAttempts.map(a => a.id)),
       markExamResultsSyncedD1(db, unsyncedResults.map(r => r.id)),
       markLeaderboardSyncedD1(db, unsyncedLeaderboard.map(l => l.id)),
-      markAuditLogsSyncedD1(db, unsyncedAudits.map(a => a.id))
+      markAuditLogsSyncedD1(db, unsyncedAudits.map(a => a.id)),
+      markFreeTrialsSyncedD1(db, unsyncedFreeTrials.map(t => t.uid))
     ]);
   }
 
@@ -317,7 +349,8 @@ export async function syncEdgeRecordsWithOwnerFirestore(
     attemptsSynced: unsyncedAttempts.length,
     resultsSynced: unsyncedResults.length,
     leaderboardSynced: unsyncedLeaderboard.length,
-    auditLogsSynced: unsyncedAudits.length
+    auditLogsSynced: unsyncedAudits.length,
+    freeTrialsSynced: unsyncedFreeTrials.length
   };
 }
 
@@ -1353,14 +1386,20 @@ export async function handlePaymentsAndAdminRoutes(
     }
 
     const userClient = firestoreClient.withToken(authUser.idToken);
-    const subStatus = await checkUserHasActiveSubscriptionKeyless(db, userClient, requestedUserId, nowMs);
+    const [subStatus, freeTrial] = await Promise.all([
+      checkUserHasActiveSubscriptionKeyless(db, userClient, requestedUserId, nowMs),
+      requestedUserId === authUser.uid
+        ? getFreeTrialStatusKeyless(db, userClient, authUser, env, nowMs)
+        : Promise.resolve(undefined)
+    ]);
     if (!subStatus.active || !subStatus.activeSubscription) {
       return {
         status: 200,
         payload: {
           hasActiveSubscription: false,
           status: subStatus.active ? 'pro' : 'free',
-          activeSubscription: null
+          activeSubscription: null,
+          ...(freeTrial ? { freeTrial } : {})
         }
       };
     }
@@ -1376,7 +1415,8 @@ export async function handlePaymentsAndAdminRoutes(
         hasActiveSubscription: true,
         status: 'pro',
         activeSubscription: subStatus.activeSubscription,
-        daysRemaining
+        daysRemaining,
+        ...(freeTrial ? { freeTrial } : {})
       }
     };
   }
@@ -2976,7 +3016,7 @@ export async function handlePaymentsAndAdminRoutes(
         examDocs.map(d => ({
           ...(d as unknown as Omit<Exam, 'id'>),
           id: d.id,
-          isActive: d.isActive !== undefined ? Boolean(d.isActive) : !d.isPaid || d.id === 'exam_model_test_01'
+          isActive: d.isActive !== undefined ? Boolean(d.isActive) : !d.isPaid
         })),
         nowIso
       );

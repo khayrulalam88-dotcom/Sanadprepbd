@@ -19,6 +19,11 @@ export function resolveScreenFromPath(pathname: string): AppScreen {
   if (normalized === '/admin-login') return 'admin_login';
   if (normalized === '/admin') return 'admin';
   if (normalized === '/favourites') return 'favourites';
+  if (normalized === '/materials' || normalized === '/study-materials') return 'study_materials';
+  if (normalized === '/drafting') return 'drafting';
+  if (normalized === '/problem-solution') return 'problem_solution';
+  if (normalized === '/verification-exam') return 'verification_exam';
+  if (normalized === '/profile') return 'profile';
   return 'landing';
 }
 
@@ -26,8 +31,23 @@ export function resolvePathForScreen(screen: AppScreen, currentPathname = '/'): 
   if (screen === 'admin_login') return '/admin-login';
   if (screen === 'admin') return '/admin';
   if (screen === 'favourites') return '/favourites';
+  if (screen === 'study_materials') return '/materials';
+  if (screen === 'drafting') return '/drafting';
+  if (screen === 'problem_solution') return '/problem-solution';
+  if (screen === 'verification_exam') return '/verification-exam';
+  if (screen === 'profile') return '/profile';
   const normalized = currentPathname.replace(/\/+$/, '') || '/';
-  if (normalized === '/admin-login' || normalized === '/admin' || normalized === '/favourites') {
+  if (
+    normalized === '/admin-login' ||
+    normalized === '/admin' ||
+    normalized === '/favourites' ||
+    normalized === '/materials' ||
+    normalized === '/study-materials' ||
+    normalized === '/drafting' ||
+    normalized === '/problem-solution' ||
+    normalized === '/verification-exam' ||
+    normalized === '/profile'
+  ) {
     return '/';
   }
   return normalized || '/';

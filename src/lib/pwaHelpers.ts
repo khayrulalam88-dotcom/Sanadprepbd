@@ -80,8 +80,11 @@ export function buildOfflineActionMessage(
   }
 }
 
-export function isSafeRefreshAllowedDuringExam(activeAttemptStatus?: string | null): boolean {
-  return activeAttemptStatus !== 'in_progress';
+export function isSafeRefreshAllowedDuringExam(
+  activeAttemptStatus?: string | null,
+  activeVerificationAttemptStatus?: string | null
+): boolean {
+  return activeAttemptStatus !== 'in_progress' && activeVerificationAttemptStatus !== 'in_progress';
 }
 
 const STATIC_CACHE_NAME_PATTERNS = [/sanad-prep-bd-static/i, /workbox/i, /precache/i];
@@ -130,6 +133,7 @@ export interface SafeSwUpdateRegistrationLike {
 
 export interface SafeSwUpdateParams {
   activeAttemptStatus?: string | null;
+  activeVerificationAttemptStatus?: string | null;
   isOffline?: boolean;
   registration?: SafeSwUpdateRegistrationLike | null;
   updateSW?: ((reloadPage?: boolean) => Promise<void>) | null;
@@ -152,7 +156,12 @@ export interface SafeSwUpdateResult {
 export async function executeSafeServiceWorkerUpdate(
   params: SafeSwUpdateParams
 ): Promise<SafeSwUpdateResult> {
-  if (!isSafeRefreshAllowedDuringExam(params.activeAttemptStatus)) {
+  if (
+    !isSafeRefreshAllowedDuringExam(
+      params.activeAttemptStatus,
+      params.activeVerificationAttemptStatus
+    )
+  ) {
     return {
       started: false,
       reason: 'exam_in_progress',
@@ -192,7 +201,13 @@ export async function executeSafeServiceWorkerUpdate(
 
     // Guarded fallback in case controllerchange is delayed or suppressed in standalone PWA shells
     schedule(() => {
-      if (!params.hasTriggeredReload() && isSafeRefreshAllowedDuringExam(params.activeAttemptStatus)) {
+      if (
+        !params.hasTriggeredReload() &&
+        isSafeRefreshAllowedDuringExam(
+          params.activeAttemptStatus,
+          params.activeVerificationAttemptStatus
+        )
+      ) {
         params.triggerReload();
       }
     }, fallbackMs);

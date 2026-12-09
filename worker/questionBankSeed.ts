@@ -219,7 +219,7 @@ export function buildSeedExamDoc(
     isActive:
       exam.isActive !== undefined
         ? Boolean(exam.isActive)
-        : !exam.isPaid || id === 'exam_model_test_01',
+        : !exam.isPaid,
     published: Boolean(exam.published),
     releaseExplanationsImmediately: exam.releaseExplanationsImmediately ?? true,
     subjectId: exam.subjectId ?? null,

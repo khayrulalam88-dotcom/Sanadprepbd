@@ -614,7 +614,7 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
               type="button"
               onClick={() => void loadUnified(offset)}
               disabled={isLoading}
-              className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              className="min-h-[38px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
               <span>{t('রিফ্রেশ', 'Refresh')}</span>
@@ -624,7 +624,7 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
               type="button"
               onClick={() => void handleSyncUnifiedCache()}
               disabled={isSyncing}
-              className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              className="min-h-[38px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
               <span>{isSyncing ? t('সিঙ্ক হচ্ছে...', 'Syncing...') : t('D1 ক্যাশ সিঙ্ক', 'Sync D1 Cache')}</span>
@@ -633,7 +633,7 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
             <button
               type="button"
               onClick={openCreatorWithContext}
-              className="px-3.5 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#c59f2c] text-[#102A43] font-black text-xs flex items-center gap-1.5 cursor-pointer shadow-sm"
+              className="min-h-[38px] px-3.5 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#c59f2c] text-[#102A43] font-black text-xs flex items-center gap-1.5 cursor-pointer shadow-sm tabular-nums transition"
             >
               <Sparkles className="w-4 h-4" />
               <span>
@@ -646,7 +646,7 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
             <button
               type="button"
               onClick={() => setShowGeneralCsvModal(true)}
-              className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[38px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer transition"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
               <span>{t('সাধারণ CSV', 'General CSV')}</span>
@@ -659,7 +659,7 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
                 setPyqCsvSuccess('');
                 setShowPyqCsvModal(true);
               }}
-              className="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[38px] px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer transition"
             >
               <Upload className="w-3.5 h-3.5" />
               <span>{t('বিগত বছর CSV', 'PYQ CSV')}</span>
@@ -668,7 +668,7 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
             <button
               type="button"
               onClick={openAddModal}
-              className="px-3.5 py-2 rounded-xl bg-white text-[#102A43] hover:bg-slate-100 font-black text-xs flex items-center gap-1.5 cursor-pointer shadow-xs"
+              className="min-h-[38px] px-3.5 py-2 rounded-xl bg-white text-[#102A43] hover:bg-slate-100 font-black text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition"
             >
               <Plus className="w-4 h-4" />
               <span>{t('নতুন প্রশ্ন যোগ', 'Add Question')}</span>
@@ -677,54 +677,54 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
         </div>
 
         {/* Summary KPI Cards */}
-        <div className="grid grid-cols-3 gap-3 mt-5">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-5">
           <div className="p-3.5 rounded-2xl bg-white/10 border border-white/15">
             <span className="text-[11px] font-semibold text-slate-300 block">
               {t('সর্বমোট সমন্বিত প্রশ্ন', 'Total Unified Bank')}
             </span>
-            <p className="text-xl sm:text-2xl font-black text-white mt-0.5">{totalAll}</p>
+            <p className="text-xl sm:text-2xl font-black text-white mt-0.5 tabular-nums">{totalAll}</p>
           </div>
           <div className="p-3.5 rounded-2xl bg-white/10 border border-white/15">
             <span className="text-[11px] font-semibold text-emerald-200 block">
               {t('সাধারণ প্রশ্ন ব্যাংক', 'General Question Bank')}
             </span>
-            <p className="text-xl sm:text-2xl font-black text-emerald-300 mt-0.5">{generalTotal}</p>
+            <p className="text-xl sm:text-2xl font-black text-emerald-300 mt-0.5 tabular-nums">{generalTotal}</p>
           </div>
           <div className="p-3.5 rounded-2xl bg-white/10 border border-white/15">
             <span className="text-[11px] font-semibold text-amber-200 block">
               {t('বিগত বছরের প্রশ্ন (২০১২+)', 'Previous Year (2012+)')}
             </span>
-            <p className="text-xl sm:text-2xl font-black text-[#D4AF37] mt-0.5">{previousYearTotal}</p>
+            <p className="text-xl sm:text-2xl font-black text-[#D4AF37] mt-0.5 tabular-nums">{previousYearTotal}</p>
           </div>
         </div>
       </div>
 
       {bannerError && (
-        <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center justify-between gap-3">
+        <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200 text-xs font-semibold flex items-center justify-between gap-3">
           <span className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
             <span>{bannerError}</span>
           </span>
-          <button type="button" onClick={() => setBannerError('')} className="font-bold cursor-pointer">
+          <button type="button" onClick={() => setBannerError('')} className="font-bold cursor-pointer px-2 py-1">
             ✕
           </button>
         </div>
       )}
 
       {bannerSuccess && (
-        <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold flex items-center justify-between gap-3">
+        <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-900 dark:text-emerald-200 text-xs font-semibold flex items-center justify-between gap-3">
           <span className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span>{bannerSuccess}</span>
           </span>
-          <button type="button" onClick={() => setBannerSuccess('')} className="font-bold cursor-pointer">
+          <button type="button" onClick={() => setBannerSuccess('')} className="font-bold cursor-pointer px-2 py-1">
             ✕
           </button>
         </div>
       )}
 
       {/* Source Tabs + Filters */}
-      <div className="bg-white rounded-3xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-4">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-xs space-y-4">
         {/* Source Selector Pills */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -743,10 +743,10 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
                 key={tab.id}
                 type="button"
                 onClick={() => setSourceFilter(tab.id)}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                className={`min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer tabular-nums ${
                   sourceFilter === tab.id
-                    ? 'bg-[#102A43] text-[#D4AF37] border-[#102A43] shadow-xs'
-                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    ? 'bg-[#102A43] text-[#D4AF37] border-[#102A43] dark:border-[#D4AF37] shadow-xs'
+                    : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                 }`}
               >
                 {language === 'bn' ? tab.bn : tab.en}
@@ -756,13 +756,13 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
 
           {checkedIds.size > 0 && (
             <div className="flex items-center gap-2 text-xs">
-              <span className="font-bold text-[#102A43] bg-amber-50 border border-amber-200 px-3 py-1 rounded-xl">
+              <span className="font-bold text-[#102A43] dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 px-3 py-1 rounded-xl tabular-nums">
                 {t(`নির্বাচিত: ${checkedIds.size}টি`, `Selected: ${checkedIds.size}`)}
               </span>
               <button
                 type="button"
                 onClick={() => setCheckedIds(new Set())}
-                className="px-2.5 py-1 rounded-xl border border-slate-300 text-slate-600 font-bold hover:bg-slate-100 cursor-pointer"
+                className="min-h-[32px] px-2.5 py-1 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-bold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 {t('বাতিল', 'Clear')}
               </button>
@@ -775,10 +775,10 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
           <button
             type="button"
             onClick={() => setFilterSubjectId('all')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+            className={`min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
               filterSubjectId === 'all'
                 ? 'bg-emerald-700 text-white border-emerald-700'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
             }`}
           >
             {t('সকল বিষয় (৭টি)', 'All 7 Subjects')}
@@ -788,14 +788,14 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
               key={sub.id}
               type="button"
               onClick={() => setFilterSubjectId(sub.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center gap-1.5 ${
+              className={`min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center gap-1.5 ${
                 filterSubjectId === sub.id
-                  ? 'bg-[#102A43] text-white border-[#102A43]'
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  ? 'bg-[#102A43] text-white border-[#102A43] dark:border-[#D4AF37]'
+                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
               }`}
             >
               <span>{sub.code}</span>
-              <span className="px-1.5 py-0.2 rounded-full bg-black/10 text-[10px] font-mono">
+              <span className="px-1.5 py-0.2 rounded-full bg-black/10 dark:bg-white/10 text-[10px] font-mono tabular-nums">
                 {subjectCounts[sub.id] ?? 0}
               </span>
             </button>
@@ -805,13 +805,13 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
         {/* Search, Year, Difficulty, Status Controls */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
           <div className="relative sm:col-span-2">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
             <input
               type="text"
               value={filterSearch}
               onChange={e => setFilterSearch(e.target.value)}
               placeholder={t('প্রশ্ন, ধারা বা টপিক দিয়ে খুঁজুন...', 'Search question, section, topic...')}
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#102A43]"
+              className="w-full min-h-[40px] pl-9 pr-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 text-xs focus:ring-2 focus:ring-[#102A43] dark:focus:ring-[#D4AF37]"
             />
           </div>
 
@@ -820,7 +820,7 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
               <select
                 value={filterYear}
                 onChange={e => setFilterYear(e.target.value)}
-                className="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs bg-white font-semibold"
+                className="w-full min-h-[40px] py-2 px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold"
               >
                 <option value="all">{t('সকল সাল (২০১২+)', 'All Years (2012+)')}</option>
                 {availableYears.map(yr => (
@@ -838,7 +838,7 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
                   value={filterCustomYear}
                   onChange={e => setFilterCustomYear(e.target.value)}
                   placeholder="2028"
-                  className="w-20 py-2 px-2 rounded-xl border border-slate-300 text-xs font-mono"
+                  className="w-20 min-h-[40px] py-2 px-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs font-mono tabular-nums"
                 />
               )}
             </div>
@@ -847,7 +847,7 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
           <select
             value={filterDifficulty}
             onChange={e => setFilterDifficulty(e.target.value as 'all' | QuestionDifficulty)}
-            className="py-2 px-3 rounded-xl border border-slate-300 text-xs bg-white font-semibold"
+            className="min-h-[40px] py-2 px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold"
           >
             <option value="all">{t('সকল কঠিনতা', 'All Difficulties')}</option>
             <option value="easy">{t('সহজ (Easy)', 'Easy')}</option>
@@ -858,7 +858,7 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
           <select
             value={filterStatus}
             onChange={e => setFilterStatus(e.target.value as 'all' | QuestionStatus)}
-            className="py-2 px-3 rounded-xl border border-slate-300 text-xs bg-white font-semibold"
+            className="min-h-[40px] py-2 px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold"
           >
             <option value="all">{t('সকল স্ট্যাটাস', 'All Status')}</option>
             <option value="published">{t('প্রকাশিত (Published)', 'Published')}</option>
@@ -869,18 +869,18 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
       </div>
 
       {/* Pagination & Page Selection Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-xs">
-        <div className="flex items-center gap-3">
-          <label className="inline-flex items-center gap-2 font-bold text-[#102A43] cursor-pointer">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl text-xs">
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="inline-flex items-center gap-2 font-bold text-[#102A43] dark:text-[#D4AF37] cursor-pointer">
             <input
               type="checkbox"
               checked={pageAllChecked}
               onChange={toggleSelectAllOnPage}
-              className="rounded accent-[#102A43] cursor-pointer"
+              className="rounded accent-[#102A43] dark:accent-[#D4AF37] cursor-pointer"
             />
             <span>{t('এই পৃষ্ঠার সব নির্বাচন', 'Select Page')}</span>
           </label>
-          <span className="text-slate-600 font-semibold">
+          <span className="text-slate-600 dark:text-slate-300 font-semibold tabular-nums">
             {t(
               `ফিল্টারকৃত ${totalFiltered}টি প্রশ্ন • পৃষ্ঠা ${currentPage} / ${totalPages}`,
               `Showing ${totalFiltered} filtered • Page ${currentPage} / ${totalPages}`
@@ -897,7 +897,7 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
               setOffset(prevOffset);
               void loadUnified(prevOffset);
             }}
-            className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 font-bold disabled:opacity-40 hover:bg-slate-100 flex items-center gap-1 cursor-pointer"
+            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold disabled:opacity-40 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center gap-1 cursor-pointer transition"
           >
             <ChevronLeft className="w-3.5 h-3.5" />
             <span>{t('পূর্ববর্তী', 'Previous')}</span>
@@ -910,7 +910,7 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
               setOffset(nextOffset);
               void loadUnified(nextOffset);
             }}
-            className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 font-bold disabled:opacity-40 hover:bg-slate-100 flex items-center gap-1 cursor-pointer"
+            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold disabled:opacity-40 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center gap-1 cursor-pointer transition"
           >
             <span>{t('পরবর্তী', 'Next')}</span>
             <ChevronRight className="w-3.5 h-3.5" />
@@ -919,16 +919,16 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
       </div>
 
       {/* Questions List */}
-      <div className="bg-white rounded-3xl border border-slate-200 shadow-xs divide-y divide-slate-100 overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
         {isLoading && items.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-600 font-semibold flex items-center justify-center gap-2">
-            <RefreshCw className="w-4 h-4 animate-spin text-[#102A43]" />
+          <div className="p-8 text-center text-xs text-slate-600 dark:text-slate-300 font-semibold flex items-center justify-center gap-2">
+            <RefreshCw className="w-4 h-4 animate-spin text-[#102A43] dark:text-[#D4AF37]" />
             <span>{t('সমন্বিত প্রশ্ন ব্যাংক লোড হচ্ছে...', 'Loading Unified Question Bank...')}</span>
           </div>
         ) : items.length === 0 ? (
           <div className="p-8 text-center space-y-2">
             <BookOpen className="w-8 h-8 text-slate-400 mx-auto" />
-            <p className="text-xs font-bold text-slate-700">
+            <p className="text-xs font-bold text-slate-700 dark:text-slate-300">
               {t('বর্তমান ফিল্টার অনুযায়ী কোনো প্রশ্ন পাওয়া যায়নি।', 'No questions found matching your filters.')}
             </p>
           </div>
@@ -944,7 +944,7 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
             return (
               <div
                 key={`${q.bankType}_${q.id}`}
-                className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4 hover:bg-slate-50 transition"
+                className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition"
               >
                 <div className="flex items-start gap-3 max-w-3xl">
                   <input
@@ -958,16 +958,16 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
                         return next;
                       });
                     }}
-                    className="mt-1 rounded text-[#102A43] focus:ring-[#102A43] cursor-pointer"
+                    className="mt-1 rounded text-[#102A43] dark:accent-[#D4AF37] focus:ring-[#102A43] cursor-pointer"
                   />
 
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
-                        className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border flex items-center gap-1 ${
+                        className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border flex items-center gap-1 tabular-nums ${
                           isPyq
-                            ? 'bg-amber-50 text-amber-900 border-amber-300'
-                            : 'bg-emerald-50 text-emerald-900 border-emerald-200'
+                            ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700/60'
+                            : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60'
                         }`}
                       >
                         {isPyq ? <History className="w-3 h-3" /> : <BookOpen className="w-3 h-3" />}
@@ -978,34 +978,34 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
                         </span>
                       </span>
 
-                      <span className="font-mono text-[11px] font-bold text-[#102A43] bg-slate-100 px-2 py-0.5 rounded">
+                      <span className="font-mono text-[11px] font-bold text-[#102A43] dark:text-[#D4AF37] bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded">
                         {sub?.code || 'LAW'}
                       </span>
 
                       {q.legalReference && (
-                        <span className="text-[11px] font-mono text-slate-700 bg-slate-50 px-2 py-0.5 rounded border border-slate-200">
+                        <span className="text-[11px] font-mono text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">
                           {q.legalReference}
                         </span>
                       )}
 
-                      <span className="text-[10px] uppercase font-bold text-slate-500 px-1.5 py-0.5 bg-slate-100 rounded">
+                      <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 rounded">
                         {q.difficulty}
                       </span>
 
                       {q.status !== 'published' && (
-                        <span className="text-[10px] uppercase font-bold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">
+                        <span className="text-[10px] uppercase font-bold text-amber-700 dark:text-amber-300 bg-amber-100 dark:bg-amber-900/40 px-1.5 py-0.5 rounded">
                           {q.status}
                         </span>
                       )}
                     </div>
 
-                    <h4 className="font-bold text-slate-900 text-sm leading-snug">
+                    <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm leading-snug">
                       {language === 'bn' ? q.questionBn : q.questionEn || q.questionBn}
                     </h4>
 
-                    <p className="text-xs text-slate-600">
+                    <p className="text-xs text-slate-600 dark:text-slate-300">
                       {t('সঠিক উত্তর:', 'Correct Answer:')}{' '}
-                      <strong className="text-emerald-700">{correctText}</strong>
+                      <strong className="text-emerald-700 dark:text-emerald-400">{correctText}</strong>
                     </p>
                   </div>
                 </div>
@@ -1014,7 +1014,7 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
                   <button
                     type="button"
                     onClick={() => openEditModal(q)}
-                    className="p-2 rounded-lg text-[#102A43] hover:bg-slate-100 border border-slate-200 transition cursor-pointer"
+                    className="min-h-[36px] min-w-[36px] p-2 rounded-lg text-[#102A43] dark:text-[#D4AF37] hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center transition cursor-pointer"
                     title={t('সম্পাদনা করুন', 'Edit Question')}
                   >
                     <Edit className="w-4 h-4" />
@@ -1022,7 +1022,7 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
                   <button
                     type="button"
                     onClick={() => setDeletingItem(q)}
-                    className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 border border-rose-200 transition cursor-pointer"
+                    className="min-h-[36px] min-w-[36px] p-2 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 flex items-center justify-center transition cursor-pointer"
                     title={t('মুছে ফেলুন', 'Delete Question')}
                   >
                     <Trash2 className="w-4 h-4" />
@@ -1037,15 +1037,15 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
       {/* Add / Edit Unified Question Modal */}
       {showFormModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-xs overflow-y-auto"
           onClick={() => !isSavingForm && setShowFormModal(false)}
         >
           <div
-            className="bg-white rounded-3xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-6 shadow-2xl border border-slate-200 space-y-4 text-xs"
+            className="bg-white dark:bg-slate-900 rounded-3xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-6 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4 text-xs"
             onClick={e => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="text-base font-black text-[#102A43]">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+              <h3 className="text-base font-black text-[#102A43] dark:text-[#D4AF37]">
                 {editingItem
                   ? t('প্রশ্ন সম্পাদনা করুন', 'Edit Question')
                   : t('সমন্বিত প্রশ্ন ব্যাংকে নতুন প্রশ্ন যোগ করুন', 'Add Question to Unified Bank')}
@@ -1053,7 +1053,7 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
               <button
                 type="button"
                 onClick={() => !isSavingForm && setShowFormModal(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1061,21 +1061,21 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
 
             <form onSubmit={handleSaveForm} className="space-y-4">
               {formError && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 font-semibold">
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200 font-semibold">
                   {formError}
                 </div>
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     {t('প্রশ্নের ধরন (Bank)', 'Question Source')}
                   </label>
                   <select
                     disabled={Boolean(editingItem)}
                     value={formBankType}
                     onChange={e => setFormBankType(e.target.value as 'general' | 'previous_year')}
-                    className="w-full p-2.5 rounded-xl border border-slate-300 bg-white font-semibold disabled:bg-slate-100"
+                    className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold disabled:bg-slate-100 dark:disabled:bg-slate-800/50"
                   >
                     <option value="general">{t('সাধারণ প্রশ্ন ব্যাংক', 'General Bank')}</option>
                     <option value="previous_year">{t('বিগত বছরের প্রশ্ন (২০১২+)', 'Previous Year (2012+)')}</option>
@@ -1083,13 +1083,13 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
                 </div>
 
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     {t('বিষয় (৭টি অনুমোদিত বিষয়)', 'Subject (7 Official)')}
                   </label>
                   <select
                     value={formSubjectId}
                     onChange={e => setFormSubjectId(e.target.value)}
-                    className="w-full p-2.5 rounded-xl border border-slate-300 bg-white font-semibold"
+                    className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold"
                   >
                     {INITIAL_SUBJECTS.map(s => (
                       <option key={s.id} value={s.id}>
@@ -1101,7 +1101,7 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
 
                 {formBankType === 'previous_year' ? (
                   <div>
-                    <label className="font-bold text-slate-700 block mb-1">
+                    <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                       {t('পরীক্ষার সাল (২০১২+)', 'Exam Year (2012+)')}
                     </label>
                     <input
@@ -1111,18 +1111,18 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
                       required
                       value={formExamYear}
                       onChange={e => setFormExamYear(e.target.value)}
-                      className="w-full p-2.5 rounded-xl border border-slate-300 font-mono font-bold"
+                      className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono tabular-nums font-bold"
                     />
                   </div>
                 ) : (
                   <div>
-                    <label className="font-bold text-slate-700 block mb-1">
+                    <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                       {t('স্ট্যাটাস', 'Status')}
                     </label>
                     <select
                       value={formStatus}
                       onChange={e => setFormStatus(e.target.value as QuestionStatus)}
-                      className="w-full p-2.5 rounded-xl border border-slate-300 bg-white font-semibold"
+                      className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold"
                     >
                       <option value="published">Published</option>
                       <option value="reviewed">Reviewed</option>
@@ -1134,7 +1134,7 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     {t('টপিক / অধ্যায়', 'Topic / Chapter')}
                   </label>
                   <input
@@ -1142,11 +1142,11 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
                     value={formTopic}
                     onChange={e => setFormTopic(e.target.value)}
                     placeholder="e.g., Section 9"
-                    className="w-full p-2.5 rounded-xl border border-slate-300"
+                    className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     {t('আইনগত সূত্র / রেফারেন্স', 'Legal Reference')}
                   </label>
                   <input
@@ -1154,17 +1154,17 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
                     value={formLegalRef}
                     onChange={e => setFormLegalRef(e.target.value)}
                     placeholder="CPC Section 115"
-                    className="w-full p-2.5 rounded-xl border border-slate-300"
+                    className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     {t('কঠিনতা', 'Difficulty')}
                   </label>
                   <select
                     value={formDifficulty}
                     onChange={e => setFormDifficulty(e.target.value as QuestionDifficulty)}
-                    className="w-full p-2.5 rounded-xl border border-slate-300 bg-white font-semibold"
+                    className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold"
                   >
                     <option value="easy">Easy</option>
                     <option value="medium">Medium</option>
@@ -1174,7 +1174,7 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
               </div>
 
               <div>
-                <label className="font-bold text-slate-700 block mb-1">
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                   {t('প্রশ্ন (বাংলা) *', 'Question (Bangla) *')}
                 </label>
                 <textarea
@@ -1182,14 +1182,14 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
                   required
                   value={formQuestionBn}
                   onChange={e => setFormQuestionBn(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-slate-300"
+                  className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {(['ক', 'খ', 'গ', 'ঘ'] as const).map((label, idx) => (
                   <div key={label}>
-                    <label className="font-bold text-slate-700 block mb-1">
+                    <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                       {t(`অপশন ${label} *`, `Option ${String.fromCharCode(65 + idx)} *`)}
                     </label>
                     <input
@@ -1208,7 +1208,7 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
                           return next;
                         })
                       }
-                      className="w-full p-2.5 rounded-xl border border-slate-300"
+                      className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                     />
                   </div>
                 ))}
@@ -1216,13 +1216,13 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     {t('সঠিক উত্তর *', 'Correct Option *')}
                   </label>
                   <select
                     value={formCorrectIdx}
                     onChange={e => setFormCorrectIdx(Number(e.target.value))}
-                    className="w-full p-2.5 rounded-xl border border-slate-300 bg-white font-bold text-emerald-800"
+                    className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-bold text-emerald-800 dark:text-emerald-300"
                   >
                     <option value={0}>ক / Option A</option>
                     <option value={1}>খ / Option B</option>
@@ -1234,7 +1234,7 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
                   <button
                     type="button"
                     onClick={() => setShowEnglishFields(v => !v)}
-                    className="px-3 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold hover:bg-slate-50 cursor-pointer"
+                    className="min-h-[40px] px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer transition"
                   >
                     {showEnglishFields
                       ? t('ইংরেজি ফিল্ড লুকান', 'Hide English Fields')
@@ -1244,14 +1244,14 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
               </div>
 
               {showEnglishFields && (
-                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
                   <div>
-                    <label className="font-bold text-slate-700 block mb-1">Question (English)</label>
+                    <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Question (English)</label>
                     <textarea
                       rows={2}
                       value={formQuestionEn}
                       onChange={e => setFormQuestionEn(e.target.value)}
-                      className="w-full p-2 rounded-xl border border-slate-300 bg-white"
+                      className="w-full p-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                     />
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1273,7 +1273,7 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
                             return next;
                           })
                         }
-                        className="w-full p-2 rounded-xl border border-slate-300 bg-white"
+                        className="w-full min-h-[38px] p-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
                       />
                     ))}
                   </div>
@@ -1281,30 +1281,30 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
               )}
 
               <div>
-                <label className="font-bold text-slate-700 block mb-1">
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                   {t('ব্যাখ্যা (বাংলা)', 'Explanation (Bangla)')}
                 </label>
                 <textarea
                   rows={2}
                   value={formExplanationBn}
                   onChange={e => setFormExplanationBn(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-slate-300"
+                  className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   disabled={isSavingForm}
                   onClick={() => setShowFormModal(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-bold cursor-pointer"
+                  className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 font-bold cursor-pointer transition"
                 >
                   {t('বাতিল', 'Cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={isSavingForm}
-                  className="px-5 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold cursor-pointer disabled:opacity-50"
+                  className="min-h-[40px] px-5 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold cursor-pointer disabled:opacity-50 transition"
                 >
                   {isSavingForm
                     ? t('সংরক্ষণ হচ্ছে...', 'Saving...')
@@ -1321,23 +1321,23 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
       {/* Delete Confirmation Modal */}
       {deletingItem && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 dark:bg-slate-950/80 backdrop-blur-xs"
           onClick={() => !isDeleting && setDeletingItem(null)}
         >
           <div
-            className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 text-xs"
+            className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4 text-xs"
             onClick={e => e.stopPropagation()}
           >
-            <h3 className="text-base font-black text-rose-800">
+            <h3 className="text-base font-black text-rose-800 dark:text-rose-300">
               {t('প্রশ্ন মুছে ফেলা নিশ্চিত করুন', 'Confirm Question Deletion')}
             </h3>
-            <p className="text-slate-700 font-medium leading-relaxed">{deletingItem.questionBn}</p>
+            <p className="text-slate-700 dark:text-slate-300 font-medium leading-relaxed">{deletingItem.questionBn}</p>
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
                 disabled={isDeleting}
                 onClick={() => setDeletingItem(null)}
-                className="px-4 py-2 rounded-xl border border-slate-300 font-bold text-slate-700 cursor-pointer"
+                className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer transition"
               >
                 {t('বাতিল', 'Cancel')}
               </button>
@@ -1345,7 +1345,7 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
                 type="button"
                 disabled={isDeleting}
                 onClick={() => void handleConfirmDelete()}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer disabled:opacity-50"
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer disabled:opacity-50 transition"
               >
                 {isDeleting ? t('মুছে ফেলা হচ্ছে...', 'Deleting...') : t('হ্যাঁ, মুছে ফেলুন', 'Confirm Delete')}
               </button>
@@ -1367,19 +1367,19 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
       {/* Previous Year (2012+) CSV Import Modal */}
       {showPyqCsvModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-xs overflow-y-auto"
           onClick={() => !pyqCsvImporting && setShowPyqCsvModal(false)}
         >
           <div
-            className="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl border border-slate-200 space-y-4 text-xs"
+            className="bg-white dark:bg-slate-900 rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4 text-xs"
             onClick={e => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div>
-                <h3 className="text-base font-black text-[#102A43]">
+                <h3 className="text-base font-black text-[#102A43] dark:text-[#D4AF37]">
                   {t('বিগত বছরের প্রশ্ন CSV ইমপোর্ট (২০১২+)', 'Previous Year CSV Import (2012+)')}
                 </h3>
-                <p className="text-slate-500">
+                <p className="text-slate-500 dark:text-slate-400 tabular-nums">
                   {t(
                     `সর্বোচ্চ ${MAX_PREVIOUS_YEAR_CSV_ROWS} সারি • কলাম: year, subject, question, optionA..D, correctOption, explanation`,
                     `Up to ${MAX_PREVIOUS_YEAR_CSV_ROWS} rows • Columns: year, subject, question, optionA..D, correctOption, explanation`
@@ -1389,23 +1389,23 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
               <button
                 type="button"
                 onClick={() => !pyqCsvImporting && setShowPyqCsvModal(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
               <input
                 type="file"
                 accept=".csv,text/csv"
                 onChange={e => handlePyqFileChange(e.target.files?.[0])}
-                className="text-xs font-semibold text-slate-700"
+                className="text-xs font-semibold text-slate-700 dark:text-slate-200"
               />
               <button
                 type="button"
                 onClick={handleDownloadPyqTemplate}
-                className="px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-[#102A43] font-bold flex items-center gap-1.5 hover:bg-slate-100 cursor-pointer"
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-[#102A43] dark:text-[#D4AF37] font-bold flex items-center gap-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer transition"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>{t('নমুনা CSV ডাউনলোড', 'Download Sample CSV')}</span>
@@ -1413,14 +1413,14 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
             </div>
 
             {pyqCsvValidation && (
-              <div className="p-4 rounded-2xl border border-slate-200 space-y-2">
-                <p className="font-bold text-[#102A43]">
+              <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800/40 space-y-2 tabular-nums">
+                <p className="font-bold text-[#102A43] dark:text-slate-100">
                   {pyqCsvFileName}: {t('মোট সারি', 'Total Rows')} {pyqCsvValidation.totalRows} •{' '}
-                  <span className="text-emerald-700">{t('বৈধ', 'Valid')}: {pyqCsvValidation.validCount}</span> •{' '}
-                  <span className="text-rose-700">{t('ত্রুটিপূর্ণ', 'Invalid')}: {pyqCsvValidation.invalidCount}</span> •{' '}
-                  <span className="text-amber-700">{t('ডুপ্লিকেট', 'Duplicates')}: {pyqCsvValidation.duplicateCount}</span>
+                  <span className="text-emerald-700 dark:text-emerald-400">{t('বৈধ', 'Valid')}: {pyqCsvValidation.validCount}</span> •{' '}
+                  <span className="text-rose-700 dark:text-rose-400">{t('ত্রুটিপূর্ণ', 'Invalid')}: {pyqCsvValidation.invalidCount}</span> •{' '}
+                  <span className="text-amber-700 dark:text-amber-400">{t('ডুপ্লিকেট', 'Duplicates')}: {pyqCsvValidation.duplicateCount}</span>
                 </p>
-                <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                <label className="inline-flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={pyqCsvSkipDups}
@@ -1433,7 +1433,7 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
             )}
 
             {pyqCsvProgress && pyqCsvImporting && (
-              <p className="font-bold text-sky-800">
+              <p className="font-bold text-sky-800 dark:text-sky-300 tabular-nums">
                 {t(
                   `আপলোড হচ্ছে: ${pyqCsvProgress.sent} / ${pyqCsvProgress.total}...`,
                   `Uploading: ${pyqCsvProgress.sent} / ${pyqCsvProgress.total}...`
@@ -1442,13 +1442,13 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
             )}
 
             {pyqCsvError && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 font-semibold">
+              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200 font-semibold">
                 {pyqCsvError}
               </div>
             )}
 
             {pyqCsvSuccess && (
-              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold">
+              <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-900 dark:text-emerald-200 font-semibold">
                 {pyqCsvSuccess}
               </div>
             )}
@@ -1458,7 +1458,7 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
                 type="button"
                 disabled={pyqCsvImporting}
                 onClick={() => setShowPyqCsvModal(false)}
-                className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-bold cursor-pointer"
+                className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 font-bold cursor-pointer transition"
               >
                 {t('বন্ধ করুন', 'Close')}
               </button>
@@ -1466,7 +1466,7 @@ export const UnifiedQuestionBankAdmin: React.FC<UnifiedQuestionBankAdminProps> =
                 type="button"
                 disabled={pyqCsvImporting || pyqPreviewCount === 0}
                 onClick={() => void handleImportPyqCsv()}
-                className="px-5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold cursor-pointer disabled:opacity-50"
+                className="min-h-[40px] px-5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold cursor-pointer disabled:opacity-50 tabular-nums transition"
               >
                 {pyqCsvImporting
                   ? t('ইমপোর্ট হচ্ছে...', 'Importing...')

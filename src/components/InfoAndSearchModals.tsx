@@ -94,10 +94,10 @@ export const InfoAndSearchModals: React.FC = () => {
           onClick={() => setShowSearchModal(false)}
         >
           <div 
-            className="bg-white rounded-3xl max-w-xl w-full shadow-2xl border border-slate-200 overflow-hidden"
+            className="bg-white dark:bg-slate-900 rounded-3xl max-w-xl w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="p-4 border-b border-slate-100 flex items-center gap-3">
+            <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center gap-3">
               <Search className="w-5 h-5 text-slate-400 shrink-0" />
               <input
                 type="text"
@@ -105,24 +105,24 @@ export const InfoAndSearchModals: React.FC = () => {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={t('ধারা, আইন বা প্রশ্ন সার্চ করুন (যেমন: Section 151, CrPC, জামিন)...', 'Search sections, acts or questions...')}
-                className="w-full text-sm text-slate-900 outline-none"
+                className="w-full text-sm text-slate-900 dark:text-white bg-transparent outline-none"
               />
               <button 
                 onClick={() => setShowSearchModal(false)}
-                className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500"
+                className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center justify-center text-slate-500 dark:text-slate-300 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {/* Quick Filter Subject Pills */}
-            <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-100 flex items-center gap-2 overflow-x-auto text-[11px] font-bold text-slate-600">
+            <div className="px-4 py-2.5 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-100 dark:border-slate-800 flex items-center gap-2 overflow-x-auto text-[11px] font-bold text-slate-600 dark:text-slate-300">
               <span className="text-slate-400 shrink-0">{t('আইনসমূহ:', 'Laws:')}</span>
               {subjects.map(s => (
                 <button
                   key={s.id}
                   onClick={() => setSearchQuery(s.code)}
-                  className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-slate-400 shrink-0 cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500 shrink-0 cursor-pointer"
                 >
                   {s.code}
                 </button>
@@ -136,17 +136,17 @@ export const InfoAndSearchModals: React.FC = () => {
                   searchResults.map(q => (
                     <div 
                       key={q.id}
-                      className="p-3 rounded-2xl bg-slate-50 hover:bg-slate-100 border border-slate-200 transition text-xs space-y-1.5"
+                      className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 transition text-xs space-y-1.5"
                     >
                       <div className="flex items-center justify-between">
-                        <span className="font-bold text-[#102A43] px-2 py-0.5 rounded bg-white border border-slate-200 text-[10px]">
+                        <span className="font-bold text-[#102A43] dark:text-[#D4AF37] px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10px]">
                           {q.legalReference || 'Section Reference'}
                         </span>
                         <span className="text-slate-400 text-[10px] font-mono">{q.subjectId}</span>
                       </div>
-                      <p className="font-bold text-slate-800 line-clamp-2">{q.questionBn}</p>
+                      <p className="font-bold text-slate-800 dark:text-slate-100 line-clamp-2">{q.questionBn}</p>
                       {q.explanationBn && (
-                        <p className="text-slate-500 text-[11px] line-clamp-1 italic">ব্যাখ্যা: {q.explanationBn}</p>
+                        <p className="text-slate-500 dark:text-slate-400 text-[11px] line-clamp-1 italic">ব্যাখ্যা: {q.explanationBn}</p>
                       )}
                     </div>
                   ))
@@ -162,7 +162,7 @@ export const InfoAndSearchModals: React.FC = () => {
               ) : (
                 <div className="text-center text-slate-400 py-6 text-xs space-y-1">
                   <p>{t('যেকোনো ধারা বা আইনি বিষয় টাইপ করুন।', 'Type section or keywords to search.')}</p>
-                  <p className="text-[11px] text-slate-400">উদাহরণ: <code className="bg-slate-100 px-1 py-0.5 rounded">151</code>, <code className="bg-slate-100 px-1 py-0.5 rounded">জামিন</code>, <code className="bg-slate-100 px-1 py-0.5 rounded">Penal Code</code></p>
+                  <p className="text-[11px] text-slate-400">উদাহরণ: <code className="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">151</code>, <code className="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">জামিন</code>, <code className="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">Penal Code</code></p>
                 </div>
               )}
             </div>
@@ -177,7 +177,7 @@ export const InfoAndSearchModals: React.FC = () => {
           onClick={() => setShowInfoModal(null)}
         >
           <div 
-            className="bg-white rounded-3xl max-w-2xl w-full shadow-2xl border border-slate-100 overflow-hidden relative max-h-[85vh] flex flex-col"
+            className="bg-white dark:bg-slate-900 rounded-3xl max-w-2xl w-full shadow-2xl border border-slate-100 dark:border-slate-800 overflow-hidden relative max-h-[85vh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
@@ -195,35 +195,35 @@ export const InfoAndSearchModals: React.FC = () => {
               </div>
               <button 
                 onClick={() => setShowInfoModal(null)}
-                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white"
+                className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {/* Body */}
-            <div className="p-6 overflow-y-auto space-y-4 text-xs sm:text-sm text-slate-700">
+            <div className="p-6 overflow-y-auto space-y-4 text-xs sm:text-sm text-slate-700 dark:text-slate-200">
               
               {showInfoModal === 'syllabus' && (
                 <div className="space-y-4">
-                  <p className="text-xs text-slate-600">
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
                     বার কাউন্সিল প্রিলিমিনারি ১০০ নম্বরের এমসিকিউ পরীক্ষা মোট ৭টি অফিসিয়াল আইনের সিলেবাস অনুসারে অনুষ্ঠিত হয়:
                   </p>
                   <div className="space-y-2">
                     {subjects.map(s => (
-                      <div key={s.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
+                      <div key={s.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-center justify-between">
                         <div>
-                          <h4 className="font-bold text-slate-900 text-xs sm:text-sm">{language === 'bn' ? s.nameBn : s.nameEn} ({s.code})</h4>
-                          <p className="text-[11px] text-slate-500">{s.actTitle}</p>
+                          <h4 className="font-bold text-slate-900 dark:text-white text-xs sm:text-sm">{language === 'bn' ? s.nameBn : s.nameEn} ({s.code})</h4>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">{s.actTitle}</p>
                         </div>
                         <div className="text-right shrink-0">
-                          <span className="font-mono font-bold text-base text-[#102A43]">{s.marksWeight}</span>
-                          <span className="text-xs text-slate-500 block">নম্বর</span>
+                          <span className="font-mono font-bold text-base text-[#102A43] dark:text-[#D4AF37] tabular-nums">{s.marksWeight}</span>
+                          <span className="text-xs text-slate-500 dark:text-slate-400 block">নম্বর</span>
                         </div>
                       </div>
                     ))}
                   </div>
-                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-bold flex justify-between">
+                  <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200 font-bold flex justify-between">
                     <span>সর্বমোট নম্বর:</span>
                     <span>১০০ নম্বর (১০০টি বহুনির্বাচনী প্রশ্ন)</span>
                   </div>
@@ -232,24 +232,24 @@ export const InfoAndSearchModals: React.FC = () => {
 
               {showInfoModal === 'rules' && (
                 <div className="space-y-3">
-                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-                    <h4 className="font-bold text-slate-900">১. মোট সময় ও প্রশ্নের ধরন</h4>
-                    <p className="text-xs text-slate-600">মোট সময় নির্ধারিত ঠিক ৬০ মিনিট (১ ঘণ্টা)। কোনো বিরতি নেই। ১০০টি প্রশ্নের প্রতিটি সঠিক উত্তরের মান ১.০০ নম্বর।</p>
+                  <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
+                    <h4 className="font-bold text-slate-900 dark:text-white">১. মোট সময় ও প্রশ্নের ধরন</h4>
+                    <p className="text-xs text-slate-600 dark:text-slate-300">মোট সময় নির্ধারিত ঠিক ৬০ মিনিট (১ ঘণ্টা)। কোনো বিরতি নেই। ১০০টি প্রশ্নের প্রতিটি সঠিক উত্তরের মান ১.০০ নম্বর।</p>
                   </div>
-                  <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 space-y-2 text-rose-950">
-                    <h4 className="font-bold text-rose-900">২. নেগেটিভ মার্কিং নিয়ম (-০.২৫)</h4>
-                    <p className="text-xs text-rose-800">প্রতিটি ভুল উত্তরের জন্য ০.২৫ নম্বর কাটা যাবে। ৪টি ভুল উত্তরের জন্য ১ নম্বর কর্তন করা হয়। অনুত্তর প্রশ্নের ক্ষেত্রে কোনো নম্বর কাটা যায় না।</p>
+                  <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/60 space-y-2 text-rose-950 dark:text-rose-100">
+                    <h4 className="font-bold text-rose-900 dark:text-rose-200">২. নেগেটিভ মার্কিং নিয়ম (-০.২৫)</h4>
+                    <p className="text-xs text-rose-800 dark:text-rose-300">প্রতিটি ভুল উত্তরের জন্য ০.২৫ নম্বর কাটা যাবে। ৪টি ভুল উত্তরের জন্য ১ নম্বর কর্তন করা হয়। অনুত্তর প্রশ্নের ক্ষেত্রে কোনো নম্বর কাটা যায় না।</p>
                   </div>
-                  <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2 text-emerald-950">
-                    <h4 className="font-bold text-emerald-900">৩. পাস নম্বর</h4>
-                    <p className="text-xs text-emerald-800">পাস করার জন্য ন্যূনতম ৫০% (৫০ নম্বর) অর্জন করতে হবে।</p>
+                  <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 space-y-2 text-emerald-950 dark:text-emerald-100">
+                    <h4 className="font-bold text-emerald-900 dark:text-emerald-200">৩. পাস নম্বর</h4>
+                    <p className="text-xs text-emerald-800 dark:text-emerald-300">পাস করার জন্য ন্যূনতম ৫০% (৫০ নম্বর) অর্জন করতে হবে।</p>
                   </div>
                 </div>
               )}
 
               {showInfoModal === 'books' && (
                 <div className="space-y-3">
-                  <p className="text-xs text-slate-600">
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
                     বার কাউন্সিল পরীক্ষার জন্য সুপারিশকৃত মূল বেয়ার অ্যাক্ট (Original Bare Acts) সমূহ:
                   </p>
                   <div className="space-y-2.5">
@@ -262,12 +262,12 @@ export const InfoAndSearchModals: React.FC = () => {
                       { title: 'The Limitation Act, 1908', bn: 'তামাদি আইন, ১৯০৮', marks: '১০ নম্বর' },
                       { title: 'The Bangladesh Legal Practitioners & Bar Council Order, 1972', bn: 'বার কাউন্সিল অর্ডার ও পেশাগত আচরণবিধি', marks: '০৫ নম্বর' }
                     ].map((b, i) => (
-                      <div key={i} className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
+                      <div key={i} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-center justify-between text-xs">
                         <div>
-                          <h4 className="font-bold text-slate-900">{b.bn}</h4>
-                          <p className="text-[11px] text-slate-500 font-mono">{b.title}</p>
+                          <h4 className="font-bold text-slate-900 dark:text-white">{b.bn}</h4>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">{b.title}</p>
                         </div>
-                        <span className="font-bold text-[#102A43] bg-white px-2.5 py-1 rounded border border-slate-200">
+                        <span className="font-bold text-[#102A43] dark:text-[#D4AF37] bg-white dark:bg-slate-900 px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 shrink-0">
                           {b.marks}
                         </span>
                       </div>
@@ -284,7 +284,7 @@ export const InfoAndSearchModals: React.FC = () => {
                   <p>
                     এখানে রয়েছে ৩,০০০+ প্রমিত আইনভিত্তিক প্রশ্ন, পূর্ণাঙ্গ লাইভ মডেল টেস্ট, নেগেটিভ মার্কিং অটোমেশন, এবং প্রতিটি উত্তরের বিস্তারিত আইনি ব্যাখ্যা ও মূল ধারার রেফারেন্স।
                   </p>
-                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                  <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200">
                     <strong>লক্ষ্য:</strong> প্রত্যেক আইন শিক্ষানবিস যেন ভয় ও অনিশ্চয়তা কাটিয়ে আত্মবিশ্বাসের সাথে প্রিলিমিনারি পরীক্ষায় প্রথমবারেই সফলভাবে উত্তীর্ণ হতে পারেন।
                   </div>
                 </div>
@@ -293,10 +293,10 @@ export const InfoAndSearchModals: React.FC = () => {
             </div>
 
             {/* Footer */}
-            <div className="p-4 border-t border-slate-100 bg-slate-50 flex justify-end">
+            <div className="p-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 flex justify-end">
               <button
                 onClick={() => setShowInfoModal(null)}
-                className="px-5 py-2 rounded-xl bg-[#102A43] text-white font-bold text-xs"
+                className="px-5 py-2.5 min-h-[40px] rounded-xl bg-[#102A43] text-white font-bold text-xs cursor-pointer"
               >
                 {t('ঠিক আছে', 'OK')}
               </button>
