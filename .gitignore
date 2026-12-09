@@ -13,3 +13,28 @@ firestore-debug.log*
 .backup_*/
 *service-account*.json
 *firebase-adminsdk*.json
+
+# AI Studio & Cloudflare Wrangler local runtime artifacts
+.aistudio/
+.wrangler/
+
+# Backup, temp & debug test-output artifacts
+*.bak
+*.bak[0-9]*
+*.backup
+*.lint-backup
+*.retry-backup
+focused-results.txt
+full-suite-latest.txt
+group2-*.txt
+lint-errors.txt
+phase45-failures.txt
+remaining-failure.txt
+subcheck-inspection.txt
+test-failures*.txt
+test-results.txt
+timed-test-debug.txt
+
+# Keep local Android Firebase config out of GitHub (preserve example template)
+android/app/google-services.json
+!android/app/google-services.json.example
