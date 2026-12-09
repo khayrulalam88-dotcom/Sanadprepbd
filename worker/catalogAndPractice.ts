@@ -808,7 +808,6 @@ export async function handlePhase2Routes(
       ttlMs,
       nowMs,
       isOwner,
-      allowEmptyOnForbidden: true
     });
 
     const demoOnlyApplied = !hasSubjectPractice;
