@@ -1,15 +1,24 @@
 import { INITIAL_EXAM_DATE_CONFIG, INITIAL_PACKAGES } from '../src/data/initialPackages.ts';
 import { INITIAL_EXAMS } from '../src/data/initialExams.ts';
 import type {
+  AdminStudentSearchItem,
+  ComplimentaryCanonicalPackageId,
+  ComplimentaryPackageAccess,
+  ComplimentaryPackageAuditEntry,
   Exam,
   ExamDateConfig,
   ExamResult,
+  FreeTrialAccess,
   PaymentRequest,
   PaymentSettings,
   SubscriptionPackage,
   SupportContactSettings,
   UserRole
 } from '../src/types/index.ts';
+import {
+  isCanonicalComplimentaryPackageId,
+  isComplimentaryAccessActive
+} from '../src/utils/packageAccess.ts';
 import {
   assertOwnerAdmin,
   authenticateFirebaseRequest,
@@ -29,31 +38,42 @@ import {
   expireOrCancelUserSubscriptionsD1,
   findPaymentRequestByTrxIdD1,
   findSubscriptionByTrxIdD1,
+  getComplimentaryAccessForUserKeyless,
   getExamFromCacheD1,
   getFreeTrialStatusKeyless,
   getPaymentRequestD1,
   hasPaymentAuditLogD1,
+  insertComplimentaryAuditLogD1,
   insertPaymentRequestAtomicD1,
   listAllExamResultsD1,
   listAuditLogsD1,
+  listComplimentaryAccessD1,
+  listComplimentaryAuditLogsD1,
+  listFreeTrialsD1,
   listPackagesCacheD1,
   listPaymentRequestsD1,
   listSubscriptionsD1,
   listUnsyncedAuditLogsD1,
+  listUnsyncedComplimentaryAccessD1,
+  listUnsyncedComplimentaryAuditLogsD1,
   listUnsyncedExamAttemptsD1,
   listUnsyncedExamResultsD1,
   listUnsyncedFreeTrialsD1,
   listUnsyncedLeaderboardD1,
   listUnsyncedPaymentRequestsD1,
   markAuditLogsSyncedD1,
+  markComplimentaryAccessSyncedD1,
+  markComplimentaryAuditLogsSyncedD1,
   markExamAttemptsSyncedD1,
   markExamResultsSyncedD1,
   markFreeTrialsSyncedD1,
   markLeaderboardSyncedD1,
   markPaymentsSyncedD1,
+  normalizeComplimentaryAccessDoc,
   normalizeSubscriptionDoc,
   revokeUserSessionsByAdminD1,
   softDeleteExamD1,
+  upsertComplimentaryAccessD1,
   upsertExamCacheD1,
   upsertExamsBatchD1,
   upsertLeaderboardEntriesFromFirestoreD1,
@@ -228,6 +248,8 @@ export async function syncEdgeRecordsWithOwnerFirestore(
   leaderboardSynced: number;
   auditLogsSynced: number;
   freeTrialsSynced: number;
+  complimentaryAccessSynced: number;
+  complimentaryAuditsSynced: number;
 }> {
   const [
     unsyncedPayments,
@@ -235,14 +257,18 @@ export async function syncEdgeRecordsWithOwnerFirestore(
     unsyncedResults,
     unsyncedLeaderboard,
     unsyncedAudits,
-    unsyncedFreeTrials
+    unsyncedFreeTrials,
+    unsyncedComplimentaryAccess,
+    unsyncedComplimentaryAudits
   ] = await Promise.all([
     listUnsyncedPaymentRequestsD1(db),
     listUnsyncedExamAttemptsD1(db, 100),
     listUnsyncedExamResultsD1(db, 100),
     listUnsyncedLeaderboardD1(db, 100),
     listUnsyncedAuditLogsD1(db, 100),
-    listUnsyncedFreeTrialsD1(db, 100)
+    listUnsyncedFreeTrialsD1(db, 100),
+    listUnsyncedComplimentaryAccessD1(db, Date.now(), 100),
+    listUnsyncedComplimentaryAuditLogsD1(db, 100)
   ]);
 
   const ops: FirestoreWriteOp[] = [];
@@ -315,6 +341,24 @@ export async function syncEdgeRecordsWithOwnerFirestore(
       merge: true
     });
   }
+  for (const comp of unsyncedComplimentaryAccess) {
+    ops.push({
+      type: 'set',
+      collection: 'complimentaryAccess',
+      docId: comp.userId,
+      data: buildFirestoreComplimentaryAccessPayload(comp),
+      merge: true
+    });
+  }
+  for (const compAudit of unsyncedComplimentaryAudits) {
+    ops.push({
+      type: 'set',
+      collection: 'complimentaryAuditLogs',
+      docId: compAudit.id,
+      data: buildFirestoreComplimentaryAuditPayload(compAudit),
+      merge: true
+    });
+  }
 
   if (ops.length > 0) {
     await commitWritesChunked(ownerClient, ops);
@@ -324,7 +368,9 @@ export async function syncEdgeRecordsWithOwnerFirestore(
       markExamResultsSyncedD1(db, unsyncedResults.map(r => r.id)),
       markLeaderboardSyncedD1(db, unsyncedLeaderboard.map(l => l.id)),
       markAuditLogsSyncedD1(db, unsyncedAudits.map(a => a.id)),
-      markFreeTrialsSyncedD1(db, unsyncedFreeTrials.map(t => t.uid))
+      markFreeTrialsSyncedD1(db, unsyncedFreeTrials.map(t => t.uid)),
+      markComplimentaryAccessSyncedD1(db, unsyncedComplimentaryAccess.map(c => c.userId)),
+      markComplimentaryAuditLogsSyncedD1(db, unsyncedComplimentaryAudits.map(c => c.id))
     ]);
   }
 
@@ -350,8 +396,195 @@ export async function syncEdgeRecordsWithOwnerFirestore(
     resultsSynced: unsyncedResults.length,
     leaderboardSynced: unsyncedLeaderboard.length,
     auditLogsSynced: unsyncedAudits.length,
-    freeTrialsSynced: unsyncedFreeTrials.length
+    freeTrialsSynced: unsyncedFreeTrials.length,
+    complimentaryAccessSynced: unsyncedComplimentaryAccess.length,
+    complimentaryAuditsSynced: unsyncedComplimentaryAudits.length
   };
+}
+
+const MAX_COMPLIMENTARY_DAYS = 1825;
+
+function parseStrictComplimentaryDays(raw: unknown, fieldName: string): number {
+  const num = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() ? Number(raw) : NaN;
+  if (!Number.isFinite(num) || !Number.isInteger(num) || num < 1 || num > MAX_COMPLIMENTARY_DAYS) {
+    throw new WorkerHttpError(
+      400,
+      'INVALID_DURATION_DAYS',
+      `${fieldName} must be a whole number between 1 and ${MAX_COMPLIMENTARY_DAYS} days.`
+    );
+  }
+  return num;
+}
+
+function buildFirestoreComplimentaryAccessPayload(
+  record: ComplimentaryPackageAccess
+): Record<string, unknown> {
+  return {
+    id: record.id,
+    userId: record.userId,
+    studentName: record.studentName,
+    studentEmail: record.studentEmail,
+    studentPhone: record.studentPhone,
+    packageId: record.packageId,
+    packageNameBn: record.packageNameBn,
+    packageNameEn: record.packageNameEn,
+    status: record.status,
+    durationDays: Math.trunc(record.durationDays),
+    startedAt: new FirestoreTimestampValue(record.startedAt),
+    expiresAt: new FirestoreTimestampValue(record.expiresAt),
+    grantedByUid: record.grantedByUid,
+    grantedByEmail: record.grantedByEmail,
+    grantedAt: new FirestoreTimestampValue(record.grantedAt),
+    updatedAt: new FirestoreTimestampValue(record.updatedAt),
+    revokedAt: record.revokedAt ? new FirestoreTimestampValue(record.revokedAt) : null,
+    revokedByUid: record.revokedByUid ?? null,
+    revokedByEmail: record.revokedByEmail ?? null,
+    revokeReason: record.revokeReason ?? null,
+    notes: record.notes ?? null,
+    source: 'admin_complimentary',
+    isComplimentary: true
+  };
+}
+
+function buildFirestoreComplimentaryAuditPayload(
+  entry: ComplimentaryPackageAuditEntry
+): Record<string, unknown> {
+  return {
+    id: entry.id,
+    userId: entry.userId,
+    studentName: entry.studentName,
+    studentEmail: entry.studentEmail,
+    action: entry.action,
+    packageId: entry.packageId,
+    packageNameBn: entry.packageNameBn,
+    packageNameEn: entry.packageNameEn,
+    previousPackageId: entry.previousPackageId ?? null,
+    durationDays: Math.trunc(entry.durationDays),
+    startedAt: new FirestoreTimestampValue(entry.startedAt),
+    expiresAt: new FirestoreTimestampValue(entry.expiresAt),
+    previousExpiresAt: entry.previousExpiresAt
+      ? new FirestoreTimestampValue(entry.previousExpiresAt)
+      : null,
+    actorUid: entry.actorUid,
+    actorEmail: entry.actorEmail,
+    reason: entry.reason ?? null,
+    notes: entry.notes ?? null,
+    timestamp: new FirestoreTimestampValue(entry.timestamp)
+  };
+}
+
+async function resolveComplimentaryPackageMetaWorker(
+  db: D1Database,
+  ownerClient: FirestoreRestClient,
+  packageId: ComplimentaryCanonicalPackageId
+): Promise<{ nameBn: string; nameEn: string }> {
+  const baseline = INITIAL_PACKAGES.find(p => p.id === packageId);
+  const [fsPkg, d1Pkgs] = await Promise.all([
+    ownerClient.getDocument<Record<string, unknown>>('packages', packageId).catch(() => null),
+    listPackagesCacheD1(db).catch(() => [] as SubscriptionPackage[])
+  ]);
+  const d1Pkg = d1Pkgs.find(p => p.id === packageId);
+  const nameBn =
+    (typeof fsPkg?.nameBn === 'string' && fsPkg.nameBn.trim()) ||
+    d1Pkg?.nameBn ||
+    baseline?.nameBn ||
+    packageId;
+  const nameEn =
+    (typeof fsPkg?.nameEn === 'string' && fsPkg.nameEn.trim()) ||
+    d1Pkg?.nameEn ||
+    baseline?.nameEn ||
+    packageId;
+  return { nameBn, nameEn };
+}
+
+async function resolveRegisteredStudentWorker(
+  db: D1Database,
+  ownerClient: FirestoreRestClient,
+  targetUserId: string
+): Promise<{
+  uid: string;
+  name: string;
+  email: string;
+  phone: string;
+}> {
+  const [fsUser, d1Trial, d1Pay, d1Sub, d1Comp] = await Promise.all([
+    ownerClient.getDocument<Record<string, unknown>>('users', targetUserId).catch(() => null),
+    db
+      .prepare(`SELECT uid, normalized_email FROM edge_free_trials WHERE uid = ?1 LIMIT 1`)
+      .bind(targetUserId)
+      .first<{ uid: string; normalized_email: string }>()
+      .catch(() => null),
+    listPaymentRequestsD1(db, targetUserId).then(list => list[0] || null).catch(() => null),
+    listSubscriptionsD1(db)
+      .then(list => list.find(s => s.userId === targetUserId) || null)
+      .catch(() => null),
+    db
+      .prepare(`SELECT user_id, student_name, student_email, student_phone FROM edge_complimentary_access WHERE user_id = ?1 LIMIT 1`)
+      .bind(targetUserId)
+      .first<{ user_id: string; student_name: string; student_email: string; student_phone: string }>()
+      .catch(() => null)
+  ]);
+
+  if (fsUser) {
+    return {
+      uid: targetUserId,
+      name: String(fsUser.name || fsUser.displayName || d1Pay?.userName || d1Sub?.userName || 'শিক্ষার্থী'),
+      email: String(fsUser.email || d1Trial?.normalized_email || d1Sub?.studentEmail || ''),
+      phone: String(fsUser.phone || d1Pay?.userPhone || d1Sub?.userPhone || '')
+    };
+  }
+
+  if (d1Trial || d1Pay || d1Sub || d1Comp) {
+    return {
+      uid: targetUserId,
+      name: String(d1Comp?.student_name || d1Pay?.userName || d1Sub?.userName || 'শিক্ষার্থী'),
+      email: String(d1Comp?.student_email || d1Trial?.normalized_email || d1Sub?.studentEmail || ''),
+      phone: String(d1Comp?.student_phone || d1Pay?.userPhone || d1Sub?.userPhone || '')
+    };
+  }
+
+  const [fsTrial, fsSubs, fsPays, fsResults] = await Promise.all([
+    ownerClient.getDocument<Record<string, unknown>>('freeTrials', targetUserId).catch(() => null),
+    ownerClient
+      .runQuery<Record<string, unknown>>({
+        collection: 'subscriptions',
+        where: [{ field: 'userId', op: 'EQUAL', value: targetUserId }],
+        limit: 1
+      })
+      .catch(() => [] as Array<Record<string, unknown> & { id: string }>),
+    ownerClient
+      .runQuery<Record<string, unknown>>({
+        collection: 'paymentRequests',
+        where: [{ field: 'userId', op: 'EQUAL', value: targetUserId }],
+        limit: 1
+      })
+      .catch(() => [] as Array<Record<string, unknown> & { id: string }>),
+    ownerClient
+      .runQuery<Record<string, unknown>>({
+        collection: 'examResults',
+        where: [{ field: 'userId', op: 'EQUAL', value: targetUserId }],
+        limit: 1
+      })
+      .catch(() => [] as Array<Record<string, unknown> & { id: string }>)
+  ]);
+
+  if (fsTrial || fsSubs.length > 0 || fsPays.length > 0 || fsResults.length > 0) {
+    const firstSub = fsSubs[0];
+    const firstPay = fsPays[0];
+    const firstRes = fsResults[0];
+    return {
+      uid: targetUserId,
+      name: String(firstPay?.userName || firstSub?.userName || firstRes?.userName || 'শিক্ষার্থী'),
+      email: String(firstSub?.studentEmail || fsTrial?.normalizedEmail || ''),
+      phone: String(firstPay?.userPhone || firstSub?.userPhone || '')
+    };
+  }
+
+  throw new WorkerHttpError(
+    404,
+    'STUDENT_NOT_FOUND',
+    'Registered student account not found for this userId.'
+  );
 }
 
 async function readOwnerPaymentRequestSafely(
@@ -1386,8 +1619,9 @@ export async function handlePaymentsAndAdminRoutes(
     }
 
     const userClient = firestoreClient.withToken(authUser.idToken);
-    const [subStatus, freeTrial] = await Promise.all([
+    const [subStatus, complimentaryAccess, freeTrial] = await Promise.all([
       checkUserHasActiveSubscriptionKeyless(db, userClient, requestedUserId, nowMs),
+      getComplimentaryAccessForUserKeyless(db, userClient, requestedUserId, nowMs),
       requestedUserId === authUser.uid
         ? getFreeTrialStatusKeyless(db, userClient, authUser, env, nowMs)
         : Promise.resolve(undefined)
@@ -1399,6 +1633,7 @@ export async function handlePaymentsAndAdminRoutes(
           hasActiveSubscription: false,
           status: subStatus.active ? 'pro' : 'free',
           activeSubscription: null,
+          complimentaryAccess,
           ...(freeTrial ? { freeTrial } : {})
         }
       };
@@ -1416,6 +1651,7 @@ export async function handlePaymentsAndAdminRoutes(
         status: 'pro',
         activeSubscription: subStatus.activeSubscription,
         daysRemaining,
+        complimentaryAccess,
         ...(freeTrial ? { freeTrial } : {})
       }
     };
@@ -1497,6 +1733,800 @@ export async function handlePaymentsAndAdminRoutes(
 
     mapped.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     return { status: 200, payload: { subscriptions: mapped } };
+  }
+
+  // ---------------------------------------------------------
+  // 3B. OWNER ADMIN STUDENT SEARCH & COMPLIMENTARY PACKAGE ACCESS
+  // ---------------------------------------------------------
+  if (pathname === '/api/admin/students/search' && method === 'GET') {
+    const authUser = await authenticateFirebaseRequest(ctx.request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    assertOwnerAdmin(authUser, env);
+
+    const ownerUid = resolveEffectiveOwnerAdmin(env).ownerUid;
+    const ownerClient = firestoreClient.withToken(authUser.idToken);
+    const rawQuery = (ctx.url.searchParams.get('q') || '').trim().toLowerCase();
+    const rawLimit = Number(ctx.url.searchParams.get('limit') || '50');
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(200, Math.floor(rawLimit)) : 50;
+
+    const [
+      fsUsers,
+      fsSubs,
+      d1Subs,
+      fsComp,
+      d1Comp,
+      fsTrials,
+      d1Trials,
+      d1Payments
+    ] = await Promise.all([
+      ownerClient
+        .listDocuments<Record<string, unknown>>('users', {
+          pageSize: 500,
+          maxPages: 10,
+          fallbackToRunQueryOn403: true
+        })
+        .catch(() => [] as Array<Record<string, unknown> & { id: string }>),
+      ownerClient
+        .listDocuments<Record<string, unknown>>('subscriptions', {
+          pageSize: 500,
+          maxPages: 10,
+          fallbackToRunQueryOn403: true
+        })
+        .catch(() => [] as Array<Record<string, unknown> & { id: string }>),
+      listSubscriptionsD1(db).catch(() => [] as UserSubscription[]),
+      ownerClient
+        .listDocuments<Record<string, unknown>>('complimentaryAccess', {
+          pageSize: 500,
+          maxPages: 5,
+          fallbackToRunQueryOn403: true
+        })
+        .catch(() => [] as Array<Record<string, unknown> & { id: string }>),
+      listComplimentaryAccessD1(db, nowMs, 500).catch(() => [] as ComplimentaryPackageAccess[]),
+      ownerClient
+        .listDocuments<Record<string, unknown>>('freeTrials', {
+          pageSize: 500,
+          maxPages: 5,
+          fallbackToRunQueryOn403: true
+        })
+        .catch(() => [] as Array<Record<string, unknown> & { id: string }>),
+      listFreeTrialsD1(db, nowMs, 500).catch(() => [] as Array<{ uid: string; normalizedEmail: string; access: FreeTrialAccess }>),
+      listPaymentRequestsD1(db).catch(() => [] as PaymentRequest[])
+    ]);
+
+    const studentMap = new Map<string, AdminStudentSearchItem>();
+    const upsertStudentSeed = (uid: string, seed: Partial<AdminStudentSearchItem>) => {
+      const cleanUid = uid.trim();
+      if (!cleanUid || cleanUid === ownerUid) return;
+      const existing = studentMap.get(cleanUid);
+      if (!existing) {
+        studentMap.set(cleanUid, {
+          uid: cleanUid,
+          name: seed.name || 'শিক্ষার্থী',
+          email: seed.email || '',
+          phone: seed.phone || '',
+          createdAt: seed.createdAt,
+          paidSubscription: seed.paidSubscription ?? null,
+          complimentaryAccess: seed.complimentaryAccess ?? null,
+          freeTrial: seed.freeTrial ?? null,
+          effectiveTier: 'free'
+        });
+      } else {
+        if (seed.name && (!existing.name || existing.name === 'শিক্ষার্থী')) existing.name = seed.name;
+        if (seed.email && !existing.email) existing.email = seed.email;
+        if (seed.phone && !existing.phone) existing.phone = seed.phone;
+        if (seed.createdAt && !existing.createdAt) existing.createdAt = seed.createdAt;
+        if (seed.paidSubscription) existing.paidSubscription = seed.paidSubscription;
+        if (seed.complimentaryAccess) existing.complimentaryAccess = seed.complimentaryAccess;
+        if (seed.freeTrial) existing.freeTrial = seed.freeTrial;
+      }
+    };
+
+    for (const u of fsUsers) {
+      if (u.id === ownerUid) continue;
+      upsertStudentSeed(u.id, {
+        name: String(u.name || u.displayName || 'শিক্ষার্থী'),
+        email: String(u.email || ''),
+        phone: String(u.phone || ''),
+        createdAt: timestampToIso(u.createdAt) || (typeof u.createdAt === 'string' ? u.createdAt : undefined)
+      });
+    }
+
+    for (const p of d1Payments) {
+      if (!p.userId) continue;
+      upsertStudentSeed(p.userId, {
+        name: p.userName || 'শিক্ষার্থী',
+        phone: p.userPhone || ''
+      });
+    }
+
+    // Merge subscriptions -> keep highest-expiry active paid subscription per student
+    const subMerged = new Map<string, UserSubscription>();
+    for (const s of d1Subs) subMerged.set(s.id, s);
+    for (const raw of fsSubs) {
+      const norm = normalizeSubscriptionDoc(raw, raw.id);
+      if (norm) subMerged.set(norm.id, norm);
+    }
+    for (const sub of subMerged.values()) {
+      if (!sub.userId || sub.userId === ownerUid) continue;
+      const expMs = Date.parse(sub.expiresAt);
+      const isActivePaid = sub.status === 'active' && Number.isFinite(expMs) && expMs > nowMs;
+      upsertStudentSeed(sub.userId, {
+        name: sub.userName || 'শিক্ষার্থী',
+        email: sub.studentEmail || '',
+        phone: sub.userPhone || ''
+      });
+      if (isActivePaid) {
+        const entry = studentMap.get(sub.userId);
+        if (entry) {
+          const prevExp = entry.paidSubscription ? Date.parse(entry.paidSubscription.expiresAt) : 0;
+          if (!entry.paidSubscription || expMs > prevExp) {
+            entry.paidSubscription = sub;
+          }
+        }
+      }
+    }
+
+    // Merge free trials
+    for (const t of fsTrials) {
+      const expIso = timestampToIso(t.expiresAt);
+      const actIso = timestampToIso(t.activatedAt) || expIso;
+      const regIso = timestampToIso(t.registeredAt) || actIso;
+      if (expIso && actIso && regIso) {
+        const expMs = Date.parse(expIso);
+        const granted = t.trialGranted !== false;
+        const isActive = granted && Number.isFinite(expMs) && expMs > nowMs;
+        upsertStudentSeed(t.id, {
+          email: typeof t.normalizedEmail === 'string' ? t.normalizedEmail : '',
+          freeTrial: {
+            eligible: isActive,
+            status: !granted ? 'ineligible' : isActive ? 'active' : 'expired',
+            trialGranted: granted,
+            registeredAt: regIso,
+            activatedAt: actIso,
+            expiresAt: expIso,
+            durationHours: 72,
+            remainingMs: isActive ? Math.max(0, expMs - nowMs) : 0,
+            isExpired: !isActive,
+            denialReason: typeof t.denialReason === 'string' ? t.denialReason : null
+          }
+        });
+      }
+    }
+    for (const t of d1Trials) {
+      upsertStudentSeed(t.uid, {
+        email: t.normalizedEmail || '',
+        freeTrial: t.access
+      });
+    }
+
+    // Merge complimentary access
+    for (const c of d1Comp) {
+      upsertStudentSeed(c.userId, {
+        name: c.studentName || 'শিক্ষার্থী',
+        email: c.studentEmail || '',
+        phone: c.studentPhone || '',
+        complimentaryAccess: c
+      });
+    }
+    for (const raw of fsComp) {
+      const norm = normalizeComplimentaryAccessDoc(raw, raw.id, nowMs);
+      if (norm) {
+        upsertStudentSeed(norm.userId, {
+          name: norm.studentName || 'শিক্ষার্থী',
+          email: norm.studentEmail || '',
+          phone: norm.studentPhone || '',
+          complimentaryAccess: norm
+        });
+      }
+    }
+
+    let students = Array.from(studentMap.values()).map(s => {
+      const hasPaid = Boolean(
+        s.paidSubscription &&
+          s.paidSubscription.status === 'active' &&
+          Date.parse(s.paidSubscription.expiresAt) > nowMs
+      );
+      const hasComp = isComplimentaryAccessActive(s.complimentaryAccess, nowMs);
+      const hasTrial = Boolean(
+        s.freeTrial &&
+          s.freeTrial.status === 'active' &&
+          s.freeTrial.trialGranted !== false &&
+          s.freeTrial.expiresAt &&
+          Date.parse(s.freeTrial.expiresAt) > nowMs
+      );
+      return {
+        ...s,
+        effectiveTier: hasPaid
+          ? ('paid' as const)
+          : hasComp
+          ? ('complimentary' as const)
+          : hasTrial
+          ? ('free_trial' as const)
+          : ('free' as const)
+      };
+    });
+
+    if (rawQuery) {
+      students = students.filter(s => {
+        const hay = `${s.uid} ${s.name} ${s.email} ${s.phone}`.toLowerCase();
+        return hay.includes(rawQuery);
+      });
+    }
+
+    students.sort((a, b) => {
+      const rank = (t: AdminStudentSearchItem['effectiveTier']) =>
+        t === 'complimentary' ? 0 : t === 'paid' ? 1 : t === 'free_trial' ? 2 : 3;
+      const diff = rank(a.effectiveTier) - rank(b.effectiveTier);
+      if (diff !== 0) return diff;
+      return (a.name || a.email || a.uid).localeCompare(b.name || b.email || b.uid);
+    });
+
+    return {
+      status: 200,
+      payload: {
+        students: students.slice(0, limit),
+        total: students.length
+      }
+    };
+  }
+
+  if (pathname === '/api/admin/complimentary-access' && method === 'GET') {
+    const authUser = await authenticateFirebaseRequest(ctx.request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    assertOwnerAdmin(authUser, env);
+
+    const filterUserId = (ctx.url.searchParams.get('userId') || '').trim();
+    const ownerClient = firestoreClient.withToken(authUser.idToken);
+
+    const [fsRecords, d1Records, fsAudits, d1Audits] = await Promise.all([
+      ownerClient
+        .listDocuments<Record<string, unknown>>('complimentaryAccess', {
+          pageSize: 500,
+          maxPages: 5,
+          fallbackToRunQueryOn403: true
+        })
+        .catch(() => [] as Array<Record<string, unknown> & { id: string }>),
+      listComplimentaryAccessD1(db, nowMs, 500).catch(() => [] as ComplimentaryPackageAccess[]),
+      ownerClient
+        .listDocuments<Record<string, unknown>>('complimentaryAuditLogs', {
+          pageSize: 500,
+          maxPages: 5,
+          fallbackToRunQueryOn403: true
+        })
+        .catch(() => [] as Array<Record<string, unknown> & { id: string }>),
+      listComplimentaryAuditLogsD1(db, {
+        ...(filterUserId ? { userId: filterUserId } : {}),
+        limit: 300
+      }).catch(() => [] as ComplimentaryPackageAuditEntry[])
+    ]);
+
+    const recordMap = new Map<string, ComplimentaryPackageAccess>();
+    for (const r of d1Records) {
+      recordMap.set(r.userId, r);
+    }
+    for (const raw of fsRecords) {
+      const norm = normalizeComplimentaryAccessDoc(raw, raw.id, nowMs);
+      if (norm) {
+        const prev = recordMap.get(norm.userId);
+        if (!prev || Date.parse(norm.updatedAt) >= Date.parse(prev.updatedAt)) {
+          recordMap.set(norm.userId, norm);
+        }
+      }
+    }
+
+    let records = Array.from(recordMap.values());
+    if (filterUserId) {
+      records = records.filter(r => r.userId === filterUserId);
+    }
+    records.sort((a, b) => {
+      if (a.status === 'active' && b.status !== 'active') return -1;
+      if (a.status !== 'active' && b.status === 'active') return 1;
+      return Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+    });
+
+    const auditMap = new Map<string, ComplimentaryPackageAuditEntry>();
+    for (const log of d1Audits) {
+      auditMap.set(log.id, log);
+    }
+    for (const raw of fsAudits) {
+      const id = String(raw.id || '').trim();
+      const userId = String(raw.userId || '').trim();
+      const pkgId = String(raw.packageId || '').trim();
+      const action = String(raw.action || '').trim() as ComplimentaryPackageAuditEntry['action'];
+      if (!id || !userId || !isCanonicalComplimentaryPackageId(pkgId)) continue;
+      if (!['GRANT', 'REPLACE', 'EXTEND', 'REVOKE'].includes(action)) continue;
+      auditMap.set(id, {
+        id,
+        userId,
+        studentName: String(raw.studentName || ''),
+        studentEmail: String(raw.studentEmail || ''),
+        action,
+        packageId: pkgId,
+        packageNameBn: String(raw.packageNameBn || pkgId),
+        packageNameEn: String(raw.packageNameEn || pkgId),
+        previousPackageId: isCanonicalComplimentaryPackageId(raw.previousPackageId)
+          ? raw.previousPackageId
+          : null,
+        durationDays: Math.max(1, Number(raw.durationDays || 1)),
+        startedAt: timestampToIso(raw.startedAt) || String(raw.startedAt || nowIso),
+        expiresAt: timestampToIso(raw.expiresAt) || String(raw.expiresAt || nowIso),
+        previousExpiresAt: raw.previousExpiresAt
+          ? timestampToIso(raw.previousExpiresAt) || String(raw.previousExpiresAt)
+          : null,
+        actorUid: String(raw.actorUid || ''),
+        actorEmail: String(raw.actorEmail || ''),
+        reason: typeof raw.reason === 'string' ? raw.reason : null,
+        notes: typeof raw.notes === 'string' ? raw.notes : null,
+        timestamp: timestampToIso(raw.timestamp) || String(raw.timestamp || nowIso)
+      });
+    }
+
+    let auditLogs = Array.from(auditMap.values());
+    if (filterUserId) {
+      auditLogs = auditLogs.filter(a => a.userId === filterUserId);
+    }
+    auditLogs.sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+
+    return {
+      status: 200,
+      payload: {
+        records,
+        auditLogs: auditLogs.slice(0, 300)
+      }
+    };
+  }
+
+  if (pathname === '/api/admin/complimentary-access/grant' && method === 'POST') {
+    const authUser = await authenticateFirebaseRequest(ctx.request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    assertOwnerAdmin(authUser, env);
+
+    const body = await parsePhase3JsonBody(ctx.request);
+    const targetUserId = typeof body.userId === 'string' ? body.userId.trim() : '';
+    const packageId = typeof body.packageId === 'string' ? body.packageId.trim() : '';
+    const mode = body.mode === 'replace' ? 'replace' : 'grant';
+    const notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 500) : '';
+
+    if (!targetUserId || targetUserId.length > 128) {
+      throw new WorkerHttpError(400, 'INVALID_USER_ID', 'Valid student userId is required.');
+    }
+    if (
+      targetUserId === authUser.uid ||
+      targetUserId === resolveEffectiveOwnerAdmin(env).ownerUid
+    ) {
+      throw new WorkerHttpError(
+        400,
+        'CANNOT_GRANT_TO_OWNER',
+        'Complimentary student access cannot be assigned to the Owner Admin account.'
+      );
+    }
+    if (!isCanonicalComplimentaryPackageId(packageId)) {
+      throw new WorkerHttpError(
+        400,
+        'INVALID_COMPLIMENTARY_PACKAGE',
+        'Package must be one of pkg_pro_mock, pkg_monthly, pkg_long_course, or pkg_exam_pass.'
+      );
+    }
+    const durationDays = parseStrictComplimentaryDays(body.durationDays, 'durationDays');
+
+    const ownerClient = firestoreClient.withToken(authUser.idToken);
+    const [student, pkgMeta, existingFs, existingD1] = await Promise.all([
+      resolveRegisteredStudentWorker(db, ownerClient, targetUserId),
+      resolveComplimentaryPackageMetaWorker(db, ownerClient, packageId),
+      ownerClient.getDocument<Record<string, unknown>>('complimentaryAccess', targetUserId).catch(() => null),
+      getComplimentaryAccessForUserKeyless(db, ownerClient, targetUserId, nowMs).catch(() => null)
+    ]);
+
+    const existing = existingFs
+      ? normalizeComplimentaryAccessDoc(existingFs, targetUserId, nowMs)
+      : existingD1;
+
+    if (isComplimentaryAccessActive(existing, nowMs) && mode !== 'replace') {
+      return {
+        status: 409,
+        payload: {
+          error: 'DUPLICATE_COMPLIMENTARY_ACCESS',
+          message:
+            'This student already has an active complimentary package. Choose Replace or Extend instead.',
+          existingAccess: existing
+        }
+      };
+    }
+
+    const startedAt = nowIso;
+    const expiresAt = new Date(nowMs + durationDays * 24 * 60 * 60 * 1000).toISOString();
+    const record: ComplimentaryPackageAccess = {
+      id: targetUserId,
+      userId: targetUserId,
+      studentName: student.name,
+      studentEmail: student.email,
+      studentPhone: student.phone,
+      packageId,
+      packageNameBn: pkgMeta.nameBn,
+      packageNameEn: pkgMeta.nameEn,
+      status: 'active',
+      durationDays,
+      startedAt,
+      expiresAt,
+      grantedByUid: authUser.uid,
+      grantedByEmail: authUser.email || '',
+      grantedAt: nowIso,
+      updatedAt: nowIso,
+      revokedAt: null,
+      revokedByUid: null,
+      revokedByEmail: null,
+      revokeReason: null,
+      notes: notes || null,
+      source: 'admin_complimentary',
+      isComplimentary: true
+    };
+
+    const action = existing && existing.status === 'active' ? ('REPLACE' as const) : ('GRANT' as const);
+    const compAuditId = `comp_log_${nowMs}_${Math.random().toString(36).slice(2, 8)}`;
+    const auditEntry: ComplimentaryPackageAuditEntry = {
+      id: compAuditId,
+      userId: targetUserId,
+      studentName: student.name,
+      studentEmail: student.email,
+      action,
+      packageId,
+      packageNameBn: pkgMeta.nameBn,
+      packageNameEn: pkgMeta.nameEn,
+      previousPackageId: existing?.packageId ?? null,
+      durationDays,
+      startedAt,
+      expiresAt,
+      previousExpiresAt: existing?.expiresAt ?? null,
+      actorUid: authUser.uid,
+      actorEmail: authUser.email || '',
+      reason: action === 'REPLACE' ? 'Admin replaced active complimentary package' : null,
+      notes: notes || null,
+      timestamp: nowIso
+    };
+
+    const generalAuditId = makeAuditId(nowMs);
+    const generalAudit: AuditLog = {
+      id: generalAuditId,
+      userId: authUser.uid,
+      userName: authUser.email || 'Owner Admin',
+      action: action === 'REPLACE' ? 'COMPLIMENTARY_PACKAGE_REPLACED' : 'COMPLIMENTARY_PACKAGE_GRANTED',
+      details: `${action === 'REPLACE' ? 'Replaced' : 'Granted'} complimentary ${packageId} for ${student.name} (${targetUserId}) for ${durationDays} days until ${expiresAt}.`,
+      timestamp: nowIso
+    };
+
+    await ownerClient.commitWrites([
+      {
+        type: 'set',
+        collection: 'complimentaryAccess',
+        docId: targetUserId,
+        data: buildFirestoreComplimentaryAccessPayload(record),
+        merge: false
+      },
+      {
+        type: 'set',
+        collection: 'complimentaryAuditLogs',
+        docId: compAuditId,
+        data: buildFirestoreComplimentaryAuditPayload(auditEntry)
+      },
+      {
+        type: 'set',
+        collection: 'auditLogs',
+        docId: generalAuditId,
+        data: { ...generalAudit }
+      }
+    ]);
+
+    await Promise.all([
+      upsertComplimentaryAccessD1(db, record, true),
+      insertComplimentaryAuditLogD1(db, auditEntry, true),
+      writeAuditLogD1(db, generalAudit, true)
+    ]);
+
+    return {
+      status: 200,
+      payload: {
+        success: true,
+        action,
+        complimentaryAccess: record,
+        auditEntry
+      }
+    };
+  }
+
+  if (pathname === '/api/admin/complimentary-access/extend' && method === 'POST') {
+    const authUser = await authenticateFirebaseRequest(ctx.request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    assertOwnerAdmin(authUser, env);
+
+    const body = await parsePhase3JsonBody(ctx.request);
+    const targetUserId = typeof body.userId === 'string' ? body.userId.trim() : '';
+    const requestedPkg = typeof body.packageId === 'string' ? body.packageId.trim() : '';
+    const notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 500) : '';
+
+    if (!targetUserId) {
+      throw new WorkerHttpError(400, 'INVALID_USER_ID', 'Valid student userId is required.');
+    }
+    if (requestedPkg && !isCanonicalComplimentaryPackageId(requestedPkg)) {
+      throw new WorkerHttpError(
+        400,
+        'INVALID_COMPLIMENTARY_PACKAGE',
+        'Package must be one of pkg_pro_mock, pkg_monthly, pkg_long_course, or pkg_exam_pass.'
+      );
+    }
+    const additionalDays = parseStrictComplimentaryDays(body.additionalDays, 'additionalDays');
+
+    const ownerClient = firestoreClient.withToken(authUser.idToken);
+    const [existingFs, existingD1] = await Promise.all([
+      ownerClient.getDocument<Record<string, unknown>>('complimentaryAccess', targetUserId).catch(() => null),
+      getComplimentaryAccessForUserKeyless(db, ownerClient, targetUserId, nowMs).catch(() => null)
+    ]);
+    const existing = existingFs
+      ? normalizeComplimentaryAccessDoc(existingFs, targetUserId, nowMs)
+      : existingD1;
+
+    if (!existing) {
+      throw new WorkerHttpError(
+        404,
+        'COMPLIMENTARY_ACCESS_NOT_FOUND',
+        'No complimentary access record exists for this student.'
+      );
+    }
+    if (existing.status === 'revoked') {
+      throw new WorkerHttpError(
+        409,
+        'COMPLIMENTARY_ACCESS_REVOKED',
+        'Revoked complimentary access cannot be extended. Grant a fresh complimentary package instead.'
+      );
+    }
+
+    const nextPackageId: ComplimentaryCanonicalPackageId = isCanonicalComplimentaryPackageId(requestedPkg)
+      ? requestedPkg
+      : existing.packageId;
+    const pkgMeta = await resolveComplimentaryPackageMetaWorker(db, ownerClient, nextPackageId);
+
+    const prevExpMs = Date.parse(existing.expiresAt);
+    const baseMs = Number.isFinite(prevExpMs) ? Math.max(nowMs, prevExpMs) : nowMs;
+    const nextExpMs = baseMs + additionalDays * 24 * 60 * 60 * 1000;
+    const startedMs = Date.parse(existing.startedAt);
+    const totalDurationDays = Math.max(
+      1,
+      Math.ceil((nextExpMs - (Number.isFinite(startedMs) ? startedMs : nowMs)) / (1000 * 60 * 60 * 24))
+    );
+    if (totalDurationDays > MAX_COMPLIMENTARY_DAYS) {
+      throw new WorkerHttpError(
+        400,
+        'DURATION_LIMIT_EXCEEDED',
+        `Total complimentary duration cannot exceed ${MAX_COMPLIMENTARY_DAYS} days.`
+      );
+    }
+
+    const expiresAt = new Date(nextExpMs).toISOString();
+    const updated: ComplimentaryPackageAccess = {
+      ...existing,
+      packageId: nextPackageId,
+      packageNameBn: pkgMeta.nameBn,
+      packageNameEn: pkgMeta.nameEn,
+      status: 'active',
+      durationDays: totalDurationDays,
+      expiresAt,
+      updatedAt: nowIso,
+      revokedAt: null,
+      revokedByUid: null,
+      revokedByEmail: null,
+      revokeReason: null,
+      notes: notes || existing.notes || null
+    };
+
+    const compAuditId = `comp_log_${nowMs}_${Math.random().toString(36).slice(2, 8)}`;
+    const auditEntry: ComplimentaryPackageAuditEntry = {
+      id: compAuditId,
+      userId: targetUserId,
+      studentName: updated.studentName,
+      studentEmail: updated.studentEmail,
+      action: 'EXTEND',
+      packageId: nextPackageId,
+      packageNameBn: pkgMeta.nameBn,
+      packageNameEn: pkgMeta.nameEn,
+      previousPackageId: existing.packageId,
+      durationDays: additionalDays,
+      startedAt: updated.startedAt,
+      expiresAt,
+      previousExpiresAt: existing.expiresAt,
+      actorUid: authUser.uid,
+      actorEmail: authUser.email || '',
+      reason: null,
+      notes: notes || null,
+      timestamp: nowIso
+    };
+
+    const generalAuditId = makeAuditId(nowMs);
+    const generalAudit: AuditLog = {
+      id: generalAuditId,
+      userId: authUser.uid,
+      userName: authUser.email || 'Owner Admin',
+      action: 'COMPLIMENTARY_PACKAGE_EXTENDED',
+      details: `Extended complimentary ${nextPackageId} for ${updated.studentName} (${targetUserId}) by ${additionalDays} days until ${expiresAt}.`,
+      timestamp: nowIso
+    };
+
+    await ownerClient.commitWrites([
+      {
+        type: 'set',
+        collection: 'complimentaryAccess',
+        docId: targetUserId,
+        data: buildFirestoreComplimentaryAccessPayload(updated),
+        merge: false
+      },
+      {
+        type: 'set',
+        collection: 'complimentaryAuditLogs',
+        docId: compAuditId,
+        data: buildFirestoreComplimentaryAuditPayload(auditEntry)
+      },
+      {
+        type: 'set',
+        collection: 'auditLogs',
+        docId: generalAuditId,
+        data: { ...generalAudit }
+      }
+    ]);
+
+    await Promise.all([
+      upsertComplimentaryAccessD1(db, updated, true),
+      insertComplimentaryAuditLogD1(db, auditEntry, true),
+      writeAuditLogD1(db, generalAudit, true)
+    ]);
+
+    return {
+      status: 200,
+      payload: {
+        success: true,
+        complimentaryAccess: updated,
+        auditEntry
+      }
+    };
+  }
+
+  if (pathname === '/api/admin/complimentary-access/revoke' && method === 'POST') {
+    const authUser = await authenticateFirebaseRequest(ctx.request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    assertOwnerAdmin(authUser, env);
+
+    const body = await parsePhase3JsonBody(ctx.request);
+    const targetUserId = typeof body.userId === 'string' ? body.userId.trim() : '';
+    const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 500) : '';
+
+    if (!targetUserId) {
+      throw new WorkerHttpError(400, 'INVALID_USER_ID', 'Valid student userId is required.');
+    }
+
+    const ownerClient = firestoreClient.withToken(authUser.idToken);
+    const [existingFs, existingD1] = await Promise.all([
+      ownerClient.getDocument<Record<string, unknown>>('complimentaryAccess', targetUserId).catch(() => null),
+      getComplimentaryAccessForUserKeyless(db, ownerClient, targetUserId, nowMs).catch(() => null)
+    ]);
+    const existing = existingFs
+      ? normalizeComplimentaryAccessDoc(existingFs, targetUserId, nowMs)
+      : existingD1;
+
+    if (!existing) {
+      throw new WorkerHttpError(
+        404,
+        'COMPLIMENTARY_ACCESS_NOT_FOUND',
+        'No complimentary access record exists for this student.'
+      );
+    }
+    if (existing.status === 'revoked') {
+      throw new WorkerHttpError(
+        409,
+        'ALREADY_REVOKED',
+        'This complimentary package access is already revoked.'
+      );
+    }
+
+    const revoked: ComplimentaryPackageAccess = {
+      ...existing,
+      status: 'revoked',
+      updatedAt: nowIso,
+      revokedAt: nowIso,
+      revokedByUid: authUser.uid,
+      revokedByEmail: authUser.email || '',
+      revokeReason: reason || 'Revoked by Owner Admin'
+    };
+
+    const compAuditId = `comp_log_${nowMs}_${Math.random().toString(36).slice(2, 8)}`;
+    const auditEntry: ComplimentaryPackageAuditEntry = {
+      id: compAuditId,
+      userId: targetUserId,
+      studentName: revoked.studentName,
+      studentEmail: revoked.studentEmail,
+      action: 'REVOKE',
+      packageId: revoked.packageId,
+      packageNameBn: revoked.packageNameBn,
+      packageNameEn: revoked.packageNameEn,
+      previousPackageId: revoked.packageId,
+      durationDays: revoked.durationDays,
+      startedAt: revoked.startedAt,
+      expiresAt: revoked.expiresAt,
+      previousExpiresAt: existing.expiresAt,
+      actorUid: authUser.uid,
+      actorEmail: authUser.email || '',
+      reason: revoked.revokeReason || null,
+      notes: null,
+      timestamp: nowIso
+    };
+
+    const generalAuditId = makeAuditId(nowMs);
+    const generalAudit: AuditLog = {
+      id: generalAuditId,
+      userId: authUser.uid,
+      userName: authUser.email || 'Owner Admin',
+      action: 'COMPLIMENTARY_PACKAGE_REVOKED',
+      details: `Revoked complimentary ${revoked.packageId} for ${revoked.studentName} (${targetUserId}). Reason: ${revoked.revokeReason}`,
+      timestamp: nowIso
+    };
+
+    await ownerClient.commitWrites([
+      {
+        type: 'set',
+        collection: 'complimentaryAccess',
+        docId: targetUserId,
+        data: buildFirestoreComplimentaryAccessPayload(revoked),
+        merge: false
+      },
+      {
+        type: 'set',
+        collection: 'complimentaryAuditLogs',
+        docId: compAuditId,
+        data: buildFirestoreComplimentaryAuditPayload(auditEntry)
+      },
+      {
+        type: 'set',
+        collection: 'auditLogs',
+        docId: generalAuditId,
+        data: { ...generalAudit }
+      }
+    ]);
+
+    await Promise.all([
+      upsertComplimentaryAccessD1(db, revoked, true),
+      insertComplimentaryAuditLogD1(db, auditEntry, true),
+      writeAuditLogD1(db, generalAudit, true)
+    ]);
+
+    return {
+      status: 200,
+      payload: {
+        success: true,
+        complimentaryAccess: revoked,
+        auditEntry
+      }
+    };
   }
 
   // ---------------------------------------------------------

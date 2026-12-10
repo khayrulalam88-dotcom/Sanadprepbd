@@ -30,7 +30,12 @@ import type {
   AdminNotice,
   NoticeAudienceType,
   NoticeCategory,
-  NoticeStatus
+  NoticeStatus,
+  ComplimentaryCanonicalPackageId,
+  ComplimentaryPackageAccess,
+  ComplimentaryPackageAuditEntry,
+  AdminStudentSearchItem,
+  FreeTrialAccess
 } from './src/types/index.ts';
 import { INITIAL_PACKAGES } from './src/data/initialPackages.ts';
 import { INITIAL_SUBJECTS } from './src/data/mockData.ts';
@@ -38,7 +43,9 @@ import { INITIAL_EXAMS, SUBJECT_PRACTICE_TESTS } from './src/data/initialExams.t
 import { mergeDefaultSubjectTimedExams } from './src/lib/subjectTimedExams.ts';
 import {
   getPackageAccessDenialMessage,
-  hasPackageCapability
+  hasPackageCapability,
+  isCanonicalComplimentaryPackageId,
+  isComplimentaryAccessActive
 } from './src/utils/packageAccess.ts';
 import {
   computeEffectivePackagePrice,
@@ -70,6 +77,8 @@ import {
   consumeRateLimit,
   resolveWorkspacePath,
   checkUserHasActiveSubscription,
+  getComplimentaryAccessForUserExpress,
+  normalizeComplimentaryAccessDocExpress,
   getFreeTrialStatusExpress,
   provisionOrGetFreeTrialExpress,
   resolveExpressPackageAccess,
@@ -1584,7 +1593,7 @@ export function createSanadPrepApp(options?: {
         mirror.userActiveSessions[userId] = sessionId;
       }
 
-      const [subStatus, freeTrial] = await Promise.all([
+      const [subStatus, complimentaryAccess, freeTrial] = await Promise.all([
         checkUserHasActiveSubscription(
           userId,
           mirror,
@@ -1592,6 +1601,13 @@ export function createSanadPrepApp(options?: {
           allowMemoryFallback,
           useFirestore()
         ),
+        getComplimentaryAccessForUserExpress({
+          uid: userId,
+          mirror,
+          db,
+          allowMemoryFallback,
+          useFirestoreDb: useFirestore()
+        }),
         provisionOrGetFreeTrialExpress({
           uid: userId,
           email: userEmail,
@@ -1608,6 +1624,7 @@ export function createSanadPrepApp(options?: {
         sessionId,
         session: newSession,
         activeSubscription: subStatus.activeSubscription,
+        complimentaryAccess,
         freeTrial
       });
     } catch (err) {
@@ -1618,7 +1635,7 @@ export function createSanadPrepApp(options?: {
   app.get('/api/auth/session/status', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {
     try {
       const uid = req.authUser!.uid;
-      const [subStatus, freeTrial] = await Promise.all([
+      const [subStatus, complimentaryAccess, freeTrial] = await Promise.all([
         checkUserHasActiveSubscription(
           uid,
           mirror,
@@ -1626,6 +1643,13 @@ export function createSanadPrepApp(options?: {
           allowMemoryFallback,
           useFirestore()
         ),
+        getComplimentaryAccessForUserExpress({
+          uid,
+          mirror,
+          db,
+          allowMemoryFallback,
+          useFirestoreDb: useFirestore()
+        }),
         getFreeTrialStatusExpress({
           uid,
           isOwner: isOwnerUser(req.authUser),
@@ -1639,6 +1663,7 @@ export function createSanadPrepApp(options?: {
         active: true,
         session: req.session || null,
         activeSubscription: subStatus.activeSubscription,
+        complimentaryAccess,
         freeTrial
       });
     } catch (err) {
@@ -3985,7 +4010,7 @@ export function createSanadPrepApp(options?: {
         return res.status(403).json({ error: 'FORBIDDEN', message: 'Cannot access another user subscription.' });
       }
       const requestedUid = String(userId);
-      const [subStatus, freeTrial] = await Promise.all([
+      const [subStatus, complimentaryAccess, freeTrial] = await Promise.all([
         checkUserHasActiveSubscription(
           requestedUid,
           mirror,
@@ -3993,6 +4018,13 @@ export function createSanadPrepApp(options?: {
           allowMemoryFallback,
           useFirestore()
         ),
+        getComplimentaryAccessForUserExpress({
+          uid: requestedUid,
+          mirror,
+          db,
+          allowMemoryFallback,
+          useFirestoreDb: useFirestore()
+        }),
         requestedUid === req.authUser!.uid
           ? getFreeTrialStatusExpress({
               uid: requestedUid,
@@ -4009,6 +4041,7 @@ export function createSanadPrepApp(options?: {
           hasActiveSubscription: false,
           status: subStatus.active ? 'pro' : 'free',
           activeSubscription: null,
+          complimentaryAccess,
           ...(freeTrial ? { freeTrial } : {})
         });
       }
@@ -4021,10 +4054,819 @@ export function createSanadPrepApp(options?: {
         status: 'pro',
         activeSubscription: subStatus.activeSubscription,
         daysRemaining,
+        complimentaryAccess,
         ...(freeTrial ? { freeTrial } : {})
       });
     } catch (err) {
       return sendRouteError(res, 'GET /api/subscriptions/active/:userId', err);
+    }
+  });
+
+  // ---------------------------------------------------------
+  // OWNER ADMIN STUDENT SEARCH & COMPLIMENTARY PACKAGE ACCESS
+  // ---------------------------------------------------------
+  const MAX_COMPLIMENTARY_DAYS_EXPRESS = 1825;
+
+  const parseComplimentaryDaysExpress = (raw: unknown, fieldName: string): number => {
+    const num = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() ? Number(raw) : NaN;
+    if (!Number.isFinite(num) || !Number.isInteger(num) || num < 1 || num > MAX_COMPLIMENTARY_DAYS_EXPRESS) {
+      throw new HttpError(
+        400,
+        'INVALID_DURATION_DAYS',
+        `${fieldName} must be a whole number between 1 and ${MAX_COMPLIMENTARY_DAYS_EXPRESS} days.`
+      );
+    }
+    return num;
+  };
+
+  const resolveComplimentaryPkgMetaExpress = async (
+    packageId: ComplimentaryCanonicalPackageId
+  ): Promise<{ nameBn: string; nameEn: string }> => {
+    const baseline = INITIAL_PACKAGES.find(p => p.id === packageId);
+    if (useFirestore()) {
+      const snap = await db.collection('packages').doc(packageId).get().catch(() => null);
+      if (snap?.exists) {
+        const d = snap.data() || {};
+        return {
+          nameBn: (typeof d.nameBn === 'string' && d.nameBn.trim()) || baseline?.nameBn || packageId,
+          nameEn: (typeof d.nameEn === 'string' && d.nameEn.trim()) || baseline?.nameEn || packageId
+        };
+      }
+    } else if (allowMemoryFallback) {
+      const memPkg = mirror.packages.find(p => p.id === packageId);
+      if (memPkg) return { nameBn: memPkg.nameBn, nameEn: memPkg.nameEn };
+    }
+    return {
+      nameBn: baseline?.nameBn || packageId,
+      nameEn: baseline?.nameEn || packageId
+    };
+  };
+
+  const resolveRegisteredStudentExpress = async (
+    targetUserId: string
+  ): Promise<{ uid: string; name: string; email: string; phone: string }> => {
+    if (useFirestore()) {
+      const [userSnap, trialSnap, subSnap, paySnap, resSnap] = await Promise.all([
+        db.collection('users').doc(targetUserId).get().catch(() => null),
+        db.collection('freeTrials').doc(targetUserId).get().catch(() => null),
+        db.collection('subscriptions').where('userId', '==', targetUserId).limit(1).get().catch(() => null),
+        db.collection('paymentRequests').where('userId', '==', targetUserId).limit(1).get().catch(() => null),
+        db.collection('examResults').where('userId', '==', targetUserId).limit(1).get().catch(() => null)
+      ]);
+
+      if (userSnap?.exists) {
+        const u = userSnap.data() || {};
+        const t = trialSnap?.exists ? trialSnap.data() || {} : {};
+        return {
+          uid: targetUserId,
+          name: String(u.name || u.displayName || 'শিক্ষার্থী'),
+          email: String(u.email || t.normalizedEmail || ''),
+          phone: String(u.phone || '')
+        };
+      }
+
+      const firstSub = subSnap && !subSnap.empty ? subSnap.docs[0].data() : null;
+      const firstPay = paySnap && !paySnap.empty ? paySnap.docs[0].data() : null;
+      const firstRes = resSnap && !resSnap.empty ? resSnap.docs[0].data() : null;
+      if (trialSnap?.exists || firstSub || firstPay || firstRes) {
+        return {
+          uid: targetUserId,
+          name: String(firstPay?.userName || firstSub?.userName || firstRes?.userName || 'শিক্ষার্থী'),
+          email: String(firstSub?.studentEmail || trialSnap?.data()?.normalizedEmail || ''),
+          phone: String(firstPay?.userPhone || firstSub?.userPhone || '')
+        };
+      }
+
+      const authRecord = await adminAuth.getUser(targetUserId).catch(() => null);
+      if (authRecord) {
+        return {
+          uid: targetUserId,
+          name: authRecord.displayName || 'শিক্ষার্থী',
+          email: authRecord.email || '',
+          phone: authRecord.phoneNumber || ''
+        };
+      }
+
+      throw new HttpError(404, 'STUDENT_NOT_FOUND', 'Registered student account not found for this userId.');
+    }
+
+    if (!allowMemoryFallback) {
+      throw new HttpError(503, 'FIRESTORE_UNAVAILABLE', 'Firestore required.');
+    }
+
+    const memUser = mirror.users[targetUserId];
+    const memTrial = mirror.freeTrials[targetUserId];
+    const memSub = mirror.subscriptions.find(s => s.userId === targetUserId);
+    const memPay = mirror.paymentRequests.find(p => p.userId === targetUserId);
+    const memRes = mirror.examResults.find(r => r.userId === targetUserId);
+    const memComp = mirror.complimentaryAccess[targetUserId];
+
+    if (memUser || memTrial || memSub || memPay || memRes || memComp) {
+      return {
+        uid: targetUserId,
+        name: String(memUser?.name || memComp?.studentName || memSub?.userName || memPay?.userName || memRes?.userName || 'শিক্ষার্থী'),
+        email: String(memUser?.email || memComp?.studentEmail || memTrial?.normalizedEmail || memSub?.studentEmail || ''),
+        phone: String(memUser?.phone || memComp?.studentPhone || memSub?.userPhone || memPay?.userPhone || '')
+      };
+    }
+
+    throw new HttpError(404, 'STUDENT_NOT_FOUND', 'Registered student account not found for this userId.');
+  };
+
+  app.get('/api/admin/students/search', requireFirebaseAuth, requireOwnerAdmin, async (req, res) => {
+    try {
+      const nowMs = Date.now();
+      const rawQuery = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+      const rawLimit = typeof req.query.limit === 'string' ? Number(req.query.limit) : 50;
+      const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(200, Math.floor(rawLimit)) : 50;
+
+      const studentMap = new Map<string, AdminStudentSearchItem>();
+      const upsertSeed = (uid: string, seed: Partial<AdminStudentSearchItem>) => {
+        const cleanUid = uid.trim();
+        if (!cleanUid || cleanUid === OWNER_ADMIN_UID) return;
+        const existing = studentMap.get(cleanUid);
+        if (!existing) {
+          studentMap.set(cleanUid, {
+            uid: cleanUid,
+            name: seed.name || 'শিক্ষার্থী',
+            email: seed.email || '',
+            phone: seed.phone || '',
+            createdAt: seed.createdAt,
+            paidSubscription: seed.paidSubscription ?? null,
+            complimentaryAccess: seed.complimentaryAccess ?? null,
+            freeTrial: seed.freeTrial ?? null,
+            effectiveTier: 'free'
+          });
+        } else {
+          if (seed.name && (!existing.name || existing.name === 'শিক্ষার্থী')) existing.name = seed.name;
+          if (seed.email && !existing.email) existing.email = seed.email;
+          if (seed.phone && !existing.phone) existing.phone = seed.phone;
+          if (seed.createdAt && !existing.createdAt) existing.createdAt = seed.createdAt;
+          if (seed.paidSubscription) existing.paidSubscription = seed.paidSubscription;
+          if (seed.complimentaryAccess) existing.complimentaryAccess = seed.complimentaryAccess;
+          if (seed.freeTrial) existing.freeTrial = seed.freeTrial;
+        }
+      };
+
+      if (useFirestore()) {
+        const [userSnap, subSnap, compSnap, trialSnap, paySnap] = await Promise.all([
+          db.collection('users').get().catch(() => null),
+          db.collection('subscriptions').get().catch(() => null),
+          db.collection('complimentaryAccess').get().catch(() => null),
+          db.collection('freeTrials').get().catch(() => null),
+          db.collection('paymentRequests').get().catch(() => null)
+        ]);
+        userSnap?.forEach(d => {
+          const u = d.data() || {};
+          upsertSeed(d.id, {
+            name: String(u.name || u.displayName || 'শিক্ষার্থী'),
+            email: String(u.email || ''),
+            phone: String(u.phone || ''),
+            createdAt: timestampToIso(u.createdAt)
+          });
+        });
+        paySnap?.forEach(d => {
+          const p = d.data() || {};
+          if (typeof p.userId === 'string') {
+            upsertSeed(p.userId, { name: String(p.userName || ''), phone: String(p.userPhone || '') });
+          }
+        });
+        subSnap?.forEach(d => {
+          const raw = d.data() || {};
+          const uid = String(raw.userId || '').trim();
+          if (!uid) return;
+          const expIso = timestampToIso(raw.expiresAt) || new Date(0).toISOString();
+          const sub: UserSubscription = {
+            ...(raw as Omit<UserSubscription, 'id'>),
+            id: d.id,
+            activatedAt: timestampToIso(raw.activatedAt) || new Date(0).toISOString(),
+            expiresAt: expIso,
+            createdAt: timestampToIso(raw.createdAt) || new Date(0).toISOString()
+          };
+          upsertSeed(uid, {
+            name: sub.userName || 'শিক্ষার্থী',
+            email: sub.studentEmail || '',
+            phone: sub.userPhone || ''
+          });
+          if (sub.status === 'active' && Date.parse(expIso) > nowMs) {
+            const entry = studentMap.get(uid);
+            if (entry) {
+              const prevExp = entry.paidSubscription ? Date.parse(entry.paidSubscription.expiresAt) : 0;
+              if (!entry.paidSubscription || Date.parse(expIso) > prevExp) entry.paidSubscription = sub;
+            }
+          }
+        });
+        trialSnap?.forEach(d => {
+          const t = d.data() || {};
+          const expIso = timestampToIso(t.expiresAt);
+          const actIso = timestampToIso(t.activatedAt) || expIso;
+          const regIso = timestampToIso(t.registeredAt) || actIso;
+          if (expIso && actIso && regIso) {
+            const expMs = Date.parse(expIso);
+            const granted = t.trialGranted !== false;
+            const active = granted && Number.isFinite(expMs) && expMs > nowMs;
+            upsertSeed(d.id, {
+              email: typeof t.normalizedEmail === 'string' ? t.normalizedEmail : '',
+              freeTrial: {
+                eligible: active,
+                status: !granted ? 'ineligible' : active ? 'active' : 'expired',
+                trialGranted: granted,
+                registeredAt: regIso,
+                activatedAt: actIso,
+                expiresAt: expIso,
+                durationHours: 72,
+                remainingMs: active ? Math.max(0, expMs - nowMs) : 0,
+                isExpired: !active,
+                denialReason: typeof t.denialReason === 'string' ? t.denialReason : null
+              }
+            });
+          }
+        });
+        compSnap?.forEach(d => {
+          const norm = normalizeComplimentaryAccessDocExpress(d.data() || {}, d.id, nowMs);
+          if (norm) {
+            upsertSeed(norm.userId, {
+              name: norm.studentName || 'শিক্ষার্থী',
+              email: norm.studentEmail || '',
+              phone: norm.studentPhone || '',
+              complimentaryAccess: norm
+            });
+          }
+        });
+      } else {
+        if (!allowMemoryFallback) {
+          return res.status(503).json({ error: 'FIRESTORE_UNAVAILABLE' });
+        }
+        Object.values(mirror.users).forEach(u => {
+          upsertSeed(u.uid, { name: u.name, email: u.email || '', phone: u.phone || '', createdAt: u.createdAt });
+        });
+        mirror.paymentRequests.forEach(p => {
+          if (p.userId) upsertSeed(p.userId, { name: p.userName, phone: p.userPhone });
+        });
+        mirror.subscriptions.forEach(sub => {
+          if (!sub.userId) return;
+          upsertSeed(sub.userId, { name: sub.userName, email: sub.studentEmail || '', phone: sub.userPhone });
+          if (sub.status === 'active' && Date.parse(sub.expiresAt) > nowMs) {
+            const entry = studentMap.get(sub.userId);
+            if (entry) {
+              const prevExp = entry.paidSubscription ? Date.parse(entry.paidSubscription.expiresAt) : 0;
+              if (!entry.paidSubscription || Date.parse(sub.expiresAt) > prevExp) entry.paidSubscription = sub;
+            }
+          }
+        });
+        Object.values(mirror.freeTrials).forEach(t => {
+          const expMs = Date.parse(t.expiresAt);
+          const active = t.trialGranted && Number.isFinite(expMs) && expMs > nowMs;
+          const freeTrial: FreeTrialAccess = {
+            eligible: active,
+            status: !t.trialGranted ? 'ineligible' : active ? 'active' : 'expired',
+            trialGranted: t.trialGranted,
+            registeredAt: t.registeredAt,
+            activatedAt: t.activatedAt,
+            expiresAt: t.expiresAt,
+            durationHours: 72,
+            remainingMs: active ? Math.max(0, expMs - nowMs) : 0,
+            isExpired: !active,
+            denialReason: t.denialReason
+          };
+          upsertSeed(t.uid, { email: t.normalizedEmail, freeTrial });
+        });
+        Object.values(mirror.complimentaryAccess).forEach(c => {
+          const norm = normalizeComplimentaryAccessDocExpress(
+            c as unknown as Record<string, unknown>,
+            c.userId,
+            nowMs
+          );
+          if (norm) {
+            upsertSeed(norm.userId, {
+              name: norm.studentName,
+              email: norm.studentEmail,
+              phone: norm.studentPhone,
+              complimentaryAccess: norm
+            });
+          }
+        });
+      }
+
+      let students = Array.from(studentMap.values()).map(s => {
+        const hasPaid = Boolean(
+          s.paidSubscription &&
+            s.paidSubscription.status === 'active' &&
+            Date.parse(s.paidSubscription.expiresAt) > nowMs
+        );
+        const hasComp = isComplimentaryAccessActive(s.complimentaryAccess, nowMs);
+        const hasTrial = Boolean(
+          s.freeTrial &&
+            s.freeTrial.status === 'active' &&
+            s.freeTrial.trialGranted !== false &&
+            s.freeTrial.expiresAt &&
+            Date.parse(s.freeTrial.expiresAt) > nowMs
+        );
+        return {
+          ...s,
+          effectiveTier: hasPaid
+            ? ('paid' as const)
+            : hasComp
+            ? ('complimentary' as const)
+            : hasTrial
+            ? ('free_trial' as const)
+            : ('free' as const)
+        };
+      });
+
+      if (rawQuery) {
+        students = students.filter(s => `${s.uid} ${s.name} ${s.email} ${s.phone}`.toLowerCase().includes(rawQuery));
+      }
+      students.sort((a, b) => {
+        const rank = (t: AdminStudentSearchItem['effectiveTier']) =>
+          t === 'complimentary' ? 0 : t === 'paid' ? 1 : t === 'free_trial' ? 2 : 3;
+        const diff = rank(a.effectiveTier) - rank(b.effectiveTier);
+        if (diff !== 0) return diff;
+        return (a.name || a.email || a.uid).localeCompare(b.name || b.email || b.uid);
+      });
+
+      return res.json({ students: students.slice(0, limit), total: students.length });
+    } catch (err) {
+      return sendRouteError(res, 'GET /api/admin/students/search', err);
+    }
+  });
+
+  app.get('/api/admin/complimentary-access', requireFirebaseAuth, requireOwnerAdmin, async (req, res) => {
+    try {
+      const nowMs = Date.now();
+      const filterUserId = typeof req.query.userId === 'string' ? req.query.userId.trim() : '';
+      let records: ComplimentaryPackageAccess[] = [];
+      let auditLogs: ComplimentaryPackageAuditEntry[] = [];
+
+      if (useFirestore()) {
+        const [compSnap, auditSnap] = await Promise.all([
+          db.collection('complimentaryAccess').get(),
+          db.collection('complimentaryAuditLogs').get()
+        ]);
+        records = compSnap.docs
+          .map(d => normalizeComplimentaryAccessDocExpress(d.data() || {}, d.id, nowMs))
+          .filter((r): r is ComplimentaryPackageAccess => Boolean(r));
+        auditLogs = auditSnap.docs
+          .map(d => {
+            const raw = d.data() || {};
+            const pkgId = String(raw.packageId || '').trim();
+            const action = String(raw.action || '').trim() as ComplimentaryPackageAuditEntry['action'];
+            if (!isCanonicalComplimentaryPackageId(pkgId) || !['GRANT', 'REPLACE', 'EXTEND', 'REVOKE'].includes(action)) {
+              return null;
+            }
+            return {
+              id: d.id,
+              userId: String(raw.userId || ''),
+              studentName: String(raw.studentName || ''),
+              studentEmail: String(raw.studentEmail || ''),
+              action,
+              packageId: pkgId,
+              packageNameBn: String(raw.packageNameBn || pkgId),
+              packageNameEn: String(raw.packageNameEn || pkgId),
+              previousPackageId: isCanonicalComplimentaryPackageId(raw.previousPackageId)
+                ? raw.previousPackageId
+                : null,
+              durationDays: Math.max(1, Number(raw.durationDays || 1)),
+              startedAt: timestampToIso(raw.startedAt) || new Date(nowMs).toISOString(),
+              expiresAt: timestampToIso(raw.expiresAt) || new Date(nowMs).toISOString(),
+              previousExpiresAt: raw.previousExpiresAt ? timestampToIso(raw.previousExpiresAt) || null : null,
+              actorUid: String(raw.actorUid || ''),
+              actorEmail: String(raw.actorEmail || ''),
+              reason: typeof raw.reason === 'string' ? raw.reason : null,
+              notes: typeof raw.notes === 'string' ? raw.notes : null,
+              timestamp: timestampToIso(raw.timestamp) || new Date(nowMs).toISOString()
+            } satisfies ComplimentaryPackageAuditEntry;
+          })
+          .filter((x): x is ComplimentaryPackageAuditEntry => Boolean(x));
+      } else {
+        if (!allowMemoryFallback) {
+          return res.status(503).json({ error: 'FIRESTORE_UNAVAILABLE' });
+        }
+        records = Object.values(mirror.complimentaryAccess)
+          .map(r => normalizeComplimentaryAccessDocExpress(r as unknown as Record<string, unknown>, r.userId, nowMs))
+          .filter((r): r is ComplimentaryPackageAccess => Boolean(r));
+        auditLogs = [...mirror.complimentaryAuditLogs];
+      }
+
+      if (filterUserId) {
+        records = records.filter(r => r.userId === filterUserId);
+        auditLogs = auditLogs.filter(a => a.userId === filterUserId);
+      }
+
+      records.sort((a, b) => {
+        if (a.status === 'active' && b.status !== 'active') return -1;
+        if (a.status !== 'active' && b.status === 'active') return 1;
+        return Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+      });
+      auditLogs.sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+
+      return res.json({ records, auditLogs: auditLogs.slice(0, 300) });
+    } catch (err) {
+      return sendRouteError(res, 'GET /api/admin/complimentary-access', err);
+    }
+  });
+
+  app.post('/api/admin/complimentary-access/grant', requireFirebaseAuth, requireOwnerAdmin, async (req: AuthenticatedRequest, res) => {
+    try {
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const body = (req.body || {}) as Record<string, unknown>;
+      const targetUserId = typeof body.userId === 'string' ? body.userId.trim() : '';
+      const packageId = typeof body.packageId === 'string' ? body.packageId.trim() : '';
+      const mode = body.mode === 'replace' ? 'replace' : 'grant';
+      const notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 500) : '';
+
+      if (!targetUserId || targetUserId.length > 128) {
+        return res.status(400).json({ error: 'INVALID_USER_ID', message: 'Valid student userId is required.' });
+      }
+      if (targetUserId === req.authUser!.uid || targetUserId === OWNER_ADMIN_UID) {
+        return res.status(400).json({
+          error: 'CANNOT_GRANT_TO_OWNER',
+          message: 'Complimentary student access cannot be assigned to the Owner Admin account.'
+        });
+      }
+      if (!isCanonicalComplimentaryPackageId(packageId)) {
+        return res.status(400).json({
+          error: 'INVALID_COMPLIMENTARY_PACKAGE',
+          message: 'Package must be one of pkg_pro_mock, pkg_monthly, pkg_long_course, or pkg_exam_pass.'
+        });
+      }
+
+      const durationDays = parseComplimentaryDaysExpress(body.durationDays, 'durationDays');
+      const [student, pkgMeta, existing] = await Promise.all([
+        resolveRegisteredStudentExpress(targetUserId),
+        resolveComplimentaryPkgMetaExpress(packageId),
+        getComplimentaryAccessForUserExpress({
+          uid: targetUserId,
+          mirror,
+          db,
+          allowMemoryFallback,
+          useFirestoreDb: useFirestore(),
+          nowMs
+        })
+      ]);
+
+      if (isComplimentaryAccessActive(existing, nowMs) && mode !== 'replace') {
+        return res.status(409).json({
+          error: 'DUPLICATE_COMPLIMENTARY_ACCESS',
+          message: 'This student already has an active complimentary package. Choose Replace or Extend instead.',
+          existingAccess: existing
+        });
+      }
+
+      const startedAt = nowIso;
+      const expiresAt = new Date(nowMs + durationDays * 24 * 60 * 60 * 1000).toISOString();
+      const record: ComplimentaryPackageAccess = {
+        id: targetUserId,
+        userId: targetUserId,
+        studentName: student.name,
+        studentEmail: student.email,
+        studentPhone: student.phone,
+        packageId,
+        packageNameBn: pkgMeta.nameBn,
+        packageNameEn: pkgMeta.nameEn,
+        status: 'active',
+        durationDays,
+        startedAt,
+        expiresAt,
+        grantedByUid: req.authUser!.uid,
+        grantedByEmail: req.authUser!.email || OWNER_ADMIN_EMAIL,
+        grantedAt: nowIso,
+        updatedAt: nowIso,
+        revokedAt: null,
+        revokedByUid: null,
+        revokedByEmail: null,
+        revokeReason: null,
+        notes: notes || null,
+        source: 'admin_complimentary',
+        isComplimentary: true
+      };
+
+      const action = existing && existing.status === 'active' ? ('REPLACE' as const) : ('GRANT' as const);
+      const compAuditId = `comp_log_${nowMs}_${Math.random().toString(36).slice(2, 8)}`;
+      const auditEntry: ComplimentaryPackageAuditEntry = {
+        id: compAuditId,
+        userId: targetUserId,
+        studentName: student.name,
+        studentEmail: student.email,
+        action,
+        packageId,
+        packageNameBn: pkgMeta.nameBn,
+        packageNameEn: pkgMeta.nameEn,
+        previousPackageId: existing?.packageId ?? null,
+        durationDays,
+        startedAt,
+        expiresAt,
+        previousExpiresAt: existing?.expiresAt ?? null,
+        actorUid: req.authUser!.uid,
+        actorEmail: req.authUser!.email || OWNER_ADMIN_EMAIL,
+        reason: action === 'REPLACE' ? 'Admin replaced active complimentary package' : null,
+        notes: notes || null,
+        timestamp: nowIso
+      };
+
+      const generalAuditId = `log_${nowMs}_${Math.random().toString(36).slice(2, 7)}`;
+      const generalAudit: AuditLog = {
+        id: generalAuditId,
+        userId: req.authUser!.uid,
+        userName: req.authUser!.email || 'Owner Admin',
+        action: action === 'REPLACE' ? 'COMPLIMENTARY_PACKAGE_REPLACED' : 'COMPLIMENTARY_PACKAGE_GRANTED',
+        details: `${action === 'REPLACE' ? 'Replaced' : 'Granted'} complimentary ${packageId} for ${student.name} (${targetUserId}) for ${durationDays} days until ${expiresAt}.`,
+        timestamp: nowIso
+      };
+
+      if (useFirestore()) {
+        const batch = db.batch();
+        batch.set(db.collection('complimentaryAccess').doc(targetUserId), {
+          ...record,
+          durationDays: Math.trunc(record.durationDays),
+          startedAt: isoToTimestamp(record.startedAt),
+          expiresAt: isoToTimestamp(record.expiresAt),
+          grantedAt: isoToTimestamp(record.grantedAt),
+          updatedAt: isoToTimestamp(record.updatedAt),
+          revokedAt: null
+        });
+        batch.set(db.collection('complimentaryAuditLogs').doc(compAuditId), {
+          ...auditEntry,
+          durationDays: Math.trunc(auditEntry.durationDays),
+          startedAt: isoToTimestamp(auditEntry.startedAt),
+          expiresAt: isoToTimestamp(auditEntry.expiresAt),
+          previousExpiresAt: auditEntry.previousExpiresAt ? isoToTimestamp(auditEntry.previousExpiresAt) : null,
+          timestamp: isoToTimestamp(auditEntry.timestamp)
+        });
+        batch.set(db.collection('auditLogs').doc(generalAuditId), generalAudit);
+        await batch.commit();
+      } else {
+        if (!allowMemoryFallback) {
+          return res.status(503).json({ error: 'FIRESTORE_UNAVAILABLE' });
+        }
+        mirror.complimentaryAccess[targetUserId] = record;
+        mirror.complimentaryAuditLogs.unshift(auditEntry);
+        mirror.auditLogs.unshift(generalAudit);
+      }
+
+      return res.json({ success: true, action, complimentaryAccess: record, auditEntry });
+    } catch (err) {
+      return sendRouteError(res, 'POST /api/admin/complimentary-access/grant', err);
+    }
+  });
+
+  app.post('/api/admin/complimentary-access/extend', requireFirebaseAuth, requireOwnerAdmin, async (req: AuthenticatedRequest, res) => {
+    try {
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const body = (req.body || {}) as Record<string, unknown>;
+      const targetUserId = typeof body.userId === 'string' ? body.userId.trim() : '';
+      const requestedPkg = typeof body.packageId === 'string' ? body.packageId.trim() : '';
+      const notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 500) : '';
+
+      if (!targetUserId) {
+        return res.status(400).json({ error: 'INVALID_USER_ID', message: 'Valid student userId is required.' });
+      }
+      if (requestedPkg && !isCanonicalComplimentaryPackageId(requestedPkg)) {
+        return res.status(400).json({
+          error: 'INVALID_COMPLIMENTARY_PACKAGE',
+          message: 'Package must be one of pkg_pro_mock, pkg_monthly, pkg_long_course, or pkg_exam_pass.'
+        });
+      }
+      const additionalDays = parseComplimentaryDaysExpress(body.additionalDays, 'additionalDays');
+
+      const existing = await getComplimentaryAccessForUserExpress({
+        uid: targetUserId,
+        mirror,
+        db,
+        allowMemoryFallback,
+        useFirestoreDb: useFirestore(),
+        nowMs
+      });
+
+      if (!existing) {
+        return res.status(404).json({
+          error: 'COMPLIMENTARY_ACCESS_NOT_FOUND',
+          message: 'No complimentary access record exists for this student.'
+        });
+      }
+      if (existing.status === 'revoked') {
+        return res.status(409).json({
+          error: 'COMPLIMENTARY_ACCESS_REVOKED',
+          message: 'Revoked complimentary access cannot be extended. Grant a fresh complimentary package instead.'
+        });
+      }
+
+      const nextPackageId: ComplimentaryCanonicalPackageId = isCanonicalComplimentaryPackageId(requestedPkg)
+        ? requestedPkg
+        : existing.packageId;
+      const pkgMeta = await resolveComplimentaryPkgMetaExpress(nextPackageId);
+
+      const prevExpMs = Date.parse(existing.expiresAt);
+      const baseMs = Number.isFinite(prevExpMs) ? Math.max(nowMs, prevExpMs) : nowMs;
+      const nextExpMs = baseMs + additionalDays * 24 * 60 * 60 * 1000;
+      const startedMs = Date.parse(existing.startedAt);
+      const totalDurationDays = Math.max(
+        1,
+        Math.ceil((nextExpMs - (Number.isFinite(startedMs) ? startedMs : nowMs)) / (1000 * 60 * 60 * 24))
+      );
+      if (totalDurationDays > MAX_COMPLIMENTARY_DAYS_EXPRESS) {
+        return res.status(400).json({
+          error: 'DURATION_LIMIT_EXCEEDED',
+          message: `Total complimentary duration cannot exceed ${MAX_COMPLIMENTARY_DAYS_EXPRESS} days.`
+        });
+      }
+
+      const expiresAt = new Date(nextExpMs).toISOString();
+      const updated: ComplimentaryPackageAccess = {
+        ...existing,
+        packageId: nextPackageId,
+        packageNameBn: pkgMeta.nameBn,
+        packageNameEn: pkgMeta.nameEn,
+        status: 'active',
+        durationDays: totalDurationDays,
+        expiresAt,
+        updatedAt: nowIso,
+        revokedAt: null,
+        revokedByUid: null,
+        revokedByEmail: null,
+        revokeReason: null,
+        notes: notes || existing.notes || null
+      };
+
+      const compAuditId = `comp_log_${nowMs}_${Math.random().toString(36).slice(2, 8)}`;
+      const auditEntry: ComplimentaryPackageAuditEntry = {
+        id: compAuditId,
+        userId: targetUserId,
+        studentName: updated.studentName,
+        studentEmail: updated.studentEmail,
+        action: 'EXTEND',
+        packageId: nextPackageId,
+        packageNameBn: pkgMeta.nameBn,
+        packageNameEn: pkgMeta.nameEn,
+        previousPackageId: existing.packageId,
+        durationDays: additionalDays,
+        startedAt: updated.startedAt,
+        expiresAt,
+        previousExpiresAt: existing.expiresAt,
+        actorUid: req.authUser!.uid,
+        actorEmail: req.authUser!.email || OWNER_ADMIN_EMAIL,
+        reason: null,
+        notes: notes || null,
+        timestamp: nowIso
+      };
+
+      const generalAuditId = `log_${nowMs}_${Math.random().toString(36).slice(2, 7)}`;
+      const generalAudit: AuditLog = {
+        id: generalAuditId,
+        userId: req.authUser!.uid,
+        userName: req.authUser!.email || 'Owner Admin',
+        action: 'COMPLIMENTARY_PACKAGE_EXTENDED',
+        details: `Extended complimentary ${nextPackageId} for ${updated.studentName} (${targetUserId}) by ${additionalDays} days until ${expiresAt}.`,
+        timestamp: nowIso
+      };
+
+      if (useFirestore()) {
+        const batch = db.batch();
+        batch.set(db.collection('complimentaryAccess').doc(targetUserId), {
+          ...updated,
+          durationDays: Math.trunc(updated.durationDays),
+          startedAt: isoToTimestamp(updated.startedAt),
+          expiresAt: isoToTimestamp(updated.expiresAt),
+          grantedAt: isoToTimestamp(updated.grantedAt),
+          updatedAt: isoToTimestamp(updated.updatedAt),
+          revokedAt: null
+        });
+        batch.set(db.collection('complimentaryAuditLogs').doc(compAuditId), {
+          ...auditEntry,
+          durationDays: Math.trunc(auditEntry.durationDays),
+          startedAt: isoToTimestamp(auditEntry.startedAt),
+          expiresAt: isoToTimestamp(auditEntry.expiresAt),
+          previousExpiresAt: auditEntry.previousExpiresAt ? isoToTimestamp(auditEntry.previousExpiresAt) : null,
+          timestamp: isoToTimestamp(auditEntry.timestamp)
+        });
+        batch.set(db.collection('auditLogs').doc(generalAuditId), generalAudit);
+        await batch.commit();
+      } else {
+        if (!allowMemoryFallback) {
+          return res.status(503).json({ error: 'FIRESTORE_UNAVAILABLE' });
+        }
+        mirror.complimentaryAccess[targetUserId] = updated;
+        mirror.complimentaryAuditLogs.unshift(auditEntry);
+        mirror.auditLogs.unshift(generalAudit);
+      }
+
+      return res.json({ success: true, complimentaryAccess: updated, auditEntry });
+    } catch (err) {
+      return sendRouteError(res, 'POST /api/admin/complimentary-access/extend', err);
+    }
+  });
+
+  app.post('/api/admin/complimentary-access/revoke', requireFirebaseAuth, requireOwnerAdmin, async (req: AuthenticatedRequest, res) => {
+    try {
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const body = (req.body || {}) as Record<string, unknown>;
+      const targetUserId = typeof body.userId === 'string' ? body.userId.trim() : '';
+      const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 500) : '';
+
+      if (!targetUserId) {
+        return res.status(400).json({ error: 'INVALID_USER_ID', message: 'Valid student userId is required.' });
+      }
+
+      const existing = await getComplimentaryAccessForUserExpress({
+        uid: targetUserId,
+        mirror,
+        db,
+        allowMemoryFallback,
+        useFirestoreDb: useFirestore(),
+        nowMs
+      });
+
+      if (!existing) {
+        return res.status(404).json({
+          error: 'COMPLIMENTARY_ACCESS_NOT_FOUND',
+          message: 'No complimentary access record exists for this student.'
+        });
+      }
+      if (existing.status === 'revoked') {
+        return res.status(409).json({
+          error: 'ALREADY_REVOKED',
+          message: 'This complimentary package access is already revoked.'
+        });
+      }
+
+      const revoked: ComplimentaryPackageAccess = {
+        ...existing,
+        status: 'revoked',
+        updatedAt: nowIso,
+        revokedAt: nowIso,
+        revokedByUid: req.authUser!.uid,
+        revokedByEmail: req.authUser!.email || OWNER_ADMIN_EMAIL,
+        revokeReason: reason || 'Revoked by Owner Admin'
+      };
+
+      const compAuditId = `comp_log_${nowMs}_${Math.random().toString(36).slice(2, 8)}`;
+      const auditEntry: ComplimentaryPackageAuditEntry = {
+        id: compAuditId,
+        userId: targetUserId,
+        studentName: revoked.studentName,
+        studentEmail: revoked.studentEmail,
+        action: 'REVOKE',
+        packageId: revoked.packageId,
+        packageNameBn: revoked.packageNameBn,
+        packageNameEn: revoked.packageNameEn,
+        previousPackageId: revoked.packageId,
+        durationDays: revoked.durationDays,
+        startedAt: revoked.startedAt,
+        expiresAt: revoked.expiresAt,
+        previousExpiresAt: existing.expiresAt,
+        actorUid: req.authUser!.uid,
+        actorEmail: req.authUser!.email || OWNER_ADMIN_EMAIL,
+        reason: revoked.revokeReason || null,
+        notes: null,
+        timestamp: nowIso
+      };
+
+      const generalAuditId = `log_${nowMs}_${Math.random().toString(36).slice(2, 7)}`;
+      const generalAudit: AuditLog = {
+        id: generalAuditId,
+        userId: req.authUser!.uid,
+        userName: req.authUser!.email || 'Owner Admin',
+        action: 'COMPLIMENTARY_PACKAGE_REVOKED',
+        details: `Revoked complimentary ${revoked.packageId} for ${revoked.studentName} (${targetUserId}). Reason: ${revoked.revokeReason}`,
+        timestamp: nowIso
+      };
+
+      if (useFirestore()) {
+        const batch = db.batch();
+        batch.set(db.collection('complimentaryAccess').doc(targetUserId), {
+          ...revoked,
+          durationDays: Math.trunc(revoked.durationDays),
+          startedAt: isoToTimestamp(revoked.startedAt),
+          expiresAt: isoToTimestamp(revoked.expiresAt),
+          grantedAt: isoToTimestamp(revoked.grantedAt),
+          updatedAt: isoToTimestamp(revoked.updatedAt),
+          revokedAt: isoToTimestamp(revoked.revokedAt)
+        });
+        batch.set(db.collection('complimentaryAuditLogs').doc(compAuditId), {
+          ...auditEntry,
+          durationDays: Math.trunc(auditEntry.durationDays),
+          startedAt: isoToTimestamp(auditEntry.startedAt),
+          expiresAt: isoToTimestamp(auditEntry.expiresAt),
+          previousExpiresAt: auditEntry.previousExpiresAt ? isoToTimestamp(auditEntry.previousExpiresAt) : null,
+          timestamp: isoToTimestamp(auditEntry.timestamp)
+        });
+        batch.set(db.collection('auditLogs').doc(generalAuditId), generalAudit);
+        await batch.commit();
+      } else {
+        if (!allowMemoryFallback) {
+          return res.status(503).json({ error: 'FIRESTORE_UNAVAILABLE' });
+        }
+        mirror.complimentaryAccess[targetUserId] = revoked;
+        mirror.complimentaryAuditLogs.unshift(auditEntry);
+        mirror.auditLogs.unshift(generalAudit);
+      }
+
+      return res.json({ success: true, complimentaryAccess: revoked, auditEntry });
+    } catch (err) {
+      return sendRouteError(res, 'POST /api/admin/complimentary-access/revoke', err);
     }
   });
 

@@ -119,6 +119,77 @@ export interface PromoAccessSummary {
   attemptId?: string;
 }
 
+export const COMPLIMENTARY_CANONICAL_PACKAGE_IDS = [
+  'pkg_pro_mock',
+  'pkg_monthly',
+  'pkg_long_course',
+  'pkg_exam_pass'
+] as const;
+
+export type ComplimentaryCanonicalPackageId = typeof COMPLIMENTARY_CANONICAL_PACKAGE_IDS[number];
+export type ComplimentaryPackageStatus = 'active' | 'expired' | 'revoked';
+export type ComplimentaryAuditAction = 'GRANT' | 'REPLACE' | 'EXTEND' | 'REVOKE';
+export type StudentAccessTier = 'owner' | 'paid' | 'complimentary' | 'free_trial' | 'free';
+
+export interface ComplimentaryPackageAccess {
+  id: string;
+  userId: string;
+  studentName: string;
+  studentEmail: string;
+  studentPhone: string;
+  packageId: ComplimentaryCanonicalPackageId;
+  packageNameBn: string;
+  packageNameEn: string;
+  status: ComplimentaryPackageStatus;
+  durationDays: number;
+  startedAt: string;
+  expiresAt: string;
+  grantedByUid: string;
+  grantedByEmail: string;
+  grantedAt: string;
+  updatedAt: string;
+  revokedAt?: string | null;
+  revokedByUid?: string | null;
+  revokedByEmail?: string | null;
+  revokeReason?: string | null;
+  notes?: string | null;
+  source: 'admin_complimentary';
+  isComplimentary: true;
+}
+
+export interface ComplimentaryPackageAuditEntry {
+  id: string;
+  userId: string;
+  studentName: string;
+  studentEmail: string;
+  action: ComplimentaryAuditAction;
+  packageId: string;
+  packageNameBn: string;
+  packageNameEn: string;
+  previousPackageId?: string | null;
+  previousExpiresAt?: string | null;
+  durationDays: number;
+  startedAt: string;
+  expiresAt: string;
+  actorUid: string;
+  actorEmail: string;
+  reason?: string | null;
+  timestamp: string;
+}
+
+export interface AdminStudentSearchItem {
+  uid: string;
+  name: string;
+  email: string;
+  phone: string;
+  role: UserRole;
+  registeredAt: string | null;
+  paidSubscription: UserSubscription | null;
+  complimentaryAccess: ComplimentaryPackageAccess | null;
+  freeTrial: FreeTrialAccess | null;
+  effectiveAccessSource: StudentAccessTier;
+}
+
 export interface UserProfile {
   uid: string;
   name: string;
@@ -131,6 +202,7 @@ export interface UserProfile {
   activePackageNameBn?: string;
   activePackageNameEn?: string;
   currentSubscription?: UserSubscription;
+  complimentaryAccess?: ComplimentaryPackageAccess | null;
   freeTrial?: FreeTrialAccess | null;
   promoAccess?: PromoAccessSummary | null;
   currentSessionId?: string;

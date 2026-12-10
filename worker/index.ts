@@ -14,6 +14,7 @@ import {
   checkUserHasActiveSubscriptionKeyless,
   consumeRateLimitD1,
   createOrReplaceSessionD1,
+  getComplimentaryAccessForUserKeyless,
   getFreeTrialStatusKeyless,
   provisionOrGetFreeTrialKeyless,
   revokeSessionOnLogoutD1,
@@ -554,13 +555,14 @@ export function createWorkerHandler(deps?: WorkerDependencies) {
           }
         }
 
-        const [subStatus, freeTrial] = await Promise.all([
+        const [subStatus, complimentaryAccess, freeTrial] = await Promise.all([
           checkUserHasActiveSubscriptionKeyless(
             env.DB,
             userClient,
             authUser.uid,
             nowMs
           ),
+          getComplimentaryAccessForUserKeyless(env.DB, userClient, authUser.uid, nowMs),
           provisionOrGetFreeTrialKeyless(env.DB, userClient, authUser, env, {
             nowMs,
             isNewRegistration: body.isNewRegistration === true
@@ -575,6 +577,7 @@ export function createWorkerHandler(deps?: WorkerDependencies) {
               sessionId,
               session: newSession,
               activeSubscription: subStatus.activeSubscription,
+              complimentaryAccess,
               freeTrial
             },
             rateLimitHeaders
@@ -603,13 +606,14 @@ export function createWorkerHandler(deps?: WorkerDependencies) {
         });
 
         const userClient = firestoreClient.withToken(authUser.idToken);
-        const [subStatus, freeTrial] = await Promise.all([
+        const [subStatus, complimentaryAccess, freeTrial] = await Promise.all([
           checkUserHasActiveSubscriptionKeyless(
             env.DB,
             userClient,
             authUser.uid,
             nowMs
           ),
+          getComplimentaryAccessForUserKeyless(env.DB, userClient, authUser.uid, nowMs),
           getFreeTrialStatusKeyless(env.DB, userClient, authUser, env, nowMs)
         ]);
         return withStandardHeaders(
@@ -619,6 +623,7 @@ export function createWorkerHandler(deps?: WorkerDependencies) {
               active: true,
               session,
               activeSubscription: subStatus.activeSubscription,
+              complimentaryAccess,
               freeTrial
             },
             rateLimitHeaders

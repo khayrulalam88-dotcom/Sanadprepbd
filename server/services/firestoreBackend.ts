@@ -38,7 +38,10 @@ import {
   type VerificationParticipant,
   type VerificationAttempt,
   type VerificationPromoGrant,
-  type CsvImportLog
+  type CsvImportLog,
+  type ComplimentaryCanonicalPackageId,
+  type ComplimentaryPackageAccess,
+  type ComplimentaryPackageAuditEntry
 } from '../../src/types/index.ts';
 import { INITIAL_SUBJECTS } from '../../src/data/mockData.ts';
 import { INITIAL_EXAMS, SUBJECT_PRACTICE_TESTS } from '../../src/data/initialExams.ts';
@@ -47,6 +50,8 @@ import {
   buildFreeTrialAccessSummary,
   createIneligibleFreeTrialSummary,
   evaluatePackageAccess,
+  isCanonicalComplimentaryPackageId,
+  isComplimentaryAccessActive,
   type PackageAccessProfile
 } from '../../src/utils/packageAccess.ts';
 
@@ -438,6 +443,8 @@ export interface MemoryMirror {
   verificationPromoGrants: VerificationPromoGrant[];
   csvImportLogs: CsvImportLog[];
   freeTrials: Record<string, FreeTrialRecord>;
+  complimentaryAccess: Record<string, ComplimentaryPackageAccess>;
+  complimentaryAuditLogs: ComplimentaryPackageAuditEntry[];
 }
 
 export interface FreeTrialRecord {
@@ -512,6 +519,8 @@ export function createMemoryMirror(): MemoryMirror {
     verificationConfigs: {},
     verificationParticipants: [],
     freeTrials: {},
+    complimentaryAccess: {},
+    complimentaryAuditLogs: [],
     verificationAttempts: [],
     verificationPromoGrants: [],
     csvImportLogs: []
@@ -1037,13 +1046,116 @@ export async function provisionOrGetFreeTrialExpress(params: {
   });
 }
 
+export function normalizeComplimentaryAccessDocExpress(
+  raw: Record<string, unknown>,
+  fallbackUid: string,
+  nowMs: number = Date.now()
+): ComplimentaryPackageAccess | null {
+  const userId = String(raw.userId || raw.id || fallbackUid || '').trim();
+  const packageIdRaw = String(raw.packageId || '').trim();
+  if (!userId || !isCanonicalComplimentaryPackageId(packageIdRaw)) {
+    return null;
+  }
+  const startedAt =
+    timestampToIso(raw.startedAt) ||
+    (typeof raw.startedAt === 'string' && raw.startedAt ? raw.startedAt : new Date(nowMs).toISOString());
+  const expiresAt =
+    timestampToIso(raw.expiresAt) ||
+    (typeof raw.expiresAt === 'string' && raw.expiresAt ? raw.expiresAt : new Date(0).toISOString());
+  const grantedAt =
+    timestampToIso(raw.grantedAt) ||
+    (typeof raw.grantedAt === 'string' && raw.grantedAt ? raw.grantedAt : startedAt);
+  const updatedAt =
+    timestampToIso(raw.updatedAt) ||
+    (typeof raw.updatedAt === 'string' && raw.updatedAt ? raw.updatedAt : grantedAt);
+  const revokedAt = raw.revokedAt ? (timestampToIso(raw.revokedAt) || String(raw.revokedAt)) : null;
+
+  const rawStatus = String(raw.status || '').trim();
+  const expMs = Date.parse(expiresAt);
+  const status =
+    rawStatus === 'revoked'
+      ? ('revoked' as const)
+      : rawStatus === 'active' && Number.isFinite(expMs) && expMs > nowMs
+      ? ('active' as const)
+      : ('expired' as const);
+
+  const pkgMeta = INITIAL_PACKAGES.find(p => p.id === packageIdRaw);
+  return {
+    id: userId,
+    userId,
+    studentName: String(raw.studentName || ''),
+    studentEmail: String(raw.studentEmail || ''),
+    studentPhone: String(raw.studentPhone || ''),
+    packageId: packageIdRaw as ComplimentaryCanonicalPackageId,
+    packageNameBn: String(raw.packageNameBn || pkgMeta?.nameBn || packageIdRaw),
+    packageNameEn: String(raw.packageNameEn || pkgMeta?.nameEn || packageIdRaw),
+    status,
+    durationDays: Math.max(1, Number(raw.durationDays || 1)),
+    startedAt,
+    expiresAt,
+    grantedByUid: String(raw.grantedByUid || ''),
+    grantedByEmail: String(raw.grantedByEmail || ''),
+    grantedAt,
+    updatedAt,
+    revokedAt,
+    revokedByUid: typeof raw.revokedByUid === 'string' ? raw.revokedByUid : null,
+    revokedByEmail: typeof raw.revokedByEmail === 'string' ? raw.revokedByEmail : null,
+    revokeReason: typeof raw.revokeReason === 'string' ? raw.revokeReason : null,
+    notes: typeof raw.notes === 'string' ? raw.notes : null,
+    source: 'admin_complimentary',
+    isComplimentary: true
+  };
+}
+
+export async function getComplimentaryAccessForUserExpress(params: {
+  uid: string;
+  mirror: MemoryMirror;
+  db?: Firestore;
+  allowMemoryFallback?: boolean;
+  useFirestoreDb?: boolean;
+  nowMs?: number;
+}): Promise<ComplimentaryPackageAccess | null> {
+  const nowMs = params.nowMs ?? Date.now();
+  const db = params.db || adminDb;
+  const useFirestoreDb = params.useFirestoreDb !== false;
+
+  if (useFirestoreDb) {
+    try {
+      const snap = await db.collection('complimentaryAccess').doc(params.uid).get();
+      if (snap.exists) {
+        return normalizeComplimentaryAccessDocExpress(
+          (snap.data() || {}) as Record<string, unknown>,
+          snap.id,
+          nowMs
+        );
+      }
+      return null;
+    } catch (err) {
+      if (!params.allowMemoryFallback) throw err;
+    }
+  }
+
+  if (!params.allowMemoryFallback) {
+    throw new Error('FIRESTORE_UNAVAILABLE: Complimentary access check requires Firestore in production.');
+  }
+
+  const memRec = params.mirror.complimentaryAccess[params.uid];
+  if (!memRec) return null;
+  return normalizeComplimentaryAccessDocExpress(
+    memRec as unknown as Record<string, unknown>,
+    params.uid,
+    nowMs
+  );
+}
+
 export async function resolveExpressPackageAccess(
   uid: string,
   isOwner: boolean,
   mirror: MemoryMirror,
   db: Firestore = adminDb,
   allowMemoryFallback = false,
-  useFirestoreDb = true
+  useFirestoreDb = true,
+  nowMs: number = Date.now()
 ): Promise<{
   access: PackageAccessProfile;
   subCheck: {
@@ -1052,15 +1164,17 @@ export async function resolveExpressPackageAccess(
     activePackageId?: string | null;
     reason?: string;
   };
+  complimentaryAccess: ComplimentaryPackageAccess | null;
 }> {
   if (isOwner) {
     return {
-      access: evaluatePackageAccess({ isOwner: true }),
-      subCheck: { active: true, activeSubscription: null, activePackageId: 'owner_admin' }
+      access: evaluatePackageAccess({ isOwner: true, nowMs }),
+      subCheck: { active: true, activeSubscription: null, activePackageId: 'owner_admin' },
+      complimentaryAccess: null
     };
   }
 
-  const [subCheck, freeTrial] = await Promise.all([
+  const [subCheck, complimentaryAccess, freeTrial] = await Promise.all([
     checkUserHasActiveSubscription(
       uid,
       mirror,
@@ -1068,16 +1182,28 @@ export async function resolveExpressPackageAccess(
       allowMemoryFallback,
       useFirestoreDb
     ),
+    getComplimentaryAccessForUserExpress({
+      uid,
+      mirror,
+      db,
+      allowMemoryFallback,
+      useFirestoreDb,
+      nowMs
+    }),
     getFreeTrialStatusExpress({
       uid,
       isOwner: false,
       mirror,
       db,
       allowMemoryFallback,
-      useFirestoreDb
+      useFirestoreDb,
+      nowMs
     })
   ]);
-  const resolvedPkgId = subCheck.activeSubscription?.packageId || subCheck.activePackageId || null;
+  const resolvedPkgId =
+    subCheck.activeSubscription?.packageId ||
+    subCheck.activePackageId ||
+    (isComplimentaryAccessActive(complimentaryAccess, nowMs) ? complimentaryAccess!.packageId : null);
   let packageObj: SubscriptionPackage | null = null;
   if (resolvedPkgId) {
     if (useFirestoreDb) {
@@ -1097,13 +1223,15 @@ export async function resolveExpressPackageAccess(
   const access = evaluatePackageAccess({
     isOwner: false,
     activeSubscription: subCheck.activeSubscription,
-    activePackageId: resolvedPkgId,
+    activePackageId: subCheck.activeSubscription?.packageId || subCheck.activePackageId || null,
     packageObj,
     hasActiveFallback: subCheck.active,
-    freeTrial
+    complimentaryAccess,
+    freeTrial,
+    nowMs
   });
 
-  return { access, subCheck };
+  return { access, subCheck, complimentaryAccess };
 }
 
 // =========================================================================

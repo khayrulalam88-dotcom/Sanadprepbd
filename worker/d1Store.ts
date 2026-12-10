@@ -1,5 +1,9 @@
 import {
   FREE_TRIAL_DURATION_MS,
+  type ComplimentaryCanonicalPackageId,
+  type ComplimentaryPackageAccess,
+  type ComplimentaryPackageAuditEntry,
+  type ComplimentaryPackageStatus,
   type Exam,
   type ExamAttempt,
   type ExamResult,
@@ -18,6 +22,8 @@ import {
   buildFreeTrialAccessSummary,
   createIneligibleFreeTrialSummary,
   evaluatePackageAccess,
+  isCanonicalComplimentaryPackageId,
+  isComplimentaryAccessActive,
   type PackageAccessProfile
 } from '../src/utils/packageAccess.ts';
 import { isOwnerUser } from './firebaseAuth.ts';
@@ -903,6 +909,7 @@ export async function resolveUserPackageAccessKeyless(
     activePackageId?: string | null;
     reason?: string;
   };
+  complimentaryAccess: ComplimentaryPackageAccess | null;
 }> {
   if (isOwnerUser(authUser, env)) {
     return {
@@ -911,18 +918,22 @@ export async function resolveUserPackageAccessKeyless(
         active: true,
         activeSubscription: null,
         activePackageId: 'owner_admin'
-      }
+      },
+      complimentaryAccess: null
     };
   }
 
-  const [subCheck, cachedPackages, freeTrial] = await Promise.all([
+  const [subCheck, cachedPackages, complimentaryAccess, freeTrial] = await Promise.all([
     checkUserHasActiveSubscriptionKeyless(db, userClient, authUser.uid, nowMs),
     listPackagesCacheD1(db),
+    getComplimentaryAccessForUserKeyless(db, userClient, authUser.uid, nowMs),
     getFreeTrialStatusKeyless(db, userClient, authUser, env, nowMs)
   ]);
 
   const resolvedPackageId =
-    subCheck.activeSubscription?.packageId || subCheck.activePackageId || null;
+    subCheck.activeSubscription?.packageId ||
+    subCheck.activePackageId ||
+    (isComplimentaryAccessActive(complimentaryAccess, nowMs) ? complimentaryAccess!.packageId : null);
   const packageObj = resolvedPackageId
     ? cachedPackages.find(p => p.id === resolvedPackageId) ||
       INITIAL_PACKAGES.find(p => p.id === resolvedPackageId) ||
@@ -932,14 +943,15 @@ export async function resolveUserPackageAccessKeyless(
   const access = evaluatePackageAccess({
     isOwner: false,
     activeSubscription: subCheck.activeSubscription,
-    activePackageId: resolvedPackageId,
+    activePackageId: subCheck.activeSubscription?.packageId || subCheck.activePackageId || null,
     packageObj,
     hasActiveFallback: subCheck.active,
+    complimentaryAccess,
     freeTrial,
     nowMs
   });
 
-  return { access, subCheck };
+  return { access, subCheck, complimentaryAccess };
 }
 
 // --- 5. Exam Attempts, Results & Leaderboard ---
@@ -2548,6 +2560,464 @@ export async function provisionOrGetFreeTrialKeyless(
     nowMs
   });
 }
+
+// =========================================================================
+// 11. OWNER ADMIN COMPLIMENTARY PACKAGE ACCESS & AUDIT LEDGER (D1 + FIRESTORE)
+// =========================================================================
+
+export async function ensureComplimentaryTablesD1(db: D1Database): Promise<void> {
+  const stmts = [
+    `CREATE TABLE IF NOT EXISTS edge_complimentary_access (
+       user_id TEXT PRIMARY KEY,
+       student_name TEXT NOT NULL DEFAULT '',
+       student_email TEXT NOT NULL DEFAULT '',
+       student_phone TEXT NOT NULL DEFAULT '',
+       package_id TEXT NOT NULL,
+       package_name_bn TEXT NOT NULL DEFAULT '',
+       package_name_en TEXT NOT NULL DEFAULT '',
+       status TEXT NOT NULL DEFAULT 'active',
+       duration_days INTEGER NOT NULL,
+       started_at TEXT NOT NULL,
+       expires_at TEXT NOT NULL,
+       granted_by_uid TEXT NOT NULL,
+       granted_by_email TEXT NOT NULL DEFAULT '',
+       granted_at TEXT NOT NULL,
+       updated_at TEXT NOT NULL,
+       revoked_at TEXT,
+       revoked_by_uid TEXT,
+       revoked_by_email TEXT,
+       revoke_reason TEXT,
+       notes TEXT,
+       synced_to_firestore INTEGER NOT NULL DEFAULT 0,
+       payload_json TEXT NOT NULL
+     )`,
+    `CREATE INDEX IF NOT EXISTS idx_edge_complimentary_access_status_exp
+     ON edge_complimentary_access (status, expires_at)`,
+    `CREATE TABLE IF NOT EXISTS edge_complimentary_audit_logs (
+       id TEXT PRIMARY KEY,
+       user_id TEXT NOT NULL,
+       action TEXT NOT NULL,
+       package_id TEXT NOT NULL,
+       duration_days INTEGER NOT NULL,
+       timestamp TEXT NOT NULL,
+       actor_uid TEXT NOT NULL,
+       synced_to_firestore INTEGER NOT NULL DEFAULT 0,
+       payload_json TEXT NOT NULL
+     )`,
+    `CREATE INDEX IF NOT EXISTS idx_edge_complimentary_audit_user_time
+     ON edge_complimentary_audit_logs (user_id, timestamp DESC)`
+  ];
+  for (const sql of stmts) {
+    await db.prepare(sql).run().catch(() => undefined);
+  }
+}
+
+export function normalizeComplimentaryAccessDoc(
+  raw: Record<string, unknown>,
+  fallbackUid: string,
+  nowMs: number = Date.now()
+): ComplimentaryPackageAccess | null {
+  const userId = String(raw.userId || raw.id || fallbackUid || '').trim();
+  const packageIdRaw = String(raw.packageId || '').trim();
+  if (!userId || !isCanonicalComplimentaryPackageId(packageIdRaw)) {
+    return null;
+  }
+  const startedAt =
+    timestampToIso(raw.startedAt) ||
+    (typeof raw.startedAt === 'string' && raw.startedAt ? raw.startedAt : new Date(nowMs).toISOString());
+  const expiresAt =
+    timestampToIso(raw.expiresAt) ||
+    (typeof raw.expiresAt === 'string' && raw.expiresAt ? raw.expiresAt : new Date(0).toISOString());
+  const grantedAt =
+    timestampToIso(raw.grantedAt) ||
+    (typeof raw.grantedAt === 'string' && raw.grantedAt ? raw.grantedAt : startedAt);
+  const updatedAt =
+    timestampToIso(raw.updatedAt) ||
+    (typeof raw.updatedAt === 'string' && raw.updatedAt ? raw.updatedAt : grantedAt);
+  const revokedAt = raw.revokedAt ? (timestampToIso(raw.revokedAt) || String(raw.revokedAt)) : null;
+
+  const rawStatus = String(raw.status || '').trim();
+  const expMs = Date.parse(expiresAt);
+  let status: ComplimentaryPackageStatus;
+  if (rawStatus === 'revoked') {
+    status = 'revoked';
+  } else if (rawStatus === 'active' && Number.isFinite(expMs) && expMs > nowMs) {
+    status = 'active';
+  } else {
+    status = 'expired';
+  }
+
+  const pkgMeta = INITIAL_PACKAGES.find(p => p.id === packageIdRaw);
+  return {
+    id: userId,
+    userId,
+    studentName: String(raw.studentName || ''),
+    studentEmail: String(raw.studentEmail || ''),
+    studentPhone: String(raw.studentPhone || ''),
+    packageId: packageIdRaw as ComplimentaryCanonicalPackageId,
+    packageNameBn: String(raw.packageNameBn || pkgMeta?.nameBn || packageIdRaw),
+    packageNameEn: String(raw.packageNameEn || pkgMeta?.nameEn || packageIdRaw),
+    status,
+    durationDays: Math.max(1, Number(raw.durationDays || 1)),
+    startedAt,
+    expiresAt,
+    grantedByUid: String(raw.grantedByUid || ''),
+    grantedByEmail: String(raw.grantedByEmail || ''),
+    grantedAt,
+    updatedAt,
+    revokedAt,
+    revokedByUid: typeof raw.revokedByUid === 'string' ? raw.revokedByUid : null,
+    revokedByEmail: typeof raw.revokedByEmail === 'string' ? raw.revokedByEmail : null,
+    revokeReason: typeof raw.revokeReason === 'string' ? raw.revokeReason : null,
+    notes: typeof raw.notes === 'string' ? raw.notes : null,
+    source: 'admin_complimentary',
+    isComplimentary: true
+  };
+}
+
+export async function upsertComplimentaryAccessD1(
+  db: D1Database,
+  record: ComplimentaryPackageAccess,
+  synced = false
+): Promise<void> {
+  await ensureComplimentaryTablesD1(db);
+  await db
+    .prepare(
+      `INSERT INTO edge_complimentary_access (
+         user_id, student_name, student_email, student_phone,
+         package_id, package_name_bn, package_name_en, status,
+         duration_days, started_at, expires_at,
+         granted_by_uid, granted_by_email, granted_at, updated_at,
+         revoked_at, revoked_by_uid, revoked_by_email, revoke_reason, notes,
+         synced_to_firestore, payload_json
+       ) VALUES (
+         ?1, ?2, ?3, ?4,
+         ?5, ?6, ?7, ?8,
+         ?9, ?10, ?11,
+         ?12, ?13, ?14, ?15,
+         ?16, ?17, ?18, ?19, ?20,
+         ?21, ?22
+       )
+       ON CONFLICT(user_id) DO UPDATE SET
+         student_name = excluded.student_name,
+         student_email = excluded.student_email,
+         student_phone = excluded.student_phone,
+         package_id = excluded.package_id,
+         package_name_bn = excluded.package_name_bn,
+         package_name_en = excluded.package_name_en,
+         status = excluded.status,
+         duration_days = excluded.duration_days,
+         started_at = excluded.started_at,
+         expires_at = excluded.expires_at,
+         granted_by_uid = excluded.granted_by_uid,
+         granted_by_email = excluded.granted_by_email,
+         granted_at = excluded.granted_at,
+         updated_at = excluded.updated_at,
+         revoked_at = excluded.revoked_at,
+         revoked_by_uid = excluded.revoked_by_uid,
+         revoked_by_email = excluded.revoked_by_email,
+         revoke_reason = excluded.revoke_reason,
+         notes = excluded.notes,
+         synced_to_firestore = excluded.synced_to_firestore,
+         payload_json = excluded.payload_json`
+    )
+    .bind(
+      record.userId,
+      record.studentName,
+      record.studentEmail,
+      record.studentPhone,
+      record.packageId,
+      record.packageNameBn,
+      record.packageNameEn,
+      record.status,
+      Math.trunc(record.durationDays),
+      record.startedAt,
+      record.expiresAt,
+      record.grantedByUid,
+      record.grantedByEmail,
+      record.grantedAt,
+      record.updatedAt,
+      record.revokedAt ?? null,
+      record.revokedByUid ?? null,
+      record.revokedByEmail ?? null,
+      record.revokeReason ?? null,
+      record.notes ?? null,
+      synced ? 1 : 0,
+      JSON.stringify(record)
+    )
+    .run();
+}
+
+export async function insertComplimentaryAuditLogD1(
+  db: D1Database,
+  entry: ComplimentaryPackageAuditEntry,
+  synced = false
+): Promise<void> {
+  await ensureComplimentaryTablesD1(db);
+  await db
+    .prepare(
+      `INSERT OR REPLACE INTO edge_complimentary_audit_logs (
+         id, user_id, action, package_id, duration_days, timestamp, actor_uid,
+         synced_to_firestore, payload_json
+       ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`
+    )
+    .bind(
+      entry.id,
+      entry.userId,
+      entry.action,
+      entry.packageId,
+      Math.trunc(entry.durationDays),
+      entry.timestamp,
+      entry.actorUid,
+      synced ? 1 : 0,
+      JSON.stringify(entry)
+    )
+    .run();
+}
+
+export async function getComplimentaryAccessForUserKeyless(
+  db: D1Database,
+  userClient: FirestoreRestClient,
+  uid: string,
+  nowMs: number = Date.now()
+): Promise<ComplimentaryPackageAccess | null> {
+  if (!uid) return null;
+  let d1Row: { payload_json: string } | null = null;
+  try {
+    d1Row = await db
+      .prepare(`SELECT payload_json FROM edge_complimentary_access WHERE user_id = ?1`)
+      .bind(uid)
+      .first<{ payload_json: string }>();
+  } catch (err) {
+    if (isMissingD1SchemaError(err)) {
+      await ensureComplimentaryTablesD1(db);
+    } else {
+      throw err;
+    }
+  }
+
+  if (d1Row) {
+    try {
+      const parsed = JSON.parse(d1Row.payload_json) as Record<string, unknown>;
+      return normalizeComplimentaryAccessDoc(parsed, uid, nowMs);
+    } catch {
+      return null;
+    }
+  }
+
+  try {
+    const fsDoc = await userClient.getDocument<Record<string, unknown>>('complimentaryAccess', uid);
+    if (fsDoc) {
+      const normalized = normalizeComplimentaryAccessDoc(fsDoc, uid, nowMs);
+      if (normalized) {
+        await upsertComplimentaryAccessD1(db, normalized, true).catch(() => undefined);
+        return normalized;
+      }
+    }
+  } catch {
+    // Ignore permission denied / missing collection in isolated tests
+  }
+
+  return null;
+}
+
+export async function listComplimentaryAccessD1(
+  db: D1Database,
+  nowMs: number = Date.now(),
+  limit = 500
+): Promise<ComplimentaryPackageAccess[]> {
+  try {
+    const res = await db
+      .prepare(
+        `SELECT payload_json, user_id FROM edge_complimentary_access
+         ORDER BY updated_at DESC
+         LIMIT ?1`
+      )
+      .bind(Math.max(1, Math.min(1000, limit)))
+      .all<{ payload_json: string; user_id: string }>();
+    const out: ComplimentaryPackageAccess[] = [];
+    for (const row of res.results) {
+      try {
+        const parsed = JSON.parse(row.payload_json) as Record<string, unknown>;
+        const norm = normalizeComplimentaryAccessDoc(parsed, row.user_id, nowMs);
+        if (norm) out.push(norm);
+      } catch {
+        // ignore malformed row
+      }
+    }
+    return out;
+  } catch (err) {
+    if (isMissingD1SchemaError(err)) {
+      await ensureComplimentaryTablesD1(db);
+      return [];
+    }
+    throw err;
+  }
+}
+
+export async function listComplimentaryAuditLogsD1(
+  db: D1Database,
+  options?: { userId?: string; limit?: number }
+): Promise<ComplimentaryPackageAuditEntry[]> {
+  const safeLimit = Math.max(1, Math.min(500, options?.limit ?? 200));
+  try {
+    const res = options?.userId
+      ? await db
+          .prepare(
+            `SELECT payload_json FROM edge_complimentary_audit_logs
+             WHERE user_id = ?1
+             ORDER BY timestamp DESC
+             LIMIT ?2`
+          )
+          .bind(options.userId, safeLimit)
+          .all<{ payload_json: string }>()
+      : await db
+          .prepare(
+            `SELECT payload_json FROM edge_complimentary_audit_logs
+             ORDER BY timestamp DESC
+             LIMIT ?1`
+          )
+          .bind(safeLimit)
+          .all<{ payload_json: string }>();
+    return res.results
+      .map(r => {
+        try {
+          return JSON.parse(r.payload_json) as ComplimentaryPackageAuditEntry;
+        } catch {
+          return null;
+        }
+      })
+      .filter((x): x is ComplimentaryPackageAuditEntry => Boolean(x));
+  } catch (err) {
+    if (isMissingD1SchemaError(err)) {
+      await ensureComplimentaryTablesD1(db);
+      return [];
+    }
+    throw err;
+  }
+}
+
+export async function listUnsyncedComplimentaryAccessD1(
+  db: D1Database,
+  nowMs: number = Date.now(),
+  limit = 100
+): Promise<ComplimentaryPackageAccess[]> {
+  try {
+    const res = await db
+      .prepare(
+        `SELECT payload_json, user_id FROM edge_complimentary_access
+         WHERE synced_to_firestore = 0
+         ORDER BY updated_at ASC
+         LIMIT ?1`
+      )
+      .bind(Math.max(1, Math.min(200, limit)))
+      .all<{ payload_json: string; user_id: string }>();
+    return res.results
+      .map(r => {
+        try {
+          return normalizeComplimentaryAccessDoc(JSON.parse(r.payload_json), r.user_id, nowMs);
+        } catch {
+          return null;
+        }
+      })
+      .filter((x): x is ComplimentaryPackageAccess => Boolean(x));
+  } catch (err) {
+    if (isMissingD1SchemaError(err)) {
+      await ensureComplimentaryTablesD1(db);
+      return [];
+    }
+    throw err;
+  }
+}
+
+export async function markComplimentaryAccessSyncedD1(db: D1Database, userIds: string[]): Promise<void> {
+  if (userIds.length === 0) return;
+  await ensureComplimentaryTablesD1(db);
+  for (let i = 0; i < userIds.length; i += 80) {
+    const chunk = userIds.slice(i, i + 80);
+    const placeholders = chunk.map((_, idx) => `?${idx + 1}`).join(', ');
+    await db
+      .prepare(`UPDATE edge_complimentary_access SET synced_to_firestore = 1 WHERE user_id IN (${placeholders})`)
+      .bind(...chunk)
+      .run();
+  }
+}
+
+export async function listUnsyncedComplimentaryAuditLogsD1(
+  db: D1Database,
+  limit = 100
+): Promise<ComplimentaryPackageAuditEntry[]> {
+  try {
+    const res = await db
+      .prepare(
+        `SELECT payload_json FROM edge_complimentary_audit_logs
+         WHERE synced_to_firestore = 0
+         ORDER BY timestamp ASC
+         LIMIT ?1`
+      )
+      .bind(Math.max(1, Math.min(200, limit)))
+      .all<{ payload_json: string }>();
+    return res.results
+      .map(r => {
+        try {
+          return JSON.parse(r.payload_json) as ComplimentaryPackageAuditEntry;
+        } catch {
+          return null;
+        }
+      })
+      .filter((x): x is ComplimentaryPackageAuditEntry => Boolean(x));
+  } catch (err) {
+    if (isMissingD1SchemaError(err)) {
+      await ensureComplimentaryTablesD1(db);
+      return [];
+    }
+    throw err;
+  }
+}
+
+export async function markComplimentaryAuditLogsSyncedD1(db: D1Database, ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await ensureComplimentaryTablesD1(db);
+  for (let i = 0; i < ids.length; i += 80) {
+    const chunk = ids.slice(i, i + 80);
+    const placeholders = chunk.map((_, idx) => `?${idx + 1}`).join(', ');
+    await db
+      .prepare(`UPDATE edge_complimentary_audit_logs SET synced_to_firestore = 1 WHERE id IN (${placeholders})`)
+      .bind(...chunk)
+      .run();
+  }
+}
+
+export async function listFreeTrialsD1(
+  db: D1Database,
+  nowMs: number = Date.now(),
+  limit = 500
+): Promise<Array<{ uid: string; normalizedEmail: string; access: FreeTrialAccess }>> {
+  try {
+    const res = await db
+      .prepare(
+        `SELECT uid, normalized_email, registered_at, activated_at, expires_at,
+                status, trial_granted, denial_reason, synced_to_firestore, created_at, updated_at
+         FROM edge_free_trials
+         ORDER BY updated_at DESC
+         LIMIT ?1`
+      )
+      .bind(Math.max(1, Math.min(1000, limit)))
+      .all<D1FreeTrialRow>();
+    return res.results.map(row => ({
+      uid: row.uid,
+      normalizedEmail: row.normalized_email,
+      access: rowToFreeTrialAccess(row, nowMs)
+    }));
+  } catch (err) {
+    if (isMissingD1SchemaError(err)) {
+      await ensureFreeTrialsTableD1(db);
+      return [];
+    }
+    throw err;
+  }
+}
+
 
 
 
