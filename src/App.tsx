@@ -78,6 +78,12 @@ const DraftingView = lazy(() =>
 const ProblemSolutionView = lazy(() =>
   import('./components/ProblemSolutionView').then(m => ({ default: m.ProblemSolutionView }))
 );
+const WrittenModeView = lazy(() =>
+  import('./components/WrittenModeView').then(m => ({ default: m.WrittenModeView }))
+);
+const VivaModeView = lazy(() =>
+  import('./components/VivaModeView').then(m => ({ default: m.VivaModeView }))
+);
 const VerificationExamView = lazy(() =>
   import('./components/VerificationExamView').then(m => ({ default: m.VerificationExamView }))
 );
@@ -174,6 +180,8 @@ const MainContent: React.FC = () => {
             {activeScreen === 'study_materials' && <StudyMaterialsView />}
             {activeScreen === 'drafting' && <DraftingView />}
             {activeScreen === 'problem_solution' && <ProblemSolutionView />}
+            {activeScreen === 'written_mode' && <WrittenModeView />}
+            {activeScreen === 'viva_mode' && <VivaModeView />}
             {activeScreen === 'verification_exam' && <VerificationExamView />}
             {activeScreen === 'profile' && <ProfileView />}
             {activeScreen === 'admin_login' && <AdminLoginPage />}

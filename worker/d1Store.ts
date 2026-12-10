@@ -26,6 +26,7 @@ import {
   isComplimentaryAccessActive,
   type PackageAccessProfile
 } from '../src/utils/packageAccess.ts';
+import { isDesignatedFixedModelTest } from '../src/lib/fullMockSelection.ts';
 import { isOwnerUser } from './firebaseAuth.ts';
 import {
   WorkerHttpError,
@@ -958,6 +959,164 @@ export async function resolveUserPackageAccessKeyless(
 
 export type StoredExamAttempt = ExamAttempt & { resolvedQuestionIds?: string[] };
 
+export interface DesignatedModelTestLock {
+  userId: string;
+  examId: string;
+  attemptId: string;
+  status: 'in_progress' | 'submitted' | 'timed_out';
+  createdAt: string;
+  updatedAt: string;
+}
+
+const ensuredDesignatedLockDbs = new WeakSet<D1Database>();
+
+export async function ensureDesignatedModelTestLocksTableD1(db: D1Database): Promise<void> {
+  if (ensuredDesignatedLockDbs.has(db)) return;
+  const stmts = [
+    `CREATE TABLE IF NOT EXISTS edge_designated_model_test_locks (
+       user_id TEXT NOT NULL,
+       exam_id TEXT NOT NULL,
+       attempt_id TEXT NOT NULL,
+       status TEXT NOT NULL DEFAULT 'in_progress',
+       created_at TEXT NOT NULL,
+       updated_at TEXT NOT NULL,
+       PRIMARY KEY (user_id, exam_id)
+     )`,
+    `CREATE INDEX IF NOT EXISTS idx_designated_locks_attempt
+       ON edge_designated_model_test_locks (attempt_id)`
+  ];
+  for (const sql of stmts) {
+    await db.prepare(sql).run().catch(() => undefined);
+  }
+  ensuredDesignatedLockDbs.add(db);
+}
+
+export async function getDesignatedModelTestLockD1(
+  db: D1Database,
+  userId: string,
+  examId: string
+): Promise<DesignatedModelTestLock | null> {
+  await ensureDesignatedModelTestLocksTableD1(db);
+  const row = await db
+    .prepare(
+      `SELECT user_id, exam_id, attempt_id, status, created_at, updated_at
+       FROM edge_designated_model_test_locks
+       WHERE user_id = ?1 AND exam_id = ?2`
+    )
+    .bind(userId, examId)
+    .first<{
+      user_id: string;
+      exam_id: string;
+      attempt_id: string;
+      status: 'in_progress' | 'submitted' | 'timed_out';
+      created_at: string;
+      updated_at: string;
+    }>();
+  if (!row) return null;
+  return {
+    userId: row.user_id,
+    examId: row.exam_id,
+    attemptId: row.attempt_id,
+    status: row.status,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+export async function hasCompletedDesignatedExamResultD1(
+  db: D1Database,
+  userId: string,
+  examId: string
+): Promise<boolean> {
+  const row = await db
+    .prepare(`SELECT id FROM edge_exam_results WHERE user_id = ?1 AND exam_id = ?2 LIMIT 1`)
+    .bind(userId, examId)
+    .first<{ id: string }>();
+  return Boolean(row?.id);
+}
+
+export async function acquireDesignatedModelTestLockD1(
+  db: D1Database,
+  params: { userId: string; examId: string; attemptId: string; nowIso: string }
+): Promise<
+  | { acquired: true; lock: DesignatedModelTestLock }
+  | { acquired: false; reason: 'ALREADY_COMPLETED' | 'LOCKED'; lock: DesignatedModelTestLock | null }
+> {
+  await ensureDesignatedModelTestLocksTableD1(db);
+  const hasPriorResult = await hasCompletedDesignatedExamResultD1(db, params.userId, params.examId);
+  if (hasPriorResult) {
+    return { acquired: false, reason: 'ALREADY_COMPLETED', lock: null };
+  }
+
+  await db
+    .prepare(
+      `INSERT INTO edge_designated_model_test_locks (
+         user_id, exam_id, attempt_id, status, created_at, updated_at
+       ) VALUES (?1, ?2, ?3, 'in_progress', ?4, ?4)
+       ON CONFLICT(user_id, exam_id) DO NOTHING`
+    )
+    .bind(params.userId, params.examId, params.attemptId, params.nowIso)
+    .run();
+
+  const currentLock = await getDesignatedModelTestLockD1(db, params.userId, params.examId);
+  if (!currentLock) {
+    return { acquired: false, reason: 'LOCKED', lock: null };
+  }
+  if (currentLock.attemptId === params.attemptId && currentLock.status === 'in_progress') {
+    return { acquired: true, lock: currentLock };
+  }
+  return {
+    acquired: false,
+    reason: currentLock.status === 'in_progress' ? 'LOCKED' : 'ALREADY_COMPLETED',
+    lock: currentLock
+  };
+}
+
+export async function releaseDesignatedModelTestLockD1(
+  db: D1Database,
+  userId: string,
+  examId: string,
+  attemptId: string
+): Promise<void> {
+  await ensureDesignatedModelTestLocksTableD1(db);
+  await db
+    .prepare(
+      `DELETE FROM edge_designated_model_test_locks
+       WHERE user_id = ?1 AND exam_id = ?2 AND attempt_id = ?3 AND status = 'in_progress'`
+    )
+    .bind(userId, examId, attemptId)
+    .run();
+}
+
+export async function markDesignatedAttemptTimedOutD1(
+  db: D1Database,
+  params: { userId: string; examId: string; attempt: StoredExamAttempt; nowIso: string }
+): Promise<void> {
+  await ensureDesignatedModelTestLocksTableD1(db);
+  const updatedAttempt: StoredExamAttempt = {
+    ...params.attempt,
+    status: 'timed_out',
+    submittedTime: params.attempt.submittedTime || params.nowIso,
+    lastSavedAt: params.nowIso
+  };
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE edge_exam_attempts
+         SET status = 'timed_out', submitted_time = ?1, last_saved_at = ?1, payload_json = ?2, synced_to_firestore = 0
+         WHERE id = ?3 AND status = 'in_progress'`
+      )
+      .bind(updatedAttempt.submittedTime!, JSON.stringify(updatedAttempt), params.attempt.id),
+    db
+      .prepare(
+        `UPDATE edge_designated_model_test_locks
+         SET status = 'timed_out', updated_at = ?1
+         WHERE user_id = ?2 AND exam_id = ?3 AND attempt_id = ?4`
+      )
+      .bind(params.nowIso, params.userId, params.examId, params.attempt.id)
+  ]);
+}
+
 export async function insertExamAttemptD1(
   db: D1Database,
   attempt: StoredExamAttempt,
@@ -1028,14 +1187,16 @@ export async function commitExamSubmissionD1(
   }
 ): Promise<void> {
   const { attempt, result, leaderboardEntry, auditEntry } = params;
-  await db.batch([
+  const lockStatus = attempt.status === 'timed_out' ? 'timed_out' : 'submitted';
+  const submittedAt = attempt.submittedTime || attempt.lastSavedAt;
+  const batchStatements: D1PreparedStatement[] = [
     db
       .prepare(
         `UPDATE edge_exam_attempts
          SET status = ?1, submitted_time = ?2, last_saved_at = ?2, payload_json = ?3, synced_to_firestore = 0
          WHERE id = ?4 AND status = 'in_progress'`
       )
-      .bind(attempt.status, attempt.submittedTime || attempt.lastSavedAt, JSON.stringify(attempt), attempt.id),
+      .bind(attempt.status, submittedAt, JSON.stringify(attempt), attempt.id),
     db
       .prepare(
         `INSERT INTO edge_exam_results (
@@ -1078,7 +1239,26 @@ export async function commitExamSubmissionD1(
          VALUES (?1, ?2, ?3, ?4, ?5, 0)`
       )
       .bind(auditEntry.id, auditEntry.userId, auditEntry.action, auditEntry.timestamp, JSON.stringify(auditEntry))
-  ]);
+  ];
+
+  if (isDesignatedFixedModelTest(attempt.examId)) {
+    await ensureDesignatedModelTestLocksTableD1(db);
+    batchStatements.push(
+      db
+        .prepare(
+          `INSERT INTO edge_designated_model_test_locks (
+             user_id, exam_id, attempt_id, status, created_at, updated_at
+           ) VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+           ON CONFLICT(user_id, exam_id) DO UPDATE SET
+             attempt_id = excluded.attempt_id,
+             status = excluded.status,
+             updated_at = excluded.updated_at`
+        )
+        .bind(attempt.userId, attempt.examId, attempt.id, lockStatus, submittedAt)
+    );
+  }
+
+  await db.batch(batchStatements);
 }
 
 export async function listExamResultsByUserD1(db: D1Database, userId: string): Promise<ExamResult[]> {

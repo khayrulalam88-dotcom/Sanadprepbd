@@ -525,21 +525,53 @@ async function resolveRegisteredStudentWorker(
       .catch(() => null)
   ]);
 
+  const legacyStr = (obj: unknown, key: string): string =>
+    obj && typeof obj === 'object' ? String((obj as Record<string, unknown>)[key] || '') : '';
+
   if (fsUser) {
     return {
       uid: targetUserId,
-      name: String(fsUser.name || fsUser.displayName || d1Pay?.userName || d1Sub?.userName || 'শিক্ষার্থী'),
+      name: String(
+        fsUser.name ||
+          fsUser.displayName ||
+          d1Pay?.studentName ||
+          legacyStr(d1Pay, 'userName') ||
+          d1Sub?.studentName ||
+          legacyStr(d1Sub, 'userName') ||
+          'শিক্ষার্থী'
+      ),
       email: String(fsUser.email || d1Trial?.normalized_email || d1Sub?.studentEmail || ''),
-      phone: String(fsUser.phone || d1Pay?.userPhone || d1Sub?.userPhone || '')
+      phone: String(
+        fsUser.phone ||
+          d1Pay?.studentPhone ||
+          legacyStr(d1Pay, 'userPhone') ||
+          d1Sub?.studentPhone ||
+          legacyStr(d1Sub, 'userPhone') ||
+          ''
+      )
     };
   }
 
   if (d1Trial || d1Pay || d1Sub || d1Comp) {
     return {
       uid: targetUserId,
-      name: String(d1Comp?.student_name || d1Pay?.userName || d1Sub?.userName || 'শিক্ষার্থী'),
+      name: String(
+        d1Comp?.student_name ||
+          d1Pay?.studentName ||
+          legacyStr(d1Pay, 'userName') ||
+          d1Sub?.studentName ||
+          legacyStr(d1Sub, 'userName') ||
+          'শিক্ষার্থী'
+      ),
       email: String(d1Comp?.student_email || d1Trial?.normalized_email || d1Sub?.studentEmail || ''),
-      phone: String(d1Comp?.student_phone || d1Pay?.userPhone || d1Sub?.userPhone || '')
+      phone: String(
+        d1Comp?.student_phone ||
+          d1Pay?.studentPhone ||
+          legacyStr(d1Pay, 'userPhone') ||
+          d1Sub?.studentPhone ||
+          legacyStr(d1Sub, 'userPhone') ||
+          ''
+      )
     };
   }
 
@@ -1748,7 +1780,7 @@ export async function handlePaymentsAndAdminRoutes(
     });
     assertOwnerAdmin(authUser, env);
 
-    const ownerUid = resolveEffectiveOwnerAdmin(env).ownerUid;
+    const ownerUid = resolveEffectiveOwnerAdmin(env)?.uid || '';
     const ownerClient = firestoreClient.withToken(authUser.idToken);
     const rawQuery = (ctx.url.searchParams.get('q') || '').trim().toLowerCase();
     const rawLimit = Number(ctx.url.searchParams.get('limit') || '50');
@@ -1798,6 +1830,8 @@ export async function handlePaymentsAndAdminRoutes(
       listPaymentRequestsD1(db).catch(() => [] as PaymentRequest[])
     ]);
 
+    const legacyStr = (obj: unknown, key: string): string =>
+      obj && typeof obj === 'object' ? String((obj as Record<string, unknown>)[key] || '') : '';
     const studentMap = new Map<string, AdminStudentSearchItem>();
     const upsertStudentSeed = (uid: string, seed: Partial<AdminStudentSearchItem>) => {
       const cleanUid = uid.trim();
@@ -1809,17 +1843,19 @@ export async function handlePaymentsAndAdminRoutes(
           name: seed.name || 'শিক্ষার্থী',
           email: seed.email || '',
           phone: seed.phone || '',
-          createdAt: seed.createdAt,
+          role: seed.role || 'student',
+          registeredAt: seed.registeredAt ?? null,
           paidSubscription: seed.paidSubscription ?? null,
           complimentaryAccess: seed.complimentaryAccess ?? null,
           freeTrial: seed.freeTrial ?? null,
-          effectiveTier: 'free'
+          effectiveAccessSource: 'free'
         });
       } else {
         if (seed.name && (!existing.name || existing.name === 'শিক্ষার্থী')) existing.name = seed.name;
         if (seed.email && !existing.email) existing.email = seed.email;
         if (seed.phone && !existing.phone) existing.phone = seed.phone;
-        if (seed.createdAt && !existing.createdAt) existing.createdAt = seed.createdAt;
+        if (seed.role && existing.role === 'student') existing.role = seed.role;
+        if (seed.registeredAt && !existing.registeredAt) existing.registeredAt = seed.registeredAt;
         if (seed.paidSubscription) existing.paidSubscription = seed.paidSubscription;
         if (seed.complimentaryAccess) existing.complimentaryAccess = seed.complimentaryAccess;
         if (seed.freeTrial) existing.freeTrial = seed.freeTrial;
@@ -1832,15 +1868,16 @@ export async function handlePaymentsAndAdminRoutes(
         name: String(u.name || u.displayName || 'শিক্ষার্থী'),
         email: String(u.email || ''),
         phone: String(u.phone || ''),
-        createdAt: timestampToIso(u.createdAt) || (typeof u.createdAt === 'string' ? u.createdAt : undefined)
+        role: u.role === 'question_manager' ? 'question_manager' : 'student',
+        registeredAt: (timestampToIso(u.createdAt) || (typeof u.createdAt === 'string' ? u.createdAt : null)) ?? null
       });
     }
 
     for (const p of d1Payments) {
       if (!p.userId) continue;
       upsertStudentSeed(p.userId, {
-        name: p.userName || 'শিক্ষার্থী',
-        phone: p.userPhone || ''
+        name: p.studentName || legacyStr(p, 'userName') || 'শিক্ষার্থী',
+        phone: p.studentPhone || legacyStr(p, 'userPhone') || ''
       });
     }
 
@@ -1856,9 +1893,9 @@ export async function handlePaymentsAndAdminRoutes(
       const expMs = Date.parse(sub.expiresAt);
       const isActivePaid = sub.status === 'active' && Number.isFinite(expMs) && expMs > nowMs;
       upsertStudentSeed(sub.userId, {
-        name: sub.userName || 'শিক্ষার্থী',
+        name: sub.studentName || legacyStr(sub, 'userName') || 'শিক্ষার্থী',
         email: sub.studentEmail || '',
-        phone: sub.userPhone || ''
+        phone: sub.studentPhone || legacyStr(sub, 'userPhone') || ''
       });
       if (isActivePaid) {
         const entry = studentMap.get(sub.userId);
@@ -1941,7 +1978,7 @@ export async function handlePaymentsAndAdminRoutes(
       );
       return {
         ...s,
-        effectiveTier: hasPaid
+        effectiveAccessSource: hasPaid
           ? ('paid' as const)
           : hasComp
           ? ('complimentary' as const)
@@ -1959,9 +1996,9 @@ export async function handlePaymentsAndAdminRoutes(
     }
 
     students.sort((a, b) => {
-      const rank = (t: AdminStudentSearchItem['effectiveTier']) =>
+      const rank = (t: AdminStudentSearchItem['effectiveAccessSource']) =>
         t === 'complimentary' ? 0 : t === 'paid' ? 1 : t === 'free_trial' ? 2 : 3;
-      const diff = rank(a.effectiveTier) - rank(b.effectiveTier);
+      const diff = rank(a.effectiveAccessSource) - rank(b.effectiveAccessSource);
       if (diff !== 0) return diff;
       return (a.name || a.email || a.uid).localeCompare(b.name || b.email || b.uid);
     });
@@ -2107,7 +2144,7 @@ export async function handlePaymentsAndAdminRoutes(
     }
     if (
       targetUserId === authUser.uid ||
-      targetUserId === resolveEffectiveOwnerAdmin(env).ownerUid
+      targetUserId === (resolveEffectiveOwnerAdmin(env)?.uid || '')
     ) {
       throw new WorkerHttpError(
         400,

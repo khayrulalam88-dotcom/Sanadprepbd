@@ -12,6 +12,10 @@ import {
   getBarCouncilExamCountdown,
   getModelTestLiveStatusDisplay
 } from '../lib/dateTimeDhaka';
+import {
+  getDesignatedFixedModelTests,
+  isDesignatedFixedModelTest
+} from '../lib/fullMockSelection';
 import { 
   Play, 
   Clock, 
@@ -55,6 +59,7 @@ export const Dashboard: React.FC = () => {
     viewResult,
     openSubscriptionModal,
     activeSubscription,
+    complimentaryAccess,
     freeTrial,
     calculateDaysRemaining,
     packages,
@@ -138,19 +143,24 @@ export const Dashboard: React.FC = () => {
 
   const daysRemaining = activeSubscription ? calculateDaysRemaining(activeSubscription.expiresAt) : 0;
   const hasPaidSubscription = Boolean(activeSubscription && daysRemaining > 0) || Boolean(
-    isProSubscribed && !packageAccess.isTrialAccess
+    isProSubscribed && !packageAccess.isTrialAccess && !packageAccess.isComplimentaryAccess
   );
-  const isTrialActive = !hasPaidSubscription && Boolean(packageAccess.isTrialAccess && freeTrial?.expiresAt);
-  const isTrialExpired = !hasPaidSubscription && !isTrialActive && freeTrial?.status === 'expired';
-  const isSubscriptionActive = hasPaidSubscription || isTrialActive;
+  const compDaysRemaining = complimentaryAccess ? calculateDaysRemaining(complimentaryAccess.expiresAt) : 0;
+  const isComplimentaryActive =
+    !hasPaidSubscription &&
+    Boolean(packageAccess.isComplimentaryAccess && complimentaryAccess && compDaysRemaining > 0);
+  const isTrialActive = !hasPaidSubscription && !isComplimentaryActive && Boolean(packageAccess.isTrialAccess && freeTrial?.expiresAt);
+  const isTrialExpired = !hasPaidSubscription && !isComplimentaryActive && !isTrialActive && freeTrial?.status === 'expired';
+  const isSubscriptionActive = hasPaidSubscription || isComplimentaryActive || isTrialActive;
   const canAccessPaidMocks = hasCapability('fullMock');
 
   // VISIBILITY LOGIC:
   // 1. Deleted exams are excluded everywhere (student history/results stay preserved separately)
-  // 2. If student has already taken an exam, keep it visible so they can review their result
-  // 3. Otherwise, full mocks are visible ONLY when capability permits fullMock & Admin has activated them (isActive === true)
+  // 2. Dashboard displays the 3 fixed designated Model Tests (preserving all historical results separately)
+  // 3. If student has already taken a designated Model Test, keep it visible so they can review their result
+  // 4. Otherwise, visible ONLY when capability permits fullMock & Admin has activated them (isActive === true)
   const visibleMockExams = useMemo(() => {
-    return exams.filter(e => {
+    return getDesignatedFixedModelTests(exams).filter(e => {
       if (e.isDeleted) return false;
       if (e.type !== 'full_mock') return false;
 
@@ -225,10 +235,9 @@ export const Dashboard: React.FC = () => {
         <div className="absolute right-0 top-0 translate-x-8 -translate-y-8 w-64 h-64 bg-[#D4AF37]/10 rounded-full blur-2xl pointer-events-none" />
 
         <div className="relative z-10 max-w-3xl">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#243B53] text-[#D4AF37] border border-[#D4AF37]/30 text-xs font-bold mb-3">
-            <Sparkles className="w-3.5 h-3.5 text-[#D4AF37]" />
-            <span>{t('সনদ প্রেপ বিডি স্টুডেন্ট পোর্টাল', 'Sanad Prep BD Student Portal')}</span>
-          </div>
+          <p className="text-xs font-bold uppercase tracking-wider text-[#D4AF37] mb-2">
+            {t('সনদ প্রেপ বিডি স্টুডেন্ট পোর্টাল', 'Sanad Prep BD Student Portal')}
+          </p>
 
           <h1 className="text-2xl sm:text-4xl font-black tracking-tight text-white mb-2">
             {language === 'bn' ? `স্বাগতম, ${studentFirstName}!` : `Welcome, ${studentFirstName}!`}
@@ -276,28 +285,32 @@ export const Dashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* Dedicated Active Paid / 3-Day Free Access / Expired Subscription Card */}
+      {/* Dedicated Active Paid / Complimentary / 3-Day Free Access / Expired Subscription Card */}
       <div
         data-testid="student-access-status-card"
-        className={`rounded-3xl border-2 p-5 sm:p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-5 relative overflow-hidden ${
+        className={`rounded-3xl border p-5 sm:p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-5 relative overflow-hidden ${
           hasPaidSubscription
             ? 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
-            : isTrialActive
-              ? 'bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-400 dark:border-emerald-700'
-              : currentUser.subscriptionStatus === 'expired' || isTrialExpired
-                ? 'bg-amber-50/50 dark:bg-amber-950/20 border-amber-300 dark:border-amber-800'
-                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+            : isComplimentaryActive
+              ? 'bg-teal-50/40 dark:bg-teal-950/20 border-teal-500/50 dark:border-teal-700'
+              : isTrialActive
+                ? 'bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-400 dark:border-emerald-700'
+                : currentUser.subscriptionStatus === 'expired' || isTrialExpired
+                  ? 'bg-amber-50/50 dark:bg-amber-950/20 border-amber-300 dark:border-amber-800'
+                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
         }`}
       >
         <div className="flex items-start gap-4">
           <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${
             hasPaidSubscription
               ? 'bg-[#102A43] text-[#D4AF37]'
-              : isTrialActive
-                ? 'bg-emerald-700 text-white'
-                : currentUser.subscriptionStatus === 'expired' || isTrialExpired
-                  ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+              : isComplimentaryActive
+                ? 'bg-[#0D9488] text-white'
+                : isTrialActive
+                  ? 'bg-emerald-700 text-white'
+                  : currentUser.subscriptionStatus === 'expired' || isTrialExpired
+                    ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
           }`}>
             <Crown className="w-6 h-6" />
           </div>
@@ -307,21 +320,25 @@ export const Dashboard: React.FC = () => {
               <span className={`${
                 hasPaidSubscription
                   ? 'text-emerald-700 dark:text-emerald-400'
-                  : isTrialActive
-                    ? 'text-emerald-700 dark:text-emerald-400'
-                    : currentUser.subscriptionStatus === 'expired' || isTrialExpired
-                      ? 'text-rose-700 dark:text-rose-400'
-                      : 'text-slate-600 dark:text-slate-400'
+                  : isComplimentaryActive
+                    ? 'text-[#0D9488] dark:text-teal-300'
+                    : isTrialActive
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : currentUser.subscriptionStatus === 'expired' || isTrialExpired
+                        ? 'text-rose-700 dark:text-rose-400'
+                        : 'text-slate-600 dark:text-slate-400'
               }`}>
                 {hasPaidSubscription
                   ? t('সক্রিয় সাবস্ক্রিপশন (Pro Active)', 'Pro Pass Active')
-                  : isTrialActive
-                    ? t('৩ দিনের ফ্রি এক্সেস সক্রিয় (৭২ ঘণ্টা)', '3-Day Free Access Active (72h)')
-                    : isTrialExpired
-                      ? t('৩ দিনের ফ্রি এক্সেসের মেয়াদ শেষ', '3-Day Free Access Expired')
-                      : currentUser.subscriptionStatus === 'expired'
-                        ? t('সাবস্ক্রিপশনের মেয়াদ উত্তীর্ণ', 'Pass Expired')
-                        : t('ফ্রি একাউন্ট', 'Free Tier')}
+                  : isComplimentaryActive
+                    ? t('কমপ্লিমেন্টারি এক্সেস সক্রিয় (Admin Granted)', 'Complimentary Access (Owner Granted)')
+                    : isTrialActive
+                      ? t('৩ দিনের ফ্রি এক্সেস সক্রিয় (৭২ ঘণ্টা)', '3-Day Free Access Active (72h)')
+                      : isTrialExpired
+                        ? t('৩ দিনের ফ্রি এক্সেসের মেয়াদ শেষ', '3-Day Free Access Expired')
+                        : currentUser.subscriptionStatus === 'expired'
+                          ? t('সাবস্ক্রিপশনের মেয়াদ উত্তীর্ণ', 'Pass Expired')
+                          : t('ফ্রি একাউন্ট', 'Free Tier')}
               </span>
 
               {hasPaidSubscription && (
@@ -330,6 +347,16 @@ export const Dashboard: React.FC = () => {
                   <span className="text-amber-800 dark:text-amber-300 font-mono tabular-nums inline-flex items-center gap-1">
                     <Clock className="w-3 h-3 text-[#D4AF37]" />
                     <span>{daysRemaining} {t('দিন বাকি', 'days left')}</span>
+                  </span>
+                </>
+              )}
+
+              {isComplimentaryActive && (
+                <>
+                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                  <span className="text-teal-800 dark:text-teal-300 font-mono tabular-nums inline-flex items-center gap-1">
+                    <Clock className="w-3 h-3 text-[#0D9488]" />
+                    <span>{compDaysRemaining} {t('দিন বাকি', 'days left')}</span>
                   </span>
                 </>
               )}
@@ -353,13 +380,15 @@ export const Dashboard: React.FC = () => {
                 ? (activeSubscription
                     ? (language === 'bn' ? activeSubscription.packageNameBn : activeSubscription.packageNameEn)
                     : (currentUser.activePackageNameBn || t('অ্যাডমিন / প্রো সক্রিয় অ্যাক্সেস', 'Verified Pro Access')))
-                : isTrialActive
-                  ? t('সর্বজনীন ৭২ ঘণ্টার ফ্রি ট্রায়াল পাস', 'Universal 72-Hour Free Trial Access')
-                  : isTrialExpired
-                    ? t('আপনার ৩ দিনের ফ্রি ট্রায়ালের মেয়াদ শেষ হয়েছে', 'Your 3-Day Free Trial Has Expired')
-                    : currentUser.subscriptionStatus === 'expired'
-                      ? t('আপনার পূর্ববর্তী পাসের মেয়াদ শেষ হয়েছে', 'Your Previous Pass Has Expired')
-                      : t('সনদ প্রেপ বিডি স্টুডেন্ট অ্যাকাউন্ট', 'Sanad Prep BD Student Account')}
+                : isComplimentaryActive && complimentaryAccess
+                  ? (language === 'bn' ? complimentaryAccess.packageNameBn : complimentaryAccess.packageNameEn)
+                  : isTrialActive
+                    ? t('সর্বজনীন ৭২ ঘণ্টার ফ্রি ট্রায়াল পাস', 'Universal 72-Hour Free Trial Access')
+                    : isTrialExpired
+                      ? t('আপনার ৩ দিনের ফ্রি ট্রায়ালের মেয়াদ শেষ হয়েছে', 'Your 3-Day Free Trial Has Expired')
+                      : currentUser.subscriptionStatus === 'expired'
+                        ? t('আপনার পূর্ববর্তী পাসের মেয়াদ শেষ হয়েছে', 'Your Previous Pass Has Expired')
+                        : t('সনদ প্রেপ বিডি স্টুডেন্ট অ্যাকাউন্ট', 'Sanad Prep BD Student Account')}
             </h3>
 
             {hasPaidSubscription && activeSubscription ? (
@@ -385,6 +414,23 @@ export const Dashboard: React.FC = () => {
                   ? `${t('মেয়াদোত্তীর্ণ তারিখ:', 'Expires:')} ${formatModelTestScheduledDateDhaka(currentUser.subscriptionExpiresAt, language) || '-'}`
                   : t('যাচাইকৃত প্রো ও অ্যাডমিন অ্যাক্সেস সক্রিয় রয়েছে।', 'Verified Pro access is active.')}
               </p>
+            ) : isComplimentaryActive && complimentaryAccess ? (
+              <div className="flex flex-wrap gap-4 text-xs text-slate-600 dark:text-slate-300 pt-1">
+                <span>
+                  {t('শুরুর তারিখ:', 'Started:')}{' '}
+                  <strong>{formatModelTestScheduledDateDhaka(complimentaryAccess.startedAt, language) || '-'}</strong>
+                </span>
+                <span>
+                  {t('মেয়াদোত্তীর্ণ তারিখ:', 'Expires:')}{' '}
+                  <strong className="text-[#0D9488] dark:text-teal-300">
+                    {formatModelTestScheduledDateDhaka(complimentaryAccess.expiresAt, language) || '-'}
+                  </strong>{' '}
+                  ({examDateConfig.timezone})
+                </span>
+                <span className="font-semibold text-teal-800 dark:text-teal-300">
+                  {t('অ্যাডমিন প্রদত্ত ফ্রি অ্যাক্সেস (পেমেন্ট ছাড়া)', 'Admin Granted Access · No Charge')}
+                </span>
+              </div>
             ) : isTrialActive && freeTrial?.expiresAt ? (
               <div className="flex flex-wrap gap-4 text-xs text-slate-600 dark:text-slate-300 pt-1">
                 <span>
@@ -447,8 +493,8 @@ export const Dashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* Study Modules & Assessment Quick Access */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+      {/* Study Modules, Written Practice & Read-Only Viva Quick Access */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
         <button
           type="button"
           onClick={() => setActiveScreen('verification_exam')}
@@ -458,7 +504,7 @@ export const Dashboard: React.FC = () => {
             <div className="w-10 h-10 rounded-xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center shrink-0">
               <ShieldCheck className="w-5 h-5" />
             </div>
-            <span className="text-[11px] font-bold text-[#D4AF37]">
+            <span className="text-[11px] font-bold text-[#D4AF37] tabular-nums">
               {t('প্রথম ২০ জন প্রো', 'Top 20 Promo')}
             </span>
           </div>
@@ -481,8 +527,8 @@ export const Dashboard: React.FC = () => {
             <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#102A43] dark:text-[#D4AF37] flex items-center justify-center shrink-0">
               <Library className="w-5 h-5" />
             </div>
-            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-              {t('৯টি সেকশন', '9 Sections')}
+            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+              {t('৭ আইন × ৪ ধাপ', '7 Laws × 4 Modes')}
             </span>
           </div>
           <div>
@@ -490,7 +536,53 @@ export const Dashboard: React.FC = () => {
               {t('স্টাডি ম্যাটেরিয়াল রিডার', 'Study Materials Reader')}
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">
-              {t('মূল আইন, অধ্যায় ও টপিকভিত্তিক টেক্সট রিডার ও বুকমার্ক।', 'Structured Bare Act & study notes web reader with bookmarks.')}
+              {t('৭টি আইনের ধারা, প্রশ্ন-উত্তর, ড্রাফটিং ও প্রবলেম সল্যুশন রিডার।', 'Structured Bare Act sections, Q&A, drafting, and problem guides.')}
+            </p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveScreen('written_mode')}
+          className="text-left p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#102A43] dark:hover:border-[#D4AF37]/60 shadow-xs transition flex flex-col justify-between gap-3 cursor-pointer group"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#102A43] dark:text-[#D4AF37] flex items-center justify-center shrink-0">
+              <FileText className="w-5 h-5" />
+            </div>
+            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              {t('উত্তর জমা ও মূল্যায়ন', 'Admin Graded')}
+            </span>
+          </div>
+          <div>
+            <h3 className="text-sm font-black text-[#102A43] dark:text-white group-hover:text-[#D4AF37] transition">
+              {t('লিখিত অনুশীলন মোড', 'Written Practice Mode')}
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">
+              {t('রচনামূলক, ড্রাফটিং ও কেস-ভিত্তিক উত্তর লিখে জমা দিন এবং নম্বর দেখুন।', 'Write descriptive, drafting & problem answers for Owner grading.')}
+            </p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveScreen('viva_mode')}
+          className="text-left p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#102A43] dark:hover:border-[#D4AF37]/60 shadow-xs transition flex flex-col justify-between gap-3 cursor-pointer group"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#102A43] dark:text-[#D4AF37] flex items-center justify-center shrink-0">
+              <BookOpen className="w-5 h-5" />
+            </div>
+            <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+              {t('পঠন-ভিত্তিক (Read-Only)', 'Read-Only Q&A')}
+            </span>
+          </div>
+          <div>
+            <h3 className="text-sm font-black text-[#102A43] dark:text-white group-hover:text-[#D4AF37] transition">
+              {t('ভাইভা প্রশ্নোত্তর রিডার', 'Viva Q&A Reader')}
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">
+              {t('ভাইভা বোর্ডের গুরুত্বপূর্ণ প্রশ্ন, আদর্শ উত্তর ও আইনি রেফারেন্স পড়ুন।', 'Read curated Viva Board questions, model answers, and statutory notes.')}
             </p>
           </div>
         </button>
@@ -707,6 +799,11 @@ export const Dashboard: React.FC = () => {
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                 <span>{t('প্রো এক্সেস সক্রিয়: অ্যাডমিন নির্ধারিত লাইভ পরীক্ষা দৃশ্যমান', 'Pro Access Active')}</span>
               </span>
+            ) : isComplimentaryActive ? (
+              <span className="text-[#0D9488] dark:text-teal-300 font-semibold flex items-center gap-1">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#0D9488] dark:text-teal-300" />
+                <span>{t('কমপ্লিমেন্টারি এক্সেস সক্রিয়: লাইভ পরীক্ষা দৃশ্যমান', 'Complimentary Access Active')}</span>
+              </span>
             ) : isTrialActive ? (
               <span className="text-emerald-700 dark:text-emerald-400 font-semibold flex items-center gap-1">
                 <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
@@ -816,20 +913,27 @@ export const Dashboard: React.FC = () => {
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         onClick={() => viewResult(takenResult.id)}
-                        className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+                        className="px-4 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37]/40 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
                       >
-                        <FileText className="w-3.5 h-3.5 text-[#102A43] dark:text-[#D4AF37]" />
+                        <FileText className="w-3.5 h-3.5" />
                         <span>{t('ফলাফল দেখুন', 'View Result')}</span>
                       </button>
 
-                      <button
-                        onClick={() => startExam(exam.id)}
-                        className="px-3.5 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] text-xs font-bold transition flex items-center gap-1 cursor-pointer"
-                        title={t('পুনরায় পরীক্ষা দিন', 'Retake Exam')}
-                      >
-                        <RefreshCw className="w-3 h-3" />
-                        <span>{t('পুনরায় দিন', 'Retake')}</span>
-                      </button>
+                      {isDesignatedFixedModelTest(exam) ? (
+                        <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 inline-flex items-center gap-1">
+                          <Lock className="w-3 h-3" />
+                          <span>{t('১ বার অংশগ্রহণ সম্পন্ন', '1 Attempt Used')}</span>
+                        </span>
+                      ) : (
+                        <button
+                          onClick={() => startExam(exam.id)}
+                          className="px-3.5 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] text-xs font-bold transition flex items-center gap-1 cursor-pointer"
+                          title={t('পুনরায় পরীক্ষা দিন', 'Retake Exam')}
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>{t('পুনরায় দিন', 'Retake')}</span>
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <button
@@ -850,11 +954,12 @@ export const Dashboard: React.FC = () => {
         {!isSubscriptionActive && (
           <div className="p-5 rounded-3xl bg-gradient-to-r from-[#102A43] to-[#243B53] text-white border border-[#D4AF37]/40 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 mt-2">
             <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <span className="px-2.5 py-0.5 rounded-full bg-[#D4AF37] text-[#102A43] text-[10px] font-black uppercase">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="text-[#D4AF37] font-black uppercase tracking-wider">
                   PRO PASS
                 </span>
-                <span className="text-xs text-[#D4AF37] font-semibold">
+                <span aria-hidden="true" className="text-slate-500">·</span>
+                <span className="text-slate-200 font-semibold">
                   {t('স্পেশাল পূর্ণাঙ্গ মডেল টেস্ট সিরিজ', 'Special Full Mock Test Suite')}
                 </span>
               </div>

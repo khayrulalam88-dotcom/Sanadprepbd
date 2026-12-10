@@ -59,7 +59,9 @@ export const MobileBottomNav: React.FC = () => {
       isActive:
         activeScreen === 'study_materials' ||
         activeScreen === 'drafting' ||
-        activeScreen === 'problem_solution',
+        activeScreen === 'problem_solution' ||
+        activeScreen === 'written_mode' ||
+        activeScreen === 'viva_mode',
       onClick: () => setActiveScreen('study_materials')
     },
     {

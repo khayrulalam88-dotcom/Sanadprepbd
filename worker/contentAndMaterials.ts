@@ -1,24 +1,34 @@
 import {
   ALL_TOP_LEVEL_SECTIONS,
+  CANONICAL_LAW_SUBJECT_SECTIONS,
+  CONTENT_CATEGORIES,
   isCanonicalLawSubjectId,
-  isContentSectionId
+  isContentCategoryKey,
+  isContentSectionId,
+  resolveEffectiveSubjectAndCategory
 } from '../src/data/contentSections.ts';
 import type {
+  CanonicalSubjectId,
+  ContentCategoryKey,
   ContentChapter,
   ContentSectionId,
   ContentTopic,
+  ContentTrashAuditEntry,
   CsvImportLog,
   CsvImportTargetType,
   DraftingItem,
   MaterialBookmark,
   MaterialReadingProgress,
-  PdfProcessingJob,
   PreviousYearQuestion,
   ProblemSolutionItem,
-  StudyMaterial
+  StudyMaterial,
+  TrashEntityType,
+  VivaQuestion,
+  WrittenQuestion
 } from '../src/types/index.ts';
 import { normalizeText } from '../src/utils/csvParser.ts';
 import {
+  buildCsvExport,
   getCsvSampleTemplate,
   previewMasterCsvImport
 } from '../src/utils/masterCsvParser.ts';
@@ -33,6 +43,14 @@ import {
 } from './firebaseAuth.ts';
 import type { FirestoreRestClient } from './firestoreRest.ts';
 import { invalidateLocalD1QuestionCache } from './questionCache.ts';
+import {
+  ensureWrittenVivaTablesD1,
+  listVivaQuestionsD1,
+  listWrittenQuestionsD1,
+  recordContentTrashAuditD1,
+  upsertVivaQuestionD1,
+  upsertWrittenQuestionD1
+} from './writtenAndViva.ts';
 import {
   WorkerHttpError,
   type AuditLog,
@@ -134,6 +152,8 @@ export async function ensureMasterContentTablesD1(db: D1Database): Promise<void>
     `CREATE TABLE IF NOT EXISTS edge_study_materials (
       id TEXT PRIMARY KEY,
       section_id TEXT NOT NULL,
+      subject_id TEXT,
+      content_category TEXT NOT NULL DEFAULT 'dhara',
       chapter_id TEXT,
       topic_id TEXT,
       title_bn TEXT NOT NULL,
@@ -154,26 +174,9 @@ export async function ensureMasterContentTablesD1(db: D1Database): Promise<void>
       approved_at TEXT,
       published INTEGER NOT NULL DEFAULT 0,
       pdf_job_id TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    )`,
-    `CREATE TABLE IF NOT EXISTS edge_pdf_jobs (
-      id TEXT PRIMARY KEY,
-      file_name TEXT NOT NULL,
-      mime_type TEXT NOT NULL,
-      byte_size INTEGER NOT NULL,
-      status TEXT NOT NULL,
-      page_count INTEGER NOT NULL DEFAULT 0,
-      digital_pages INTEGER NOT NULL DEFAULT 0,
-      ocr_pages INTEGER NOT NULL DEFAULT 0,
-      average_confidence REAL NOT NULL DEFAULT 100,
-      low_confidence_pages_json TEXT NOT NULL DEFAULT '[]',
-      error_message TEXT,
-      material_id TEXT,
-      section_id TEXT,
-      chapter_id TEXT,
-      topic_id TEXT,
-      created_by TEXT NOT NULL,
+      is_deleted INTEGER NOT NULL DEFAULT 0,
+      deleted_at TEXT,
+      deleted_by TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )`,
@@ -197,6 +200,8 @@ export async function ensureMasterContentTablesD1(db: D1Database): Promise<void>
     `CREATE TABLE IF NOT EXISTS edge_drafting_items (
       id TEXT PRIMARY KEY,
       section_id TEXT NOT NULL DEFAULT 'sec_drafting',
+      subject_id TEXT NOT NULL DEFAULT 'sub_cpc',
+      content_category TEXT NOT NULL DEFAULT 'drafting',
       chapter_id TEXT,
       topic_id TEXT,
       category TEXT NOT NULL,
@@ -210,12 +215,17 @@ export async function ensureMasterContentTablesD1(db: D1Database): Promise<void>
       explanation_en TEXT NOT NULL,
       statutory_basis TEXT,
       published INTEGER NOT NULL DEFAULT 0,
+      is_deleted INTEGER NOT NULL DEFAULT 0,
+      deleted_at TEXT,
+      deleted_by TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )`,
     `CREATE TABLE IF NOT EXISTS edge_problem_solutions (
       id TEXT PRIMARY KEY,
       section_id TEXT NOT NULL DEFAULT 'sec_problem_solution',
+      subject_id TEXT NOT NULL DEFAULT 'sub_cpc',
+      content_category TEXT NOT NULL DEFAULT 'problem_solution',
       chapter_id TEXT,
       topic_id TEXT,
       related_subject_id TEXT,
@@ -231,6 +241,9 @@ export async function ensureMasterContentTablesD1(db: D1Database): Promise<void>
       explanation_bn TEXT NOT NULL,
       explanation_en TEXT NOT NULL,
       published INTEGER NOT NULL DEFAULT 0,
+      is_deleted INTEGER NOT NULL DEFAULT 0,
+      deleted_at TEXT,
+      deleted_by TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )`,
@@ -248,11 +261,28 @@ export async function ensureMasterContentTablesD1(db: D1Database): Promise<void>
       error_summary TEXT,
       created_by TEXT NOT NULL,
       created_at TEXT NOT NULL
-    )`
+    )`,
+    // Idempotent column guards for pre-0011 D1 test databases
+    `ALTER TABLE edge_study_materials ADD COLUMN subject_id TEXT`,
+    `ALTER TABLE edge_study_materials ADD COLUMN content_category TEXT NOT NULL DEFAULT 'dhara'`,
+    `ALTER TABLE edge_study_materials ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0`,
+    `ALTER TABLE edge_study_materials ADD COLUMN deleted_at TEXT`,
+    `ALTER TABLE edge_study_materials ADD COLUMN deleted_by TEXT`,
+    `ALTER TABLE edge_drafting_items ADD COLUMN subject_id TEXT NOT NULL DEFAULT 'sub_cpc'`,
+    `ALTER TABLE edge_drafting_items ADD COLUMN content_category TEXT NOT NULL DEFAULT 'drafting'`,
+    `ALTER TABLE edge_drafting_items ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0`,
+    `ALTER TABLE edge_drafting_items ADD COLUMN deleted_at TEXT`,
+    `ALTER TABLE edge_drafting_items ADD COLUMN deleted_by TEXT`,
+    `ALTER TABLE edge_problem_solutions ADD COLUMN subject_id TEXT NOT NULL DEFAULT 'sub_cpc'`,
+    `ALTER TABLE edge_problem_solutions ADD COLUMN content_category TEXT NOT NULL DEFAULT 'problem_solution'`,
+    `ALTER TABLE edge_problem_solutions ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0`,
+    `ALTER TABLE edge_problem_solutions ADD COLUMN deleted_at TEXT`,
+    `ALTER TABLE edge_problem_solutions ADD COLUMN deleted_by TEXT`
   ];
   for (const sql of ddl) {
     await db.prepare(sql).run().catch(() => undefined);
   }
+  await ensureWrittenVivaTablesD1(db);
   ensuredContentTables.add(db);
 }
 
@@ -371,9 +401,17 @@ async function upsertTopicD1(db: D1Database, t: ContentTopic): Promise<void> {
 }
 
 function rowToStudyMaterial(r: Record<string, unknown>): StudyMaterial {
+  const sectionId = String(r.section_id) as ContentSectionId;
+  const resolved = resolveEffectiveSubjectAndCategory({
+    sectionId,
+    subjectId: r.subject_id ? String(r.subject_id) : undefined,
+    contentCategory: r.content_category ? String(r.content_category) : undefined
+  });
   return {
     id: String(r.id),
-    sectionId: String(r.section_id) as ContentSectionId,
+    sectionId,
+    subjectId: resolved.subjectId,
+    contentCategory: resolved.contentCategory,
     ...(r.chapter_id ? { chapterId: String(r.chapter_id) } : {}),
     ...(r.topic_id ? { topicId: String(r.topic_id) } : {}),
     titleBn: String(r.title_bn),
@@ -396,6 +434,9 @@ function rowToStudyMaterial(r: Record<string, unknown>): StudyMaterial {
     ...(r.approved_at ? { approvedAt: String(r.approved_at) } : {}),
     published: Number(r.published) === 1,
     ...(r.pdf_job_id ? { pdfJobId: String(r.pdf_job_id) } : {}),
+    isDeleted: Number(r.is_deleted || 0) === 1,
+    deletedAt: r.deleted_at ? String(r.deleted_at) : null,
+    deletedBy: r.deleted_by ? String(r.deleted_by) : null,
     createdAt: String(r.created_at),
     updatedAt: String(r.updated_at)
   };
@@ -411,16 +452,19 @@ async function listMaterialsD1(db: D1Database): Promise<StudyMaterial[]> {
 
 async function upsertMaterialD1(db: D1Database, m: StudyMaterial): Promise<void> {
   await ensureMasterContentTablesD1(db);
+  const resolved = resolveEffectiveSubjectAndCategory(m);
   await db
     .prepare(
       `INSERT INTO edge_study_materials (
-         id, section_id, chapter_id, topic_id, title_bn, title_en, summary_bn, summary_en,
+         id, section_id, subject_id, content_category, chapter_id, topic_id, title_bn, title_en, summary_bn, summary_en,
          content_html, plain_text, blocks_json, source_file_name, page_count, extraction_method,
          ocr_language, average_confidence, low_confidence_pages_json, needs_manual_review,
-         approved_by_admin, approved_at, published, pdf_job_id, created_at, updated_at
-       ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)
+         approved_by_admin, approved_at, published, pdf_job_id, is_deleted, deleted_at, deleted_by, created_at, updated_at
+       ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29)
        ON CONFLICT(id) DO UPDATE SET
          section_id = excluded.section_id,
+         subject_id = excluded.subject_id,
+         content_category = excluded.content_category,
          chapter_id = excluded.chapter_id,
          topic_id = excluded.topic_id,
          title_bn = excluded.title_bn,
@@ -438,11 +482,16 @@ async function upsertMaterialD1(db: D1Database, m: StudyMaterial): Promise<void>
          approved_by_admin = excluded.approved_by_admin,
          approved_at = excluded.approved_at,
          published = excluded.published,
+         is_deleted = excluded.is_deleted,
+         deleted_at = excluded.deleted_at,
+         deleted_by = excluded.deleted_by,
          updated_at = excluded.updated_at`
     )
     .bind(
       m.id,
       m.sectionId,
+      resolved.subjectId,
+      resolved.contentCategory,
       m.chapterId || null,
       m.topicId || null,
       m.titleBn,
@@ -463,78 +512,11 @@ async function upsertMaterialD1(db: D1Database, m: StudyMaterial): Promise<void>
       m.approvedAt || null,
       m.published ? 1 : 0,
       m.pdfJobId || null,
+      m.isDeleted ? 1 : 0,
+      m.deletedAt || null,
+      m.deletedBy || null,
       m.createdAt,
       m.updatedAt
-    )
-    .run();
-}
-
-async function listPdfJobsD1(db: D1Database): Promise<PdfProcessingJob[]> {
-  await ensureMasterContentTablesD1(db);
-  const res = await db
-    .prepare(`SELECT * FROM edge_pdf_jobs ORDER BY updated_at DESC`)
-    .all<Record<string, unknown>>();
-  return res.results.map(r => ({
-    id: String(r.id),
-    fileName: String(r.file_name),
-    mimeType: String(r.mime_type),
-    byteSize: Number(r.byte_size || 0),
-    status: String(r.status) as PdfProcessingJob['status'],
-    pageCount: Number(r.page_count || 0),
-    digitalPages: Number(r.digital_pages || 0),
-    ocrPages: Number(r.ocr_pages || 0),
-    averageConfidence: Number(r.average_confidence || 100),
-    lowConfidencePages: safeParseJson(String(r.low_confidence_pages_json || '[]'), []),
-    ...(r.error_message ? { errorMessage: String(r.error_message) } : {}),
-    ...(r.material_id ? { materialId: String(r.material_id) } : {}),
-    ...(r.section_id ? { sectionId: String(r.section_id) as ContentSectionId } : {}),
-    ...(r.chapter_id ? { chapterId: String(r.chapter_id) } : {}),
-    ...(r.topic_id ? { topicId: String(r.topic_id) } : {}),
-    createdBy: String(r.created_by),
-    createdAt: String(r.created_at),
-    updatedAt: String(r.updated_at)
-  }));
-}
-
-async function upsertPdfJobD1(db: D1Database, j: PdfProcessingJob): Promise<void> {
-  await ensureMasterContentTablesD1(db);
-  await db
-    .prepare(
-      `INSERT INTO edge_pdf_jobs (
-         id, file_name, mime_type, byte_size, status, page_count, digital_pages, ocr_pages,
-         average_confidence, low_confidence_pages_json, error_message, material_id, section_id,
-         chapter_id, topic_id, created_by, created_at, updated_at
-       ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
-       ON CONFLICT(id) DO UPDATE SET
-         status = excluded.status,
-         page_count = excluded.page_count,
-         digital_pages = excluded.digital_pages,
-         ocr_pages = excluded.ocr_pages,
-         average_confidence = excluded.average_confidence,
-         low_confidence_pages_json = excluded.low_confidence_pages_json,
-         error_message = excluded.error_message,
-         material_id = excluded.material_id,
-         updated_at = excluded.updated_at`
-    )
-    .bind(
-      j.id,
-      j.fileName,
-      j.mimeType,
-      j.byteSize,
-      j.status,
-      j.pageCount,
-      j.digitalPages,
-      j.ocrPages,
-      j.averageConfidence,
-      JSON.stringify(j.lowConfidencePages || []),
-      j.errorMessage || null,
-      j.materialId || null,
-      j.sectionId || null,
-      j.chapterId || null,
-      j.topicId || null,
-      j.createdBy,
-      j.createdAt,
-      j.updatedAt
     )
     .run();
 }
@@ -544,36 +526,53 @@ async function listDraftingD1(db: D1Database): Promise<DraftingItem[]> {
   const res = await db
     .prepare(`SELECT * FROM edge_drafting_items ORDER BY updated_at DESC`)
     .all<Record<string, unknown>>();
-  return res.results.map(r => ({
-    id: String(r.id),
-    sectionId: 'sec_drafting',
-    ...(r.chapter_id ? { chapterId: String(r.chapter_id) } : {}),
-    ...(r.topic_id ? { topicId: String(r.topic_id) } : {}),
-    category: String(r.category) as DraftingItem['category'],
-    titleBn: String(r.title_bn),
-    titleEn: String(r.title_en),
-    ...(r.scenario_bn ? { scenarioBn: String(r.scenario_bn) } : {}),
-    ...(r.scenario_en ? { scenarioEn: String(r.scenario_en) } : {}),
-    templateTextBn: String(r.template_text_bn),
-    templateTextEn: String(r.template_text_en),
-    explanationBn: String(r.explanation_bn || ''),
-    explanationEn: String(r.explanation_en || ''),
-    ...(r.statutory_basis ? { statutoryBasis: String(r.statutory_basis) } : {}),
-    published: Number(r.published) === 1,
-    createdAt: String(r.created_at),
-    updatedAt: String(r.updated_at)
-  }));
+  return res.results.map(r => {
+    const rawSec = String(r.section_id || 'sec_drafting');
+    const resolvedSub = r.subject_id
+      ? (String(r.subject_id) as CanonicalSubjectId)
+      : isCanonicalLawSubjectId(rawSec)
+      ? rawSec
+      : ('sub_cpc' as CanonicalSubjectId);
+    return {
+      id: String(r.id),
+      sectionId: isCanonicalLawSubjectId(rawSec) ? rawSec : 'sec_drafting',
+      subjectId: resolvedSub,
+      contentCategory: 'drafting',
+      ...(r.chapter_id ? { chapterId: String(r.chapter_id) } : {}),
+      ...(r.topic_id ? { topicId: String(r.topic_id) } : {}),
+      category: String(r.category) as DraftingItem['category'],
+      titleBn: String(r.title_bn),
+      titleEn: String(r.title_en),
+      ...(r.scenario_bn ? { scenarioBn: String(r.scenario_bn) } : {}),
+      ...(r.scenario_en ? { scenarioEn: String(r.scenario_en) } : {}),
+      templateTextBn: String(r.template_text_bn),
+      templateTextEn: String(r.template_text_en),
+      explanationBn: String(r.explanation_bn || ''),
+      explanationEn: String(r.explanation_en || ''),
+      ...(r.statutory_basis ? { statutoryBasis: String(r.statutory_basis) } : {}),
+      published: Number(r.published) === 1,
+      isDeleted: Number(r.is_deleted || 0) === 1,
+      deletedAt: r.deleted_at ? String(r.deleted_at) : null,
+      deletedBy: r.deleted_by ? String(r.deleted_by) : null,
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at)
+    };
+  });
 }
 
 async function upsertDraftingD1(db: D1Database, d: DraftingItem): Promise<void> {
   await ensureMasterContentTablesD1(db);
+  const subjectId = d.subjectId || (isCanonicalLawSubjectId(d.sectionId) ? d.sectionId : 'sub_cpc');
   await db
     .prepare(
       `INSERT INTO edge_drafting_items (
-         id, section_id, chapter_id, topic_id, category, title_bn, title_en, scenario_bn, scenario_en,
-         template_text_bn, template_text_en, explanation_bn, explanation_en, statutory_basis, published, created_at, updated_at
-       ) VALUES (?1, 'sec_drafting', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+         id, section_id, subject_id, content_category, chapter_id, topic_id, category, title_bn, title_en, scenario_bn, scenario_en,
+         template_text_bn, template_text_en, explanation_bn, explanation_en, statutory_basis, published,
+         is_deleted, deleted_at, deleted_by, created_at, updated_at
+       ) VALUES (?1, ?2, ?3, 'drafting', ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)
        ON CONFLICT(id) DO UPDATE SET
+         section_id = excluded.section_id,
+         subject_id = excluded.subject_id,
          category = excluded.category,
          title_bn = excluded.title_bn,
          title_en = excluded.title_en,
@@ -585,10 +584,15 @@ async function upsertDraftingD1(db: D1Database, d: DraftingItem): Promise<void> 
          explanation_en = excluded.explanation_en,
          statutory_basis = excluded.statutory_basis,
          published = excluded.published,
+         is_deleted = excluded.is_deleted,
+         deleted_at = excluded.deleted_at,
+         deleted_by = excluded.deleted_by,
          updated_at = excluded.updated_at`
     )
     .bind(
       d.id,
+      d.sectionId || 'sec_drafting',
+      subjectId,
       d.chapterId || null,
       d.topicId || null,
       d.category,
@@ -602,6 +606,9 @@ async function upsertDraftingD1(db: D1Database, d: DraftingItem): Promise<void> 
       d.explanationEn,
       d.statutoryBasis || null,
       d.published ? 1 : 0,
+      d.isDeleted ? 1 : 0,
+      d.deletedAt || null,
+      d.deletedBy || null,
       d.createdAt,
       d.updatedAt
     )
@@ -613,41 +620,59 @@ async function listProblemSolutionsD1(db: D1Database): Promise<ProblemSolutionIt
   const res = await db
     .prepare(`SELECT * FROM edge_problem_solutions ORDER BY updated_at DESC`)
     .all<Record<string, unknown>>();
-  return res.results.map(r => ({
-    id: String(r.id),
-    sectionId: 'sec_problem_solution',
-    ...(r.chapter_id ? { chapterId: String(r.chapter_id) } : {}),
-    ...(r.topic_id ? { topicId: String(r.topic_id) } : {}),
-    ...(r.related_subject_id
-      ? { relatedSubjectId: String(r.related_subject_id) as ProblemSolutionItem['relatedSubjectId'] }
-      : {}),
-    titleBn: String(r.title_bn),
-    titleEn: String(r.title_en),
-    scenarioBn: String(r.scenario_bn),
-    scenarioEn: String(r.scenario_en),
-    applicableProvisions: String(r.applicable_provisions || ''),
-    reasoningStepsBn: safeParseJson(String(r.reasoning_steps_bn_json || '[]'), []),
-    reasoningStepsEn: safeParseJson(String(r.reasoning_steps_en_json || '[]'), []),
-    modelAnswerBn: String(r.model_answer_bn),
-    modelAnswerEn: String(r.model_answer_en),
-    explanationBn: String(r.explanation_bn || ''),
-    explanationEn: String(r.explanation_en || ''),
-    published: Number(r.published) === 1,
-    createdAt: String(r.created_at),
-    updatedAt: String(r.updated_at)
-  }));
+  return res.results.map(r => {
+    const rawSec = String(r.section_id || 'sec_problem_solution');
+    const relSub = r.related_subject_id
+      ? (String(r.related_subject_id) as CanonicalSubjectId)
+      : undefined;
+    const subjectId = r.subject_id
+      ? (String(r.subject_id) as CanonicalSubjectId)
+      : relSub || (isCanonicalLawSubjectId(rawSec) ? rawSec : 'sub_cpc');
+    return {
+      id: String(r.id),
+      sectionId: isCanonicalLawSubjectId(rawSec) ? rawSec : 'sec_problem_solution',
+      subjectId,
+      contentCategory: 'problem_solution',
+      ...(r.chapter_id ? { chapterId: String(r.chapter_id) } : {}),
+      ...(r.topic_id ? { topicId: String(r.topic_id) } : {}),
+      ...(relSub ? { relatedSubjectId: relSub } : { relatedSubjectId: subjectId }),
+      titleBn: String(r.title_bn),
+      titleEn: String(r.title_en),
+      scenarioBn: String(r.scenario_bn),
+      scenarioEn: String(r.scenario_en),
+      applicableProvisions: String(r.applicable_provisions || ''),
+      reasoningStepsBn: safeParseJson(String(r.reasoning_steps_bn_json || '[]'), []),
+      reasoningStepsEn: safeParseJson(String(r.reasoning_steps_en_json || '[]'), []),
+      modelAnswerBn: String(r.model_answer_bn),
+      modelAnswerEn: String(r.model_answer_en),
+      explanationBn: String(r.explanation_bn || ''),
+      explanationEn: String(r.explanation_en || ''),
+      published: Number(r.published) === 1,
+      isDeleted: Number(r.is_deleted || 0) === 1,
+      deletedAt: r.deleted_at ? String(r.deleted_at) : null,
+      deletedBy: r.deleted_by ? String(r.deleted_by) : null,
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at)
+    };
+  });
 }
 
 async function upsertProblemSolutionD1(db: D1Database, p: ProblemSolutionItem): Promise<void> {
   await ensureMasterContentTablesD1(db);
+  const subjectId =
+    p.subjectId ||
+    p.relatedSubjectId ||
+    (isCanonicalLawSubjectId(p.sectionId) ? p.sectionId : 'sub_cpc');
   await db
     .prepare(
       `INSERT INTO edge_problem_solutions (
-         id, section_id, chapter_id, topic_id, related_subject_id, title_bn, title_en, scenario_bn, scenario_en,
+         id, section_id, subject_id, content_category, chapter_id, topic_id, related_subject_id, title_bn, title_en, scenario_bn, scenario_en,
          applicable_provisions, reasoning_steps_bn_json, reasoning_steps_en_json, model_answer_bn, model_answer_en,
-         explanation_bn, explanation_en, published, created_at, updated_at
-       ) VALUES (?1, 'sec_problem_solution', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+         explanation_bn, explanation_en, published, is_deleted, deleted_at, deleted_by, created_at, updated_at
+       ) VALUES (?1, ?2, ?3, 'problem_solution', ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)
        ON CONFLICT(id) DO UPDATE SET
+         section_id = excluded.section_id,
+         subject_id = excluded.subject_id,
          related_subject_id = excluded.related_subject_id,
          title_bn = excluded.title_bn,
          title_en = excluded.title_en,
@@ -661,13 +686,18 @@ async function upsertProblemSolutionD1(db: D1Database, p: ProblemSolutionItem): 
          explanation_bn = excluded.explanation_bn,
          explanation_en = excluded.explanation_en,
          published = excluded.published,
+         is_deleted = excluded.is_deleted,
+         deleted_at = excluded.deleted_at,
+         deleted_by = excluded.deleted_by,
          updated_at = excluded.updated_at`
     )
     .bind(
       p.id,
+      p.sectionId || 'sec_problem_solution',
+      subjectId,
       p.chapterId || null,
       p.topicId || null,
-      p.relatedSubjectId || null,
+      p.relatedSubjectId || subjectId,
       p.titleBn,
       p.titleEn,
       p.scenarioBn,
@@ -680,6 +710,9 @@ async function upsertProblemSolutionD1(db: D1Database, p: ProblemSolutionItem): 
       p.explanationBn,
       p.explanationEn,
       p.published ? 1 : 0,
+      p.isDeleted ? 1 : 0,
+      p.deletedAt || null,
+      p.deletedBy || null,
       p.createdAt,
       p.updatedAt
     )
@@ -705,41 +738,100 @@ export async function handleContentAndMaterialsRoutes(
     pathname.startsWith('/api/admin/topics/') ||
     pathname === '/api/admin/materials' ||
     pathname.startsWith('/api/admin/materials/') ||
-    pathname === '/api/admin/pdf-jobs' ||
     pathname === '/api/admin/drafting' ||
     pathname.startsWith('/api/admin/drafting/') ||
     pathname === '/api/admin/problem-solutions' ||
     pathname.startsWith('/api/admin/problem-solutions/') ||
-    pathname.startsWith('/api/admin/csv/');
+    pathname.startsWith('/api/admin/csv/') ||
+    pathname === '/api/admin/content/trash' ||
+    pathname.startsWith('/api/admin/content/trash/');
 
   if (!isHandledPath) return null;
 
   // -------------------------------------------------------
-  // PUBLIC READ ENDPOINTS
+  // PUBLIC READ ENDPOINTS (EXCLUDE SOFT-DELETED ITEMS)
   // -------------------------------------------------------
   if (pathname === '/api/sections' && method === 'GET') {
-    const [chapters, topics, materials] = await Promise.all([
+    const [chapters, topics, materials, writtenQs, drafting, problems, vivaQs] = await Promise.all([
       listChaptersD1(db),
       listTopicsD1(db),
-      listMaterialsD1(db)
+      listMaterialsD1(db),
+      listWrittenQuestionsD1(db),
+      listDraftingD1(db),
+      listProblemSolutionsD1(db),
+      listVivaQuestionsD1(db)
     ]);
+
+    const activeMaterials = materials.filter(m => !m.isDeleted && m.published && m.approvedByAdmin);
+    const activeWritten = writtenQs.filter(w => !w.isDeleted && w.published);
+    const activeDrafting = drafting.filter(d => !d.isDeleted && d.published);
+    const activeProblems = problems.filter(p => !p.isDeleted && p.published);
+    const activeViva = vivaQs.filter(v => !v.isDeleted && v.published);
+
     const sections = ALL_TOP_LEVEL_SECTIONS.map(sec => ({
       ...sec,
       chapterCount: chapters.filter(c => c.published && c.sectionId === sec.id).length,
       topicCount: topics.filter(t => t.published && t.sectionId === sec.id).length,
-      materialCount: materials.filter(m => m.published && m.approvedByAdmin && m.sectionId === sec.id).length
+      materialCount: activeMaterials.filter(
+        m => m.sectionId === sec.id || m.subjectId === sec.id
+      ).length
     }));
-    return { status: 200, payload: { sections } };
+
+    const subjectsHierarchy = CANONICAL_LAW_SUBJECT_SECTIONS.map(sec => {
+      const subId = sec.id as CanonicalSubjectId;
+      return {
+        ...sec,
+        subjectId: subId,
+        categories: {
+          dhara: activeMaterials.filter(
+            m =>
+              resolveEffectiveSubjectAndCategory(m).subjectId === subId &&
+              resolveEffectiveSubjectAndCategory(m).contentCategory === 'dhara'
+          ).length,
+          question_answer:
+            activeWritten.filter(w => w.subjectId === subId).length +
+            activeMaterials.filter(
+              m =>
+                resolveEffectiveSubjectAndCategory(m).subjectId === subId &&
+                resolveEffectiveSubjectAndCategory(m).contentCategory === 'question_answer'
+            ).length,
+          drafting: activeDrafting.filter(
+            d => resolveEffectiveSubjectAndCategory(d).subjectId === subId
+          ).length,
+          problem_solution: activeProblems.filter(
+            p => resolveEffectiveSubjectAndCategory(p).subjectId === subId
+          ).length
+        },
+        vivaCount: activeViva.filter(v => v.subjectId === subId).length
+      };
+    });
+
+    return {
+      status: 200,
+      payload: {
+        sections,
+        subjectsHierarchy,
+        categoriesMeta: CONTENT_CATEGORIES
+      }
+    };
   }
 
   if (pathname === '/api/materials' && method === 'GET') {
     const sectionId = (url.searchParams.get('sectionId') || '').trim();
+    const subjectId = (url.searchParams.get('subjectId') || '').trim();
+    const contentCategory = (url.searchParams.get('contentCategory') || '').trim();
     const chapterId = (url.searchParams.get('chapterId') || '').trim();
     const topicId = (url.searchParams.get('topicId') || '').trim();
     const search = (url.searchParams.get('search') || '').trim().toLowerCase();
 
     if (sectionId && sectionId !== 'all' && !isContentSectionId(sectionId)) {
       return { status: 400, payload: { error: 'INVALID_SECTION_ID', message: 'Invalid content section.' } };
+    }
+    if (subjectId && subjectId !== 'all' && !isCanonicalLawSubjectId(subjectId)) {
+      return { status: 400, payload: { error: 'INVALID_SUBJECT_ID', message: 'Invalid subjectId.' } };
+    }
+    if (contentCategory && contentCategory !== 'all' && !isContentCategoryKey(contentCategory)) {
+      return { status: 400, payload: { error: 'INVALID_CATEGORY', message: 'Invalid contentCategory.' } };
     }
 
     const [allChapters, allTopics, allMaterials] = await Promise.all([
@@ -748,17 +840,29 @@ export async function handleContentAndMaterialsRoutes(
       listMaterialsD1(db)
     ]);
 
+    const effectiveSecFilter = subjectId && subjectId !== 'all' ? subjectId : sectionId;
+
     const chapters = allChapters.filter(
-      c => c.published && (!sectionId || sectionId === 'all' || c.sectionId === sectionId)
+      c => c.published && (!effectiveSecFilter || effectiveSecFilter === 'all' || c.sectionId === effectiveSecFilter)
     );
     const topics = allTopics.filter(
       t =>
         t.published &&
-        (!sectionId || sectionId === 'all' || t.sectionId === sectionId) &&
+        (!effectiveSecFilter || effectiveSecFilter === 'all' || t.sectionId === effectiveSecFilter) &&
         (!chapterId || t.chapterId === chapterId)
     );
-    let materials = allMaterials.filter(m => m.published && m.approvedByAdmin);
-    if (sectionId && sectionId !== 'all') materials = materials.filter(m => m.sectionId === sectionId);
+    let materials = allMaterials.filter(m => !m.isDeleted && m.published && m.approvedByAdmin);
+    if (sectionId && sectionId !== 'all') {
+      materials = materials.filter(m => m.sectionId === sectionId || m.subjectId === sectionId);
+    }
+    if (subjectId && subjectId !== 'all') {
+      materials = materials.filter(m => resolveEffectiveSubjectAndCategory(m).subjectId === subjectId);
+    }
+    if (contentCategory && contentCategory !== 'all') {
+      materials = materials.filter(
+        m => resolveEffectiveSubjectAndCategory(m).contentCategory === contentCategory
+      );
+    }
     if (chapterId) materials = materials.filter(m => m.chapterId === chapterId);
     if (topicId) materials = materials.filter(m => m.topicId === topicId);
     if (search) {
@@ -827,7 +931,7 @@ export async function handleContentAndMaterialsRoutes(
 
     if (parts.length === 1 && method === 'GET') {
       const mats = await listMaterialsD1(db);
-      const item = mats.find(m => m.id === materialId && m.published && m.approvedByAdmin);
+      const item = mats.find(m => m.id === materialId && !m.isDeleted && m.published && m.approvedByAdmin);
       if (!item) {
         return { status: 404, payload: { error: 'MATERIAL_NOT_FOUND', message: 'Study material not found.' } };
       }
@@ -920,8 +1024,12 @@ export async function handleContentAndMaterialsRoutes(
 
   if (pathname === '/api/drafting' && method === 'GET') {
     const category = (url.searchParams.get('category') || '').trim();
+    const subjectId = (url.searchParams.get('subjectId') || '').trim();
     const search = (url.searchParams.get('search') || '').trim().toLowerCase();
-    let items = (await listDraftingD1(db)).filter(d => d.published);
+    let items = (await listDraftingD1(db)).filter(d => !d.isDeleted && d.published);
+    if (subjectId && subjectId !== 'all') {
+      items = items.filter(d => resolveEffectiveSubjectAndCategory(d).subjectId === subjectId);
+    }
     if (category && category !== 'all') items = items.filter(d => d.category === category);
     if (search) {
       items = items.filter(
@@ -935,10 +1043,14 @@ export async function handleContentAndMaterialsRoutes(
   }
 
   if (pathname === '/api/problem-solutions' && method === 'GET') {
-    const related = (url.searchParams.get('relatedSubjectId') || '').trim();
+    const related = (url.searchParams.get('relatedSubjectId') || url.searchParams.get('subjectId') || '').trim();
     const search = (url.searchParams.get('search') || '').trim().toLowerCase();
-    let items = (await listProblemSolutionsD1(db)).filter(p => p.published);
-    if (related && related !== 'all') items = items.filter(p => p.relatedSubjectId === related);
+    let items = (await listProblemSolutionsD1(db)).filter(p => !p.isDeleted && p.published);
+    if (related && related !== 'all') {
+      items = items.filter(
+        p => p.relatedSubjectId === related || resolveEffectiveSubjectAndCategory(p).subjectId === related
+      );
+    }
     if (search) {
       items = items.filter(
         p =>
@@ -1043,122 +1155,25 @@ export async function handleContentAndMaterialsRoutes(
 
   if (pathname === '/api/admin/materials' && method === 'GET') {
     const sec = (url.searchParams.get('sectionId') || '').trim();
-    let [materials, jobs] = await Promise.all([listMaterialsD1(db), listPdfJobsD1(db)]);
-    if (sec && sec !== 'all') materials = materials.filter(m => m.sectionId === sec);
-    return { status: 200, payload: { materials, jobs } };
-  }
+    const sub = (url.searchParams.get('subjectId') || '').trim();
+    const cat = (url.searchParams.get('contentCategory') || '').trim();
+    const includeDeleted = url.searchParams.get('includeDeleted') === '1';
 
-  if (pathname === '/api/admin/pdf-jobs' && method === 'GET') {
-    const jobs = await listPdfJobsD1(db);
-    return { status: 200, payload: { jobs } };
-  }
-
-  if (pathname === '/api/admin/materials/upload-pdf' && method === 'POST') {
-    const body = await parseBody(request, 28_000_000);
-    const fileName = String(body.fileName || 'uploaded.pdf').trim().slice(0, 200);
-    const mimeType = String(body.mimeType || 'application/pdf').trim().slice(0, 100);
-    const sectionId = String(body.sectionId || '').trim();
-    const rawBase64 = String(body.base64Data || '').replace(/^data:[^;]+;base64,/, '').trim();
-
-    if (!isContentSectionId(sectionId) || !rawBase64) {
-      return { status: 400, payload: { error: 'INVALID_PDF_REQUEST', message: 'Valid sectionId and PDF file are required.' } };
+    let materials = await listMaterialsD1(db);
+    if (!includeDeleted) materials = materials.filter(m => !m.isDeleted);
+    if (sec && sec !== 'all') materials = materials.filter(m => m.sectionId === sec || m.subjectId === sec);
+    if (sub && sub !== 'all') {
+      materials = materials.filter(m => resolveEffectiveSubjectAndCategory(m).subjectId === sub);
     }
-
-    let decodedBytes: Uint8Array;
-    try {
-      const bin = atob(rawBase64);
-      decodedBytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i += 1) decodedBytes[i] = bin.charCodeAt(i);
-    } catch {
-      return { status: 400, payload: { error: 'INVALID_PDF_ENCODING', message: 'PDF base64 data could not be decoded.' } };
+    if (cat && cat !== 'all') {
+      materials = materials.filter(m => resolveEffectiveSubjectAndCategory(m).contentCategory === cat);
     }
-
-    const headerSig = new TextDecoder().decode(decodedBytes.slice(0, 5));
-    const maxBytes = 20 * 1024 * 1024;
-    if (decodedBytes.length > maxBytes || headerSig !== '%PDF-') {
-      return {
-        status: 400,
-        payload: {
-          error: decodedBytes.length > maxBytes ? 'PDF_TOO_LARGE' : 'INVALID_PDF_HEADER',
-          message: decodedBytes.length > maxBytes ? 'PDF 20 MB সীমা অতিক্রম করেছে।' : 'ফাইলটি বৈধ PDF (%PDF-) নয়।'
-        }
-      };
-    }
-
-    const nowIso = new Date(nowMs).toISOString();
-    const preExtractedText = String(body.extractedPlainText || '').trim();
-    const blocks = preExtractedText
-      ? buildBlocksFromPlainTextLines(preExtractedText, 1, 'digital', 100)
-      : buildBlocksFromPlainTextLines(
-          `[Manual Review Required] Uploaded PDF "${fileName}" (${Math.round(decodedBytes.length / 1024)} KB). Paste or refine extracted text before publishing.`,
-          1,
-          'ocr',
-          50
-        );
-    const lowConfidencePages = preExtractedText ? [] : [1];
-    const materialId = `mat_${nowMs}_${Math.random().toString(36).slice(2, 7)}`;
-    const jobId = `pdfjob_${nowMs}_${Math.random().toString(36).slice(2, 7)}`;
-    const defaultTitle = fileName.replace(/\.pdf$/i, '').slice(0, 200);
-    const titleBn = String(body.titleBn || defaultTitle).trim().slice(0, 240);
-
-    const job: PdfProcessingJob = {
-      id: jobId,
-      fileName,
-      mimeType,
-      byteSize: decodedBytes.length,
-      status: 'needs_review',
-      pageCount: 1,
-      digitalPages: preExtractedText ? 1 : 0,
-      ocrPages: preExtractedText ? 0 : 1,
-      averageConfidence: preExtractedText ? 100 : 50,
-      lowConfidencePages,
-      materialId,
-      sectionId,
-      chapterId: typeof body.chapterId === 'string' && body.chapterId.trim() ? body.chapterId.trim() : undefined,
-      topicId: typeof body.topicId === 'string' && body.topicId.trim() ? body.topicId.trim() : undefined,
-      createdBy: authUser.email || authUser.uid,
-      createdAt: nowIso,
-      updatedAt: nowIso
-    };
-    const material: StudyMaterial = {
-      id: materialId,
-      sectionId,
-      chapterId: job.chapterId,
-      topicId: job.topicId,
-      titleBn,
-      titleEn: String(body.titleEn || titleBn).trim().slice(0, 240),
-      summaryBn: typeof body.summaryBn === 'string' ? body.summaryBn.trim().slice(0, 600) : '',
-      summaryEn: typeof body.summaryEn === 'string' ? body.summaryEn.trim().slice(0, 600) : '',
-      contentHtml: renderStudyMaterialBlocksToHtml(blocks),
-      plainText: preExtractedText || blocks.map(b => b.text).join('\n'),
-      blocks,
-      sourceFileName: fileName,
-      pageCount: 1,
-      extractionMethod: preExtractedText ? 'digital_pdf' : 'ocr_pdf',
-      ocrLanguage: 'ben+eng',
-      averageConfidence: job.averageConfidence,
-      lowConfidencePages,
-      needsManualReview: !preExtractedText,
-      approvedByAdmin: false,
-      published: false,
-      pdfJobId: job.id,
-      createdAt: nowIso,
-      updatedAt: nowIso
-    };
-
-    await Promise.all([
-      upsertPdfJobD1(db, job),
-      upsertMaterialD1(db, material),
-      ownerClient.setDocument('pdfJobs', job.id, job as unknown as Record<string, unknown>).catch(() => undefined),
-      ownerClient.setDocument('studyMaterials', material.id, material as unknown as Record<string, unknown>).catch(() => undefined)
-    ]);
-
-    return { status: 200, payload: { success: true, job, material, warnings: preExtractedText ? [] : ['Full raster OCR requires Express Node runtime or manual text review before approval.'] } };
+    return { status: 200, payload: { materials } };
   }
 
   if (pathname === '/api/admin/materials' && method === 'POST') {
     const body = await parseBody(request);
-    const sectionId = String(body.sectionId || '').trim();
+    const sectionId = String(body.subjectId || body.sectionId || '').trim();
     const titleBn = String(body.titleBn || body.titleEn || '').trim().slice(0, 240);
     const plainText = String(body.plainText || '').trim();
     if (!isContentSectionId(sectionId) || !titleBn || !plainText) {
@@ -1171,12 +1186,20 @@ export async function handleContentAndMaterialsRoutes(
       Array.isArray(body.blocks) && body.blocks.length > 0
         ? (body.blocks as StudyMaterial['blocks'])
         : buildBlocksFromPlainTextLines(plainText, 1, 'digital', 100);
-    const approvedByAdmin = body.approvedByAdmin !== undefined ? Boolean(body.approvedByAdmin) : Boolean(existing?.approvedByAdmin);
-    const published = approvedByAdmin && Boolean(body.published);
+    const approvedByAdmin = body.approvedByAdmin !== undefined ? Boolean(body.approvedByAdmin) : body.published !== false;
+    const published = approvedByAdmin && body.published !== false;
+
+    const rawCategory = String(body.contentCategory || existing?.contentCategory || 'dhara').trim();
+    const contentCategory: ContentCategoryKey = isContentCategoryKey(rawCategory) ? rawCategory : 'dhara';
+    const subjectId: CanonicalSubjectId = isCanonicalLawSubjectId(sectionId)
+      ? sectionId
+      : existing?.subjectId || 'sub_cpc';
 
     const material: StudyMaterial = {
       id,
       sectionId,
+      subjectId,
+      contentCategory,
       chapterId: typeof body.chapterId === 'string' && body.chapterId.trim() ? body.chapterId.trim() : existing?.chapterId,
       topicId: typeof body.topicId === 'string' && body.topicId.trim() ? body.topicId.trim() : existing?.topicId,
       titleBn,
@@ -1189,14 +1212,15 @@ export async function handleContentAndMaterialsRoutes(
       sourceFileName: existing?.sourceFileName,
       pageCount: existing?.pageCount || 1,
       extractionMethod: existing?.extractionMethod || 'manual',
-      ocrLanguage: existing?.ocrLanguage,
       averageConfidence: existing?.averageConfidence ?? 100,
       lowConfidencePages: body.needsManualReview === false ? [] : existing?.lowConfidencePages || [],
-      needsManualReview: body.needsManualReview !== undefined ? Boolean(body.needsManualReview) : Boolean(existing?.needsManualReview),
+      needsManualReview: body.needsManualReview !== undefined ? Boolean(body.needsManualReview) : false,
       approvedByAdmin,
       ...(approvedByAdmin ? { approvedAt: existing?.approvedAt || nowIso } : {}),
       published,
-      pdfJobId: existing?.pdfJobId,
+      isDeleted: false,
+      deletedAt: null,
+      deletedBy: null,
       createdAt: existing?.createdAt || nowIso,
       updatedAt: nowIso
     };
@@ -1224,27 +1248,55 @@ export async function handleContentAndMaterialsRoutes(
     };
     await upsertMaterialD1(db, updated);
     await ownerClient.setDocument('studyMaterials', updated.id, updated as unknown as Record<string, unknown>).catch(() => undefined);
-    if (existing.pdfJobId) {
-      const job = (await listPdfJobsD1(db)).find(j => j.id === existing.pdfJobId);
-      if (job) {
-        const nextJob: PdfProcessingJob = { ...job, status: 'approved', updatedAt: nowIso };
-        await upsertPdfJobD1(db, nextJob);
-        await ownerClient.setDocument('pdfJobs', nextJob.id, nextJob as unknown as Record<string, unknown>).catch(() => undefined);
-      }
-    }
     return { status: 200, payload: { success: true, material: updated } };
   }
 
   if (pathname.startsWith('/api/admin/materials/') && method === 'DELETE') {
     const id = decodeURIComponent(pathname.slice('/api/admin/materials/'.length));
-    await ensureMasterContentTablesD1(db);
-    await db.prepare(`DELETE FROM edge_study_materials WHERE id = ?1`).bind(id).run();
-    await ownerClient.deleteDocument('studyMaterials', id).catch(() => undefined);
-    return { status: 200, payload: { success: true, deleted: true } };
+    const permanent = url.searchParams.get('permanent') === 'true';
+    const existing = (await listMaterialsD1(db)).find(m => m.id === id);
+    if (!existing) {
+      return { status: 404, payload: { error: 'NOT_FOUND', message: 'Material not found.' } };
+    }
+    const nowIso = new Date(nowMs).toISOString();
+    if (permanent) {
+      await db.prepare(`DELETE FROM edge_study_materials WHERE id = ?1`).bind(id).run();
+      await ownerClient.deleteDocument('studyMaterials', id).catch(() => undefined);
+    } else {
+      const softDeleted: StudyMaterial = {
+        ...existing,
+        isDeleted: true,
+        deletedAt: nowIso,
+        deletedBy: authUser.uid,
+        updatedAt: nowIso
+      };
+      await upsertMaterialD1(db, softDeleted);
+      await ownerClient.setDocument('studyMaterials', id, softDeleted as unknown as Record<string, unknown>).catch(() => undefined);
+    }
+    const audit: ContentTrashAuditEntry = {
+      id: `tr_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
+      entityType: 'study_material',
+      entityId: existing.id,
+      subjectId: resolveEffectiveSubjectAndCategory(existing).subjectId,
+      contentCategory: resolveEffectiveSubjectAndCategory(existing).contentCategory,
+      titlePreview: existing.titleBn.slice(0, 120),
+      action: permanent ? 'PERMANENT_DELETE' : 'SOFT_DELETE',
+      actorUid: authUser.uid,
+      actorEmail: authUser.email || '',
+      timestamp: nowIso
+    };
+    await recordContentTrashAuditD1(db, audit);
+    await ownerClient.setDocument('contentTrashAudit', audit.id, audit as unknown as Record<string, unknown>).catch(() => undefined);
+    return { status: 200, payload: { success: true, deleted: true, softDeleted: !permanent } };
   }
 
   if (pathname === '/api/admin/drafting' && method === 'GET') {
-    return { status: 200, payload: { items: await listDraftingD1(db) } };
+    const sub = (url.searchParams.get('subjectId') || '').trim();
+    const includeDeleted = url.searchParams.get('includeDeleted') === '1';
+    let items = await listDraftingD1(db);
+    if (!includeDeleted) items = items.filter(d => !d.isDeleted);
+    if (sub && sub !== 'all') items = items.filter(d => resolveEffectiveSubjectAndCategory(d).subjectId === sub);
+    return { status: 200, payload: { items } };
   }
 
   if (pathname === '/api/admin/drafting' && method === 'POST') {
@@ -1255,12 +1307,16 @@ export async function handleContentAndMaterialsRoutes(
     if (!titleBn || !templateTextBn) {
       return { status: 400, payload: { error: 'INVALID_DRAFTING_ITEM', message: 'Title and template text are required.' } };
     }
+    const rawSub = String(body.subjectId || body.sectionId || '').trim();
+    const subjectId: CanonicalSubjectId = isCanonicalLawSubjectId(rawSub) ? rawSub : 'sub_cpc';
     const nowIso = new Date(nowMs).toISOString();
     const id = typeof body.id === 'string' && body.id.trim() ? body.id.trim().slice(0, 128) : `draft_${nowMs}`;
     const existing = (await listDraftingD1(db)).find(d => d.id === id);
     const item: DraftingItem = {
       id,
-      sectionId: 'sec_drafting',
+      sectionId: isCanonicalLawSubjectId(rawSub) ? rawSub : 'sec_drafting',
+      subjectId,
+      contentCategory: 'drafting',
       chapterId: typeof body.chapterId === 'string' && body.chapterId.trim() ? body.chapterId.trim() : undefined,
       topicId: typeof body.topicId === 'string' && body.topicId.trim() ? body.topicId.trim() : undefined,
       category,
@@ -1274,6 +1330,9 @@ export async function handleContentAndMaterialsRoutes(
       explanationEn: String(body.explanationEn || '').trim(),
       statutoryBasis: typeof body.statutoryBasis === 'string' ? body.statutoryBasis.trim() : undefined,
       published: body.published !== false,
+      isDeleted: false,
+      deletedAt: null,
+      deletedBy: null,
       createdAt: existing?.createdAt || nowIso,
       updatedAt: nowIso
     };
@@ -1284,14 +1343,50 @@ export async function handleContentAndMaterialsRoutes(
 
   if (pathname.startsWith('/api/admin/drafting/') && method === 'DELETE') {
     const id = decodeURIComponent(pathname.slice('/api/admin/drafting/'.length));
-    await ensureMasterContentTablesD1(db);
-    await db.prepare(`DELETE FROM edge_drafting_items WHERE id = ?1`).bind(id).run();
-    await ownerClient.deleteDocument('draftingItems', id).catch(() => undefined);
-    return { status: 200, payload: { success: true, deleted: true } };
+    const permanent = url.searchParams.get('permanent') === 'true';
+    const existing = (await listDraftingD1(db)).find(d => d.id === id);
+    if (!existing) {
+      return { status: 404, payload: { error: 'NOT_FOUND', message: 'Drafting item not found.' } };
+    }
+    const nowIso = new Date(nowMs).toISOString();
+    if (permanent) {
+      await db.prepare(`DELETE FROM edge_drafting_items WHERE id = ?1`).bind(id).run();
+      await ownerClient.deleteDocument('draftingItems', id).catch(() => undefined);
+    } else {
+      const softDeleted: DraftingItem = {
+        ...existing,
+        isDeleted: true,
+        deletedAt: nowIso,
+        deletedBy: authUser.uid,
+        updatedAt: nowIso
+      };
+      await upsertDraftingD1(db, softDeleted);
+      await ownerClient.setDocument('draftingItems', id, softDeleted as unknown as Record<string, unknown>).catch(() => undefined);
+    }
+    const audit: ContentTrashAuditEntry = {
+      id: `tr_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
+      entityType: 'drafting_item',
+      entityId: existing.id,
+      subjectId: resolveEffectiveSubjectAndCategory(existing).subjectId,
+      contentCategory: 'drafting',
+      titlePreview: existing.titleBn.slice(0, 120),
+      action: permanent ? 'PERMANENT_DELETE' : 'SOFT_DELETE',
+      actorUid: authUser.uid,
+      actorEmail: authUser.email || '',
+      timestamp: nowIso
+    };
+    await recordContentTrashAuditD1(db, audit);
+    await ownerClient.setDocument('contentTrashAudit', audit.id, audit as unknown as Record<string, unknown>).catch(() => undefined);
+    return { status: 200, payload: { success: true, deleted: true, softDeleted: !permanent } };
   }
 
   if (pathname === '/api/admin/problem-solutions' && method === 'GET') {
-    return { status: 200, payload: { items: await listProblemSolutionsD1(db) } };
+    const sub = (url.searchParams.get('subjectId') || '').trim();
+    const includeDeleted = url.searchParams.get('includeDeleted') === '1';
+    let items = await listProblemSolutionsD1(db);
+    if (!includeDeleted) items = items.filter(p => !p.isDeleted);
+    if (sub && sub !== 'all') items = items.filter(p => resolveEffectiveSubjectAndCategory(p).subjectId === sub);
+    return { status: 200, payload: { items } };
   }
 
   if (pathname === '/api/admin/problem-solutions' && method === 'POST') {
@@ -1302,10 +1397,15 @@ export async function handleContentAndMaterialsRoutes(
     if (!titleBn || !scenarioBn || !modelAnswerBn) {
       return { status: 400, payload: { error: 'INVALID_PROBLEM_SOLUTION', message: 'Title, scenario, and model answer are required.' } };
     }
-    const relatedSub = typeof body.relatedSubjectId === 'string' && body.relatedSubjectId.trim() ? body.relatedSubjectId.trim() : undefined;
+    const relatedSub = typeof body.relatedSubjectId === 'string' && body.relatedSubjectId.trim()
+      ? body.relatedSubjectId.trim()
+      : typeof body.subjectId === 'string' && body.subjectId.trim()
+      ? body.subjectId.trim()
+      : undefined;
     if (relatedSub && !isCanonicalLawSubjectId(relatedSub)) {
       return { status: 400, payload: { error: 'INVALID_SUBJECT_ID', message: 'Invalid relatedSubjectId.' } };
     }
+    const subjectId: CanonicalSubjectId = (relatedSub as CanonicalSubjectId) || 'sub_cpc';
     const nowIso = new Date(nowMs).toISOString();
     const id = typeof body.id === 'string' && body.id.trim() ? body.id.trim().slice(0, 128) : `prob_${nowMs}`;
     const existing = (await listProblemSolutionsD1(db)).find(p => p.id === id);
@@ -1318,10 +1418,12 @@ export async function handleContentAndMaterialsRoutes(
 
     const item: ProblemSolutionItem = {
       id,
-      sectionId: 'sec_problem_solution',
+      sectionId: relatedSub ? (relatedSub as CanonicalSubjectId) : 'sec_problem_solution',
+      subjectId,
+      contentCategory: 'problem_solution',
       chapterId: typeof body.chapterId === 'string' && body.chapterId.trim() ? body.chapterId.trim() : undefined,
       topicId: typeof body.topicId === 'string' && body.topicId.trim() ? body.topicId.trim() : undefined,
-      relatedSubjectId: relatedSub as ProblemSolutionItem['relatedSubjectId'],
+      relatedSubjectId: subjectId,
       titleBn,
       titleEn: String(body.titleEn || titleBn).trim().slice(0, 200),
       scenarioBn,
@@ -1334,6 +1436,9 @@ export async function handleContentAndMaterialsRoutes(
       explanationBn: String(body.explanationBn || '').trim(),
       explanationEn: String(body.explanationEn || '').trim(),
       published: body.published !== false,
+      isDeleted: false,
+      deletedAt: null,
+      deletedBy: null,
       createdAt: existing?.createdAt || nowIso,
       updatedAt: nowIso
     };
@@ -1344,20 +1449,421 @@ export async function handleContentAndMaterialsRoutes(
 
   if (pathname.startsWith('/api/admin/problem-solutions/') && method === 'DELETE') {
     const id = decodeURIComponent(pathname.slice('/api/admin/problem-solutions/'.length));
-    await ensureMasterContentTablesD1(db);
-    await db.prepare(`DELETE FROM edge_problem_solutions WHERE id = ?1`).bind(id).run();
-    await ownerClient.deleteDocument('problemSolutions', id).catch(() => undefined);
-    return { status: 200, payload: { success: true, deleted: true } };
+    const permanent = url.searchParams.get('permanent') === 'true';
+    const existing = (await listProblemSolutionsD1(db)).find(p => p.id === id);
+    if (!existing) {
+      return { status: 404, payload: { error: 'NOT_FOUND', message: 'Problem solution not found.' } };
+    }
+    const nowIso = new Date(nowMs).toISOString();
+    if (permanent) {
+      await db.prepare(`DELETE FROM edge_problem_solutions WHERE id = ?1`).bind(id).run();
+      await ownerClient.deleteDocument('problemSolutions', id).catch(() => undefined);
+    } else {
+      const softDeleted: ProblemSolutionItem = {
+        ...existing,
+        isDeleted: true,
+        deletedAt: nowIso,
+        deletedBy: authUser.uid,
+        updatedAt: nowIso
+      };
+      await upsertProblemSolutionD1(db, softDeleted);
+      await ownerClient.setDocument('problemSolutions', id, softDeleted as unknown as Record<string, unknown>).catch(() => undefined);
+    }
+    const audit: ContentTrashAuditEntry = {
+      id: `tr_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
+      entityType: 'problem_solution',
+      entityId: existing.id,
+      subjectId: resolveEffectiveSubjectAndCategory(existing).subjectId,
+      contentCategory: 'problem_solution',
+      titlePreview: existing.titleBn.slice(0, 120),
+      action: permanent ? 'PERMANENT_DELETE' : 'SOFT_DELETE',
+      actorUid: authUser.uid,
+      actorEmail: authUser.email || '',
+      timestamp: nowIso
+    };
+    await recordContentTrashAuditD1(db, audit);
+    await ownerClient.setDocument('contentTrashAudit', audit.id, audit as unknown as Record<string, unknown>).catch(() => undefined);
+    return { status: 200, payload: { success: true, deleted: true, softDeleted: !permanent } };
   }
 
   // -------------------------------------------------------
-  // CSV BULK IMPORT ROUTES
+  // SOFT-DELETE TRASH / RESTORE / BULK PERMANENT DELETE + AUDIT
+  // (Strictly isolated from question_bank_cache & previous_year_questions_cache)
+  // -------------------------------------------------------
+  if (pathname === '/api/admin/content/trash' && method === 'GET') {
+    await ensureMasterContentTablesD1(db);
+    const [materials, drafting, problems, writtenQs, vivaQs, auditRes] = await Promise.all([
+      listMaterialsD1(db),
+      listDraftingD1(db),
+      listProblemSolutionsD1(db),
+      listWrittenQuestionsD1(db),
+      listVivaQuestionsD1(db),
+      db.prepare(`SELECT * FROM edge_content_trash_audit ORDER BY timestamp DESC LIMIT 100`).all<Record<string, unknown>>()
+    ]);
+
+    const trashedItems = [
+      ...materials
+        .filter(m => m.isDeleted)
+        .map(m => ({
+          entityType: 'study_material' as TrashEntityType,
+          entityId: m.id,
+          subjectId: resolveEffectiveSubjectAndCategory(m).subjectId,
+          contentCategory: resolveEffectiveSubjectAndCategory(m).contentCategory,
+          titleBn: m.titleBn,
+          titleEn: m.titleEn,
+          deletedAt: m.deletedAt || m.updatedAt,
+          deletedBy: m.deletedBy || ''
+        })),
+      ...drafting
+        .filter(d => d.isDeleted)
+        .map(d => ({
+          entityType: 'drafting_item' as TrashEntityType,
+          entityId: d.id,
+          subjectId: resolveEffectiveSubjectAndCategory(d).subjectId,
+          contentCategory: 'drafting' as ContentCategoryKey,
+          titleBn: d.titleBn,
+          titleEn: d.titleEn,
+          deletedAt: d.deletedAt || d.updatedAt,
+          deletedBy: d.deletedBy || ''
+        })),
+      ...problems
+        .filter(p => p.isDeleted)
+        .map(p => ({
+          entityType: 'problem_solution' as TrashEntityType,
+          entityId: p.id,
+          subjectId: resolveEffectiveSubjectAndCategory(p).subjectId,
+          contentCategory: 'problem_solution' as ContentCategoryKey,
+          titleBn: p.titleBn,
+          titleEn: p.titleEn,
+          deletedAt: p.deletedAt || p.updatedAt,
+          deletedBy: p.deletedBy || ''
+        })),
+      ...writtenQs
+        .filter(w => w.isDeleted)
+        .map(w => ({
+          entityType: 'written_question' as TrashEntityType,
+          entityId: w.id,
+          subjectId: w.subjectId,
+          contentCategory: w.contentCategory,
+          titleBn: w.titleBn,
+          titleEn: w.titleEn,
+          deletedAt: w.deletedAt || w.updatedAt,
+          deletedBy: w.deletedBy || ''
+        })),
+      ...vivaQs
+        .filter(v => v.isDeleted)
+        .map(v => ({
+          entityType: 'viva_question' as TrashEntityType,
+          entityId: v.id,
+          subjectId: v.subjectId,
+          contentCategory: v.contentCategory,
+          titleBn: v.questionBn,
+          titleEn: v.questionEn,
+          deletedAt: v.deletedAt || v.updatedAt,
+          deletedBy: v.deletedBy || ''
+        }))
+    ].sort((a, b) => Date.parse(b.deletedAt || '') - Date.parse(a.deletedAt || ''));
+
+    const auditLogs: ContentTrashAuditEntry[] = auditRes.results.map(r => ({
+      id: String(r.id),
+      entityType: String(r.entity_type) as TrashEntityType,
+      entityId: String(r.entity_id),
+      ...(r.subject_id ? { subjectId: String(r.subject_id) as CanonicalSubjectId } : {}),
+      ...(r.content_category ? { contentCategory: String(r.content_category) as ContentCategoryKey } : {}),
+      titlePreview: String(r.title_preview || ''),
+      action: String(r.action) as ContentTrashAuditEntry['action'],
+      actorUid: String(r.actor_uid),
+      actorEmail: String(r.actor_email || ''),
+      ...(r.reason ? { reason: String(r.reason) } : {}),
+      timestamp: String(r.timestamp)
+    }));
+
+    return { status: 200, payload: { items: trashedItems, auditLogs } };
+  }
+
+  if (
+    (pathname === '/api/admin/content/trash/soft-delete' ||
+      pathname === '/api/admin/content/trash/restore' ||
+      pathname === '/api/admin/content/trash/permanent-delete') &&
+    method === 'POST'
+  ) {
+    await ensureMasterContentTablesD1(db);
+    const body = await parseBody(request);
+    const rawItems = Array.isArray(body.items) ? body.items : [];
+    const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 300) : undefined;
+    if (rawItems.length === 0) {
+      return { status: 400, payload: { error: 'EMPTY_SELECTION', message: 'Select at least one content item.' } };
+    }
+
+    const mode: 'SOFT_DELETE' | 'RESTORE' | 'PERMANENT_DELETE' = pathname.endsWith('/soft-delete')
+      ? 'SOFT_DELETE'
+      : pathname.endsWith('/restore')
+      ? 'RESTORE'
+      : 'PERMANENT_DELETE';
+
+    const nowIso = new Date(nowMs).toISOString();
+    let processedCount = 0;
+
+    const [materials, drafting, problems, writtenQs, vivaQs] = await Promise.all([
+      listMaterialsD1(db),
+      listDraftingD1(db),
+      listProblemSolutionsD1(db),
+      listWrittenQuestionsD1(db),
+      listVivaQuestionsD1(db)
+    ]);
+
+    for (let i = 0; i < rawItems.length; i += 1) {
+      const entry = rawItems[i] as { entityType?: string; entityId?: string };
+      const entityType = String(entry?.entityType || '').trim() as TrashEntityType;
+      const entityId = String(entry?.entityId || '').trim();
+      if (!entityId) continue;
+
+      let titlePreview = '';
+      let subjectId: CanonicalSubjectId | undefined;
+      let contentCategory: ContentCategoryKey | undefined;
+      let matched = false;
+
+      if (entityType === 'study_material') {
+        const m = materials.find(x => x.id === entityId);
+        if (m) {
+          matched = true;
+          titlePreview = m.titleBn.slice(0, 120);
+          ({ subjectId, contentCategory } = resolveEffectiveSubjectAndCategory(m));
+          if (mode === 'PERMANENT_DELETE') {
+            await db.prepare(`DELETE FROM edge_study_materials WHERE id = ?1`).bind(entityId).run();
+            await ownerClient.deleteDocument('studyMaterials', entityId).catch(() => undefined);
+          } else {
+            const next: StudyMaterial = {
+              ...m,
+              isDeleted: mode === 'SOFT_DELETE',
+              deletedAt: mode === 'SOFT_DELETE' ? nowIso : null,
+              deletedBy: mode === 'SOFT_DELETE' ? authUser.uid : null,
+              updatedAt: nowIso
+            };
+            await upsertMaterialD1(db, next);
+            await ownerClient.setDocument('studyMaterials', entityId, next as unknown as Record<string, unknown>).catch(() => undefined);
+          }
+        }
+      } else if (entityType === 'drafting_item') {
+        const d = drafting.find(x => x.id === entityId);
+        if (d) {
+          matched = true;
+          titlePreview = d.titleBn.slice(0, 120);
+          ({ subjectId, contentCategory } = resolveEffectiveSubjectAndCategory(d));
+          if (mode === 'PERMANENT_DELETE') {
+            await db.prepare(`DELETE FROM edge_drafting_items WHERE id = ?1`).bind(entityId).run();
+            await ownerClient.deleteDocument('draftingItems', entityId).catch(() => undefined);
+          } else {
+            const next: DraftingItem = {
+              ...d,
+              isDeleted: mode === 'SOFT_DELETE',
+              deletedAt: mode === 'SOFT_DELETE' ? nowIso : null,
+              deletedBy: mode === 'SOFT_DELETE' ? authUser.uid : null,
+              updatedAt: nowIso
+            };
+            await upsertDraftingD1(db, next);
+            await ownerClient.setDocument('draftingItems', entityId, next as unknown as Record<string, unknown>).catch(() => undefined);
+          }
+        }
+      } else if (entityType === 'problem_solution') {
+        const p = problems.find(x => x.id === entityId);
+        if (p) {
+          matched = true;
+          titlePreview = p.titleBn.slice(0, 120);
+          ({ subjectId, contentCategory } = resolveEffectiveSubjectAndCategory(p));
+          if (mode === 'PERMANENT_DELETE') {
+            await db.prepare(`DELETE FROM edge_problem_solutions WHERE id = ?1`).bind(entityId).run();
+            await ownerClient.deleteDocument('problemSolutions', entityId).catch(() => undefined);
+          } else {
+            const next: ProblemSolutionItem = {
+              ...p,
+              isDeleted: mode === 'SOFT_DELETE',
+              deletedAt: mode === 'SOFT_DELETE' ? nowIso : null,
+              deletedBy: mode === 'SOFT_DELETE' ? authUser.uid : null,
+              updatedAt: nowIso
+            };
+            await upsertProblemSolutionD1(db, next);
+            await ownerClient.setDocument('problemSolutions', entityId, next as unknown as Record<string, unknown>).catch(() => undefined);
+          }
+        }
+      } else if (entityType === 'written_question') {
+        const w = writtenQs.find(x => x.id === entityId);
+        if (w) {
+          matched = true;
+          titlePreview = w.titleBn.slice(0, 120);
+          subjectId = w.subjectId;
+          contentCategory = w.contentCategory;
+          if (mode === 'PERMANENT_DELETE') {
+            await db.prepare(`DELETE FROM edge_written_questions WHERE id = ?1`).bind(entityId).run();
+            await ownerClient.deleteDocument('writtenQuestions', entityId).catch(() => undefined);
+          } else {
+            const next: WrittenQuestion = {
+              ...w,
+              isDeleted: mode === 'SOFT_DELETE',
+              deletedAt: mode === 'SOFT_DELETE' ? nowIso : null,
+              deletedBy: mode === 'SOFT_DELETE' ? authUser.uid : null,
+              updatedAt: nowIso
+            };
+            await upsertWrittenQuestionD1(db, next);
+            await ownerClient.setDocument('writtenQuestions', entityId, next as unknown as Record<string, unknown>).catch(() => undefined);
+          }
+        }
+      } else if (entityType === 'viva_question') {
+        const v = vivaQs.find(x => x.id === entityId);
+        if (v) {
+          matched = true;
+          titlePreview = v.questionBn.slice(0, 120);
+          subjectId = v.subjectId;
+          contentCategory = v.contentCategory;
+          if (mode === 'PERMANENT_DELETE') {
+            await db.prepare(`DELETE FROM edge_viva_questions WHERE id = ?1`).bind(entityId).run();
+            await ownerClient.deleteDocument('vivaQuestions', entityId).catch(() => undefined);
+          } else {
+            const next: VivaQuestion = {
+              ...v,
+              isDeleted: mode === 'SOFT_DELETE',
+              deletedAt: mode === 'SOFT_DELETE' ? nowIso : null,
+              deletedBy: mode === 'SOFT_DELETE' ? authUser.uid : null,
+              updatedAt: nowIso
+            };
+            await upsertVivaQuestionD1(db, next);
+            await ownerClient.setDocument('vivaQuestions', entityId, next as unknown as Record<string, unknown>).catch(() => undefined);
+          }
+        }
+      }
+
+      if (matched) {
+        processedCount += 1;
+        const audit: ContentTrashAuditEntry = {
+          id: `tr_${nowMs}_${i}_${Math.random().toString(36).slice(2, 5)}`,
+          entityType,
+          entityId,
+          subjectId,
+          contentCategory,
+          titlePreview,
+          action: mode,
+          actorUid: authUser.uid,
+          actorEmail: authUser.email || '',
+          reason,
+          timestamp: nowIso
+        };
+        await recordContentTrashAuditD1(db, audit);
+        await ownerClient.setDocument('contentTrashAudit', audit.id, audit as unknown as Record<string, unknown>).catch(() => undefined);
+      }
+    }
+
+    return { status: 200, payload: { success: true, action: mode, processedCount } };
+  }
+
+  // -------------------------------------------------------
+  // PURE CSV TEMPLATES, PREVIEW, IMPORT & EXPORT
   // -------------------------------------------------------
   if (pathname === '/api/admin/csv/template' && method === 'GET') {
-    const targetType = String(url.searchParams.get('targetType') || 'general_questions').trim() as CsvImportTargetType;
+    const targetType = String(url.searchParams.get('targetType') || 'dhara').trim() as CsvImportTargetType;
     const rawSec = String(url.searchParams.get('sectionId') || 'sub_cpc').trim();
     const sectionId: ContentSectionId = isContentSectionId(rawSec) ? rawSec : 'sub_cpc';
     return { status: 200, payload: { template: getCsvSampleTemplate(targetType, sectionId) } };
+  }
+
+  if (pathname === '/api/admin/csv/export' && method === 'GET') {
+    const targetType = String(url.searchParams.get('targetType') || 'dhara').trim() as CsvImportTargetType;
+    const subjectId = (url.searchParams.get('subjectId') || '').trim();
+    const contentCategory = (url.searchParams.get('contentCategory') || '').trim();
+
+    if (targetType === 'dhara' || targetType === 'study_materials') {
+      let mats = (await listMaterialsD1(db)).filter(m => !m.isDeleted);
+      if (subjectId && subjectId !== 'all') {
+        mats = mats.filter(m => resolveEffectiveSubjectAndCategory(m).subjectId === subjectId);
+      }
+      if (contentCategory && contentCategory !== 'all') {
+        mats = mats.filter(m => resolveEffectiveSubjectAndCategory(m).contentCategory === contentCategory);
+      }
+      const headers = ['subjectId', 'contentCategory', 'titleBn', 'titleEn', 'summaryBn', 'summaryEn', 'contentText', 'published'];
+      const rows = mats.map(m => {
+        const eff = resolveEffectiveSubjectAndCategory(m);
+        return [eff.subjectId, eff.contentCategory, m.titleBn, m.titleEn, m.summaryBn || '', m.summaryEn || '', m.plainText, String(m.published)];
+      });
+      return {
+        status: 200,
+        payload: {
+          success: true,
+          fileName: targetType === 'dhara' ? '01_Dhara_export.csv' : 'study_materials_export.csv',
+          totalRows: rows.length,
+          csvContent: buildCsvExport(headers, rows)
+        }
+      };
+    }
+
+    if (targetType === 'question_answer' || targetType === 'written_questions') {
+      let qs = (await listWrittenQuestionsD1(db)).filter(w => !w.isDeleted);
+      if (subjectId && subjectId !== 'all') qs = qs.filter(w => w.subjectId === subjectId);
+      if (contentCategory && contentCategory !== 'all') qs = qs.filter(w => w.contentCategory === contentCategory);
+      const headers = ['subjectId', 'contentCategory', 'titleBn', 'titleEn', 'promptBn', 'promptEn', 'modelAnswerBn', 'modelAnswerEn', 'statutoryReference', 'maxMarks', 'published'];
+      const rows = qs.map(w => [w.subjectId, w.contentCategory, w.titleBn, w.titleEn, w.promptBn, w.promptEn, w.modelAnswerBn, w.modelAnswerEn, w.statutoryReference || '', w.maxMarks, String(w.published)]);
+      return {
+        status: 200,
+        payload: {
+          success: true,
+          fileName: '02_Question_Answer_export.csv',
+          totalRows: rows.length,
+          csvContent: buildCsvExport(headers, rows)
+        }
+      };
+    }
+
+    if (targetType === 'drafting' || targetType === 'drafting_items') {
+      let ds = (await listDraftingD1(db)).filter(d => !d.isDeleted);
+      if (subjectId && subjectId !== 'all') {
+        ds = ds.filter(d => resolveEffectiveSubjectAndCategory(d).subjectId === subjectId);
+      }
+      const headers = ['subjectId', 'contentCategory', 'category', 'titleBn', 'titleEn', 'scenarioBn', 'scenarioEn', 'templateTextBn', 'templateTextEn', 'explanationBn', 'explanationEn', 'statutoryBasis', 'published'];
+      const rows = ds.map(d => [resolveEffectiveSubjectAndCategory(d).subjectId, 'drafting', d.category, d.titleBn, d.titleEn, d.scenarioBn || '', d.scenarioEn || '', d.templateTextBn, d.templateTextEn, d.explanationBn, d.explanationEn, d.statutoryBasis || '', String(d.published)]);
+      return {
+        status: 200,
+        payload: {
+          success: true,
+          fileName: '03_Drafting_export.csv',
+          totalRows: rows.length,
+          csvContent: buildCsvExport(headers, rows)
+        }
+      };
+    }
+
+    if (targetType === 'problem_solution' || targetType === 'problem_solutions') {
+      let ps = (await listProblemSolutionsD1(db)).filter(p => !p.isDeleted);
+      if (subjectId && subjectId !== 'all') {
+        ps = ps.filter(p => resolveEffectiveSubjectAndCategory(p).subjectId === subjectId);
+      }
+      const headers = ['subjectId', 'contentCategory', 'relatedSubjectId', 'titleBn', 'titleEn', 'scenarioBn', 'scenarioEn', 'applicableProvisions', 'reasoningStepsBn', 'reasoningStepsEn', 'modelAnswerBn', 'modelAnswerEn', 'explanationBn', 'explanationEn', 'published'];
+      const rows = ps.map(p => [resolveEffectiveSubjectAndCategory(p).subjectId, 'problem_solution', p.relatedSubjectId || '', p.titleBn, p.titleEn, p.scenarioBn, p.scenarioEn, p.applicableProvisions, (p.reasoningStepsBn || []).join('|'), (p.reasoningStepsEn || []).join('|'), p.modelAnswerBn, p.modelAnswerEn, p.explanationBn, p.explanationEn, String(p.published)]);
+      return {
+        status: 200,
+        payload: {
+          success: true,
+          fileName: '04_Problem_Solution_export.csv',
+          totalRows: rows.length,
+          csvContent: buildCsvExport(headers, rows)
+        }
+      };
+    }
+
+    if (targetType === 'viva_questions') {
+      let vs = (await listVivaQuestionsD1(db)).filter(v => !v.isDeleted);
+      if (subjectId && subjectId !== 'all') vs = vs.filter(v => v.subjectId === subjectId);
+      const headers = ['subjectId', 'contentCategory', 'relatedWrittenId', 'questionBn', 'questionEn', 'modelAnswerBn', 'modelAnswerEn', 'statutoryReference', 'examinerTipBn', 'examinerTipEn', 'published'];
+      const rows = vs.map(v => [v.subjectId, v.contentCategory, v.relatedWrittenId || '', v.questionBn, v.questionEn, v.modelAnswerBn, v.modelAnswerEn, v.statutoryReference || '', v.examinerTipBn || '', v.examinerTipEn || '', String(v.published)]);
+      return {
+        status: 200,
+        payload: {
+          success: true,
+          fileName: 'viva_questions_export.csv',
+          totalRows: rows.length,
+          csvContent: buildCsvExport(headers, rows)
+        }
+      };
+    }
+
+    return { status: 400, payload: { error: 'UNSUPPORTED_EXPORT_TARGET', message: 'Unsupported CSV export target.' } };
   }
 
   if (pathname === '/api/admin/csv/logs' && method === 'GET') {
@@ -1390,12 +1896,26 @@ export async function handleContentAndMaterialsRoutes(
       const chapMap = new Map(chapters.map(c => [c.id, c]));
       chapters.forEach(c => fp.add(normalizeText(`ct_${c.sectionId}_${c.titleBn}_`)));
       topics.forEach(t => fp.add(normalizeText(`ct_${t.sectionId}_${chapMap.get(t.chapterId)?.titleBn || ''}_${t.titleBn}`)));
-    } else if (targetType === 'study_materials') {
-      (await listMaterialsD1(database)).forEach(m => fp.add(normalizeText(`mat_${m.sectionId}_${m.titleBn}`)));
-    } else if (targetType === 'drafting_items') {
-      (await listDraftingD1(database)).forEach(d => fp.add(normalizeText(`draft_${d.category}_${d.titleBn}`)));
-    } else if (targetType === 'problem_solutions') {
-      (await listProblemSolutionsD1(database)).forEach(p => fp.add(normalizeText(`prob_${p.titleBn}_${p.scenarioBn.slice(0, 60)}`)));
+    } else if (targetType === 'dhara' || targetType === 'study_materials') {
+      (await listMaterialsD1(database))
+        .filter(m => !m.isDeleted)
+        .forEach(m => fp.add(normalizeText(`mat_${resolveEffectiveSubjectAndCategory(m).subjectId}_${m.titleBn}`)));
+    } else if (targetType === 'question_answer' || targetType === 'written_questions') {
+      (await listWrittenQuestionsD1(database))
+        .filter(w => !w.isDeleted)
+        .forEach(w => fp.add(normalizeText(`written_${w.subjectId}_${w.titleBn}`)));
+    } else if (targetType === 'viva_questions') {
+      (await listVivaQuestionsD1(database))
+        .filter(v => !v.isDeleted)
+        .forEach(v => fp.add(normalizeText(`viva_${v.subjectId}_${v.questionBn}`)));
+    } else if (targetType === 'drafting' || targetType === 'drafting_items') {
+      (await listDraftingD1(database))
+        .filter(d => !d.isDeleted)
+        .forEach(d => fp.add(normalizeText(`draft_${d.category}_${d.titleBn}`)));
+    } else if (targetType === 'problem_solution' || targetType === 'problem_solutions') {
+      (await listProblemSolutionsD1(database))
+        .filter(p => !p.isDeleted)
+        .forEach(p => fp.add(normalizeText(`prob_${p.titleBn}_${p.scenarioBn.slice(0, 60)}`)));
     } else if (targetType === 'general_questions') {
       const res = await database.prepare(`SELECT subject_id, question_bn FROM question_bank_cache`).all<{ subject_id: string; question_bn: string }>().catch(() => ({ results: [] }));
       res.results.forEach(r => fp.add(normalizeText(`general_questions_${r.subject_id}__${r.question_bn}`)));
@@ -1409,7 +1929,7 @@ export async function handleContentAndMaterialsRoutes(
   if (pathname === '/api/admin/csv/preview' && method === 'POST') {
     const body = await parseBody(request);
     const targetType = String(body.targetType || '').trim() as CsvImportTargetType;
-    const sectionId = String(body.sectionId || '').trim();
+    const sectionId = String(body.sectionId || 'sub_cpc').trim();
     const csvText = String(body.csvText || '');
     if (!isContentSectionId(sectionId) || !csvText.trim()) {
       return { status: 400, payload: { error: 'INVALID_CSV_PREVIEW', message: 'Valid sectionId and csvText are required.' } };
@@ -1422,7 +1942,7 @@ export async function handleContentAndMaterialsRoutes(
   if (pathname === '/api/admin/csv/import' && method === 'POST') {
     const body = await parseBody(request);
     const targetType = String(body.targetType || '').trim() as CsvImportTargetType;
-    const sectionId = String(body.sectionId || '').trim();
+    const sectionId = String(body.sectionId || 'sub_cpc').trim();
     const csvText = String(body.csvText || '');
     const fileName = String(body.fileName || 'bulk_import.csv').trim().slice(0, 200);
     if (!isContentSectionId(sectionId) || !csvText.trim()) {
@@ -1472,12 +1992,15 @@ export async function handleContentAndMaterialsRoutes(
             await ownerClient.setDocument('contentTopics', topic.id, topic as unknown as Record<string, unknown>).catch(() => undefined);
           }
           importedCount += 1;
-        } else if (targetType === 'study_materials') {
+        } else if (targetType === 'dhara' || targetType === 'study_materials') {
           const plain = String(rec.contentText || '');
           const blocks = buildBlocksFromPlainTextLines(plain, 1, 'digital', 100);
+          const effSub = (rec.subjectId as CanonicalSubjectId) || 'sub_cpc';
           const mat: StudyMaterial = {
-            id: stableHashId('mat', `${rec.sectionId}_${rec.titleBn}`, nowMs + idx),
-            sectionId: rec.sectionId as ContentSectionId,
+            id: stableHashId('mat', `${effSub}_${rec.titleBn}`, nowMs + idx),
+            sectionId: effSub,
+            subjectId: effSub,
+            contentCategory: (rec.contentCategory as ContentCategoryKey) || 'dhara',
             titleBn: String(rec.titleBn),
             titleEn: String(rec.titleEn),
             summaryBn: String(rec.summaryBn || ''),
@@ -1493,16 +2016,70 @@ export async function handleContentAndMaterialsRoutes(
             approvedByAdmin: Boolean(rec.published),
             ...(rec.published ? { approvedAt: nowIso } : {}),
             published: Boolean(rec.published),
+            isDeleted: false,
+            deletedAt: null,
+            deletedBy: null,
             createdAt: nowIso,
             updatedAt: nowIso
           };
           await upsertMaterialD1(db, mat);
           await ownerClient.setDocument('studyMaterials', mat.id, mat as unknown as Record<string, unknown>).catch(() => undefined);
           importedCount += 1;
-        } else if (targetType === 'drafting_items') {
+        } else if (targetType === 'question_answer' || targetType === 'written_questions') {
+          const wq: WrittenQuestion = {
+            id: stableHashId('wq_csv', `${rec.subjectId}_${rec.titleBn}`, nowMs + idx),
+            subjectId: rec.subjectId as CanonicalSubjectId,
+            contentCategory: (rec.contentCategory as ContentCategoryKey) || 'question_answer',
+            titleBn: String(rec.titleBn),
+            titleEn: String(rec.titleEn),
+            promptBn: String(rec.promptBn),
+            promptEn: String(rec.promptEn),
+            modelAnswerBn: String(rec.modelAnswerBn),
+            modelAnswerEn: String(rec.modelAnswerEn),
+            statutoryReference: String(rec.statutoryReference || ''),
+            maxMarks: Number(rec.maxMarks || 15),
+            published: Boolean(rec.published),
+            isDeleted: false,
+            deletedAt: null,
+            deletedBy: null,
+            createdBy: authUser.email || authUser.uid,
+            createdAt: nowIso,
+            updatedAt: nowIso
+          };
+          await upsertWrittenQuestionD1(db, wq);
+          await ownerClient.setDocument('writtenQuestions', wq.id, wq as unknown as Record<string, unknown>).catch(() => undefined);
+          importedCount += 1;
+        } else if (targetType === 'viva_questions') {
+          const vq: VivaQuestion = {
+            id: stableHashId('vq_csv', `${rec.subjectId}_${rec.questionBn}`, nowMs + idx),
+            subjectId: rec.subjectId as CanonicalSubjectId,
+            contentCategory: (rec.contentCategory as ContentCategoryKey) || 'question_answer',
+            relatedWrittenId: rec.relatedWrittenId ? String(rec.relatedWrittenId) : null,
+            questionBn: String(rec.questionBn),
+            questionEn: String(rec.questionEn),
+            modelAnswerBn: String(rec.modelAnswerBn),
+            modelAnswerEn: String(rec.modelAnswerEn),
+            statutoryReference: String(rec.statutoryReference || ''),
+            examinerTipBn: String(rec.examinerTipBn || ''),
+            examinerTipEn: String(rec.examinerTipEn || ''),
+            published: Boolean(rec.published),
+            isDeleted: false,
+            deletedAt: null,
+            deletedBy: null,
+            createdBy: authUser.email || authUser.uid,
+            createdAt: nowIso,
+            updatedAt: nowIso
+          };
+          await upsertVivaQuestionD1(db, vq);
+          await ownerClient.setDocument('vivaQuestions', vq.id, vq as unknown as Record<string, unknown>).catch(() => undefined);
+          importedCount += 1;
+        } else if (targetType === 'drafting' || targetType === 'drafting_items') {
+          const effSub = (rec.subjectId as CanonicalSubjectId) || 'sub_cpc';
           const draft: DraftingItem = {
             id: stableHashId('draft', `${rec.category}_${rec.titleBn}`, nowMs + idx),
-            sectionId: 'sec_drafting',
+            sectionId: (rec.sectionId as DraftingItem['sectionId']) || effSub,
+            subjectId: effSub,
+            contentCategory: 'drafting',
             category: rec.category as DraftingItem['category'],
             titleBn: String(rec.titleBn),
             titleEn: String(rec.titleEn),
@@ -1514,17 +2091,23 @@ export async function handleContentAndMaterialsRoutes(
             explanationEn: String(rec.explanationEn || ''),
             statutoryBasis: rec.statutoryBasis ? String(rec.statutoryBasis) : undefined,
             published: Boolean(rec.published),
+            isDeleted: false,
+            deletedAt: null,
+            deletedBy: null,
             createdAt: nowIso,
             updatedAt: nowIso
           };
           await upsertDraftingD1(db, draft);
           await ownerClient.setDocument('draftingItems', draft.id, draft as unknown as Record<string, unknown>).catch(() => undefined);
           importedCount += 1;
-        } else if (targetType === 'problem_solutions') {
+        } else if (targetType === 'problem_solution' || targetType === 'problem_solutions') {
+          const effSub = (rec.subjectId as CanonicalSubjectId) || (rec.relatedSubjectId as CanonicalSubjectId) || 'sub_cpc';
           const prob: ProblemSolutionItem = {
             id: stableHashId('prob', `${rec.titleBn}_${idx}`, nowMs + idx),
-            sectionId: 'sec_problem_solution',
-            relatedSubjectId: rec.relatedSubjectId as ProblemSolutionItem['relatedSubjectId'],
+            sectionId: (rec.sectionId as ProblemSolutionItem['sectionId']) || effSub,
+            subjectId: effSub,
+            contentCategory: 'problem_solution',
+            relatedSubjectId: effSub,
             titleBn: String(rec.titleBn),
             titleEn: String(rec.titleEn),
             scenarioBn: String(rec.scenarioBn),
@@ -1537,6 +2120,9 @@ export async function handleContentAndMaterialsRoutes(
             explanationBn: String(rec.explanationBn || ''),
             explanationEn: String(rec.explanationEn || ''),
             published: Boolean(rec.published),
+            isDeleted: false,
+            deletedAt: null,
+            deletedBy: null,
             createdAt: nowIso,
             updatedAt: nowIso
           };

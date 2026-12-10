@@ -1,4 +1,4 @@
-import type { Exam } from '../types';
+import { DESIGNATED_MODEL_TEST_IDS, type Exam } from '../types';
 
 export type FullMockSelectionReason =
   | 'SUBSCRIPTION_REQUIRED'
@@ -16,6 +16,31 @@ export interface SelectEligibleFullMockParams {
   isSubscriptionActive: boolean;
   isVerifiedAdmin?: boolean;
   takenExamIds?: ReadonlySet<string> | string[];
+}
+
+export function isDesignatedFixedModelTest(
+  examOrId: Pick<Exam, 'id' | 'isDesignatedFixedModelTest'> | string | null | undefined
+): boolean {
+  if (!examOrId) return false;
+  if (typeof examOrId === 'string') {
+    return (DESIGNATED_MODEL_TEST_IDS as readonly string[]).includes(examOrId.trim());
+  }
+  if (examOrId.isDesignatedFixedModelTest === true) return true;
+  return (DESIGNATED_MODEL_TEST_IDS as readonly string[]).includes(String(examOrId.id || '').trim());
+}
+
+export function getDesignatedFixedModelTests(exams: readonly Exam[]): Exam[] {
+  const rankMap = new Map<string, number>(
+    DESIGNATED_MODEL_TEST_IDS.map((id, idx) => [id, idx])
+  );
+  return exams
+    .filter(e => !e.isDeleted && isDesignatedFixedModelTest(e))
+    .slice()
+    .sort((a, b) => {
+      const ra = rankMap.get(a.id) ?? 999;
+      const rb = rankMap.get(b.id) ?? 999;
+      return ra - rb || a.id.localeCompare(b.id);
+    });
 }
 
 /**
@@ -106,6 +131,18 @@ export function getEligibleFullMockExams({
   return {
     exams: accessibleFullMocks
   };
+}
+
+export function getEligibleDesignatedModelTests({
+  exams,
+  isSubscriptionActive,
+  isVerifiedAdmin = false
+}: Omit<SelectEligibleFullMockParams, 'takenExamIds'>): FullMockExamListResult {
+  return getEligibleFullMockExams({
+    exams: getDesignatedFixedModelTests(exams),
+    isSubscriptionActive,
+    isVerifiedAdmin
+  });
 }
 
 /**

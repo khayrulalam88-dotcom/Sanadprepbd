@@ -86,8 +86,15 @@ export const PWAStatusAndUpdateBanner: React.FC = () => {
           )}
 
           {updateError && (
-            <div className="p-2.5 rounded-xl bg-rose-950/70 border border-rose-400/50 text-rose-200 text-[11px] font-semibold">
-              {updateError}
+            <div className="p-2.5 rounded-xl bg-rose-950/70 border border-rose-400/50 text-rose-200 text-[11px] font-semibold flex items-center justify-between gap-2">
+              <span>{updateError}</span>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold shrink-0 cursor-pointer"
+              >
+                {t('রিফ্রেশ', 'Refresh')}
+              </button>
             </div>
           )}
 
@@ -95,7 +102,7 @@ export const PWAStatusAndUpdateBanner: React.FC = () => {
             <button
               type="button"
               onClick={dismissUpdate}
-              className="px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-200 hover:bg-white/10 transition cursor-pointer"
+              className="min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold text-slate-200 hover:bg-white/10 transition cursor-pointer"
             >
               {t('পরে আপডেট করব', 'Later')}
             </button>
@@ -103,13 +110,13 @@ export const PWAStatusAndUpdateBanner: React.FC = () => {
               type="button"
               disabled={isUpdating || examInProgress}
               onClick={() => void applyUpdate()}
-              className="px-4 py-1.5 rounded-xl bg-[#D4AF37] hover:bg-[#b89528] text-[#102A43] text-xs font-black transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+              className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#D4AF37] hover:bg-[#b89528] text-[#102A43] text-xs font-black transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isUpdating ? 'animate-spin' : ''}`} />
               <span>
                 {isUpdating
                   ? t('আপডেট হচ্ছে...', 'Updating...')
-                  : t('আপডেট করুন (Update Now)', 'Update Now')}
+                  : t('নিরাপদে আপডেট করুন', 'Update Now')}
               </span>
             </button>
           </div>

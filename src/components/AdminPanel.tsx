@@ -42,7 +42,8 @@ import {
   History,
   Percent,
   Megaphone,
-  BookOpen
+  BookOpen,
+  Gift
 } from 'lucide-react';
 import { Question, QuestionDifficulty, QuestionStatus, Exam, SubscriptionPackage, ExamDateConfig } from '../types';
 import { BulkImportModal } from './BulkImportModal';
@@ -52,10 +53,16 @@ import { UnifiedQuestionBankAdmin, type UnifiedQuestionBankCreatorContext } from
 import { AdminDiscountsTab } from './AdminDiscountsTab';
 import { AdminNoticesTab } from './AdminNoticesTab';
 import { AdminContentTab } from './AdminContentTab';
+import { AdminComplimentaryTab } from './AdminComplimentaryTab';
+import { AdminWrittenVivaTab } from './AdminWrittenVivaTab';
 import { auth, OWNER_ADMIN_EMAIL, isVerifiedOwnerAccount, resolveFrontendOwnerAdminUid } from '../lib/firebase';
 import { buildManualQuestionInput } from '../lib/adminQuestionHelpers';
 import { buildExamResultsCsv } from '../utils/csvExport';
 import { sortPackagesByDisplayOrder } from '../utils/packagePricing';
+import {
+  getDesignatedFixedModelTests,
+  isDesignatedFixedModelTest
+} from '../lib/fullMockSelection';
 import {
   formatBarCouncilExamDateDhaka,
   formatDhakaDateTimeInputValue,
@@ -116,7 +123,7 @@ export const AdminPanel: React.FC = () => {
 
   const [isSyncingEdgeCache, setIsSyncingEdgeCache] = useState<boolean>(false);
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'packages' | 'discounts' | 'notices' | 'content' | 'subscribers' | 'payments' | 'questions' | 'previous_year_bank' | 'exams' | 'sessions' | 'audit'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'packages' | 'complimentary' | 'discounts' | 'notices' | 'content' | 'written_viva' | 'subscribers' | 'payments' | 'questions' | 'previous_year_bank' | 'exams' | 'sessions' | 'audit'>('overview');
 
   // 8 Authoritative Admin Overview Metrics (Section 5 Requirement)
   const totalStudents = React.useMemo(() => {
@@ -753,9 +760,9 @@ export const AdminPanel: React.FC = () => {
           <div className="w-16 h-16 rounded-2xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800/60 mx-auto flex items-center justify-center shadow-xs">
             <Lock className="w-8 h-8" />
           </div>
-          <span className="inline-block text-[11px] font-bold tracking-wider uppercase tabular-nums text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50 px-3 py-1 rounded-full border border-rose-200 dark:border-rose-800/60">
-            403 • Access Restricted
-          </span>
+          <p className="text-[11px] font-bold tracking-wider uppercase tabular-nums text-rose-700 dark:text-rose-400">
+            403 · Access Restricted
+          </p>
           <h2 className="text-xl font-black text-slate-900 dark:text-slate-100 mt-2">
             {t('অননুমোদিত প্রবেশাধিকার', 'Access Restricted')}
           </h2>
@@ -804,9 +811,9 @@ export const AdminPanel: React.FC = () => {
               <Lock className="w-8 h-8" />
             </div>
             <div>
-              <span className="text-[11px] font-bold tracking-wider uppercase text-[#D4AF37] bg-[#102A43] px-3 py-1 rounded-full">
+              <p className="text-[11px] font-bold tracking-wider uppercase text-[#B48A1E] dark:text-[#D4AF37]">
                 Sanad Prep BD Admin Portal
-              </span>
+              </p>
               <h2 className="text-2xl font-black text-slate-900 dark:text-slate-100 mt-2">
                 {t('প্রশাসনিক নিয়ন্ত্রণ কেন্দ্র', 'Admin Control Portal')}
               </h2>
@@ -852,10 +859,10 @@ export const AdminPanel: React.FC = () => {
       {/* Top Banner */}
       <div className="bg-[#102A43] text-white rounded-3xl p-6 sm:p-8 shadow-sm border border-[#243B53] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#243B53] text-[#D4AF37] border border-[#D4AF37]/30 text-xs font-semibold mb-2">
+          <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#D4AF37] mb-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-[#D4AF37]" />
-            <span>Sanad Prep BD • {t('প্রশাসনিক ও সাবস্ক্রিপশন নিয়ন্ত্রণ কেন্দ্র', 'Administrative & Subscription Control Panel')}</span>
-          </div>
+            <span>Sanad Prep BD · {t('প্রশাসনিক ও সাবস্ক্রিপশন নিয়ন্ত্রণ কেন্দ্র', 'Administrative & Subscription Control Panel')}</span>
+          </p>
           <h1 className="text-xl sm:text-2xl font-black text-white">
             {isAdmin ? t('সুপার অ্যাডমিন ড্যাশবোর্ড', 'Sanad Prep BD Super Admin Panel') : t('প্রশ্ন ব্যবস্থাপক প্যানেল', 'Question Manager Panel')}
           </h1>
@@ -914,6 +921,21 @@ export const AdminPanel: React.FC = () => {
         {isAdmin && (
           <button
             onClick={() => {
+              setActiveTab('complimentary');
+              void refreshAdminPackages();
+            }}
+            className={`min-h-[38px] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'complimentary' ? 'bg-[#102A43] dark:bg-[#D4AF37] text-white dark:text-[#102A43] shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Gift className="w-4 h-4" />
+            <span>{t('কমপ্লিমেন্টারি এক্সেস', 'Complimentary Access')}</span>
+          </button>
+        )}
+
+        {isAdmin && (
+          <button
+            onClick={() => {
               setActiveTab('discounts');
               void refreshAdminPackages();
             }}
@@ -946,7 +968,19 @@ export const AdminPanel: React.FC = () => {
             }`}
           >
             <BookOpen className="w-4 h-4" />
-            <span>{t('স্টাডি কন্টেন্ট ও PDF', 'Study Content & CSV')}</span>
+            <span>{t('কন্টেন্ট ও Pure CSV', 'Content & Pure CSV')}</span>
+          </button>
+        )}
+
+        {isAdmin && (
+          <button
+            onClick={() => setActiveTab('written_viva')}
+            className={`min-h-[38px] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'written_viva' ? 'bg-[#102A43] dark:bg-[#D4AF37] text-white dark:text-[#102A43] shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Edit className="w-4 h-4" />
+            <span>{t('লিখিত ও ভাইভা', 'Written & Viva')}</span>
           </button>
         )}
 
@@ -972,8 +1006,8 @@ export const AdminPanel: React.FC = () => {
             <CreditCard className="w-4 h-4" />
             <span>{t('পেমেন্ট যাচাই (bKash/Nagad)', 'Payments')}</span>
             {paymentRequests.filter(p => p.status === 'pending').length > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[10px] font-bold tabular-nums">
-                {paymentRequests.filter(p => p.status === 'pending').length}
+              <span className="text-[11px] font-mono font-bold tabular-nums text-rose-600 dark:text-rose-400">
+                ({paymentRequests.filter(p => p.status === 'pending').length})
               </span>
             )}
           </button>
@@ -1067,12 +1101,13 @@ export const AdminPanel: React.FC = () => {
           <div className="bg-gradient-to-r from-slate-900 via-[#102A43] to-slate-900 text-white p-6 rounded-3xl border border-[#D4AF37]/30 shadow-lg relative overflow-hidden">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="space-y-2">
-                <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[11px] font-bold">
-                    CLOUD SECURITY • ZERO-TRUST
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-wider">
+                  <span className="text-emerald-400">
+                    Cloud Security
                   </span>
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#D4AF37]/20 text-[#D4AF37] border border-[#D4AF37]/30 text-[11px] font-bold">
-                    SECURITY ENFORCED
+                  <span aria-hidden="true" className="text-slate-500">·</span>
+                  <span className="text-[#D4AF37]">
+                    Zero-Trust Enforced
                   </span>
                 </div>
                 <h3 className="text-lg font-bold text-white flex items-center gap-2">
@@ -1215,7 +1250,7 @@ export const AdminPanel: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-2">
-                <span className="px-3 py-1 rounded-full text-xs font-mono tabular-nums font-bold bg-[#102A43] text-[#D4AF37]">
+                <span className="text-xs font-mono tabular-nums font-bold text-[#102A43] dark:text-[#D4AF37]">
                   {t('সর্বমোট রাজস্ব:', 'Total:')} ৳{totalVerifiedRevenue.toLocaleString()}
                 </span>
               </div>
@@ -1278,11 +1313,12 @@ export const AdminPanel: React.FC = () => {
           {/* Quick Target Exam Date Card */}
           <div className="bg-white dark:bg-slate-900 rounded-2xl border border-[#D4AF37]/50 p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <div className="flex items-center gap-2 mb-1">
-                <span className="px-2.5 py-0.5 rounded-full bg-[#102A43] text-[#D4AF37] text-xs font-bold">
+              <div className="flex flex-wrap items-center gap-2 mb-1 text-xs">
+                <span className="font-bold uppercase tracking-wider text-[#B48A1E] dark:text-[#D4AF37]">
                   Target Exam Schedule
                 </span>
-                <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                <span className="text-slate-500 dark:text-slate-400 tabular-nums">
                   Timezone: {examDateConfig.timezone}
                 </span>
               </div>
@@ -1477,7 +1513,7 @@ export const AdminPanel: React.FC = () => {
                           Order #{pkg.displayOrder ?? 1}
                         </span>
                       </div>
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${pkg.isActive ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300' : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'}`}>
+                      <span className={`text-[11px] font-bold uppercase tracking-wider ${pkg.isActive ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'}`}>
                         {pkg.isActive ? 'ACTIVE' : 'INACTIVE'}
                       </span>
                     </div>
@@ -1487,7 +1523,7 @@ export const AdminPanel: React.FC = () => {
                         {language === 'bn' ? pkg.nameBn : pkg.nameEn}
                       </h4>
                       {(pkg.badgeBn || pkg.badgeEn) && (
-                        <span className="px-2 py-0.5 rounded-full bg-[#102A43] text-[#D4AF37] text-[10px] font-bold shrink-0">
+                        <span className="text-[11px] font-bold text-[#B48A1E] dark:text-[#D4AF37] shrink-0">
                           {language === 'bn' ? pkg.badgeBn : pkg.badgeEn}
                         </span>
                       )}
@@ -1592,6 +1628,9 @@ export const AdminPanel: React.FC = () => {
         </div>
       )}
 
+      {/* TAB 2A: Complimentary Package Access */}
+      {activeTab === 'complimentary' && isAdmin && <AdminComplimentaryTab />}
+
       {/* TAB 2B: Discounts & Promo Management */}
       {activeTab === 'discounts' && isAdmin && <AdminDiscountsTab />}
 
@@ -1599,6 +1638,7 @@ export const AdminPanel: React.FC = () => {
       {activeTab === 'notices' && isAdmin && <AdminNoticesTab />}
 
       {activeTab === 'content' && isAdmin && <AdminContentTab />}
+      {activeTab === 'written_viva' && isAdmin && <AdminWrittenVivaTab />}
 
       {/* TAB 3: Subscribers Ledger (Section 2 requirement) */}
       {activeTab === 'subscribers' && (
@@ -1679,12 +1719,13 @@ export const AdminPanel: React.FC = () => {
                 return (
                   <div key={sub.id} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
                     <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                          !isExpired ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60' : 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300'
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className={`text-[11px] font-bold uppercase tracking-wider ${
+                          !isExpired ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'
                         }`}>
                           {!isExpired ? 'ACTIVE' : 'EXPIRED'}
                         </span>
+                        <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
                         <span className="font-bold text-slate-900 dark:text-slate-100 text-sm">
                           {sub.packageNameEn}
                         </span>
@@ -1976,24 +2017,24 @@ export const AdminPanel: React.FC = () => {
                 filteredPayments.map(req => (
                   <div key={req.id} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
                     <div className="space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider ${
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className={`text-[11px] font-bold uppercase tracking-wider ${
                           req.status === 'approved' 
-                            ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60' 
+                            ? 'text-emerald-700 dark:text-emerald-400' 
                             : req.status === 'rejected' 
-                            ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300' 
-                            : 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-800/60'
+                            ? 'text-rose-700 dark:text-rose-400' 
+                            : 'text-amber-800 dark:text-amber-300'
                         }`}>
-                          {req.status === 'pending' ? '• PENDING' : req.status.toUpperCase()}
+                          {req.status.toUpperCase()}
                         </span>
-
-                        <span className={`px-2 py-0.5 rounded text-xs font-mono font-bold ${
-                          req.method === 'bKash' ? 'bg-[#D12053]/10 dark:bg-[#D12053]/20 text-[#D12053] dark:text-[#FF6B93]' : 'bg-[#F7941D]/10 dark:bg-[#F7941D]/20 text-[#E2136E] dark:text-[#FDBB63]'
+                        <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                        <span className={`font-mono font-bold ${
+                          req.method === 'bKash' ? 'text-[#D12053] dark:text-[#FF6B93]' : 'text-[#E2136E] dark:text-[#FDBB63]'
                         }`}>
                           {req.method}
                         </span>
-
-                        <span className="text-xs text-slate-400 tabular-nums">
+                        <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                        <span className="text-slate-500 dark:text-slate-400 tabular-nums">
                           {new Date(req.requestedAt).toLocaleString()}
                         </span>
                       </div>
@@ -2105,8 +2146,8 @@ export const AdminPanel: React.FC = () => {
                 </div>
               </div>
 
-              <span className={`px-3 py-1 rounded-full text-xs font-bold ${
-                isSessionRevoked ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300' : 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+              <span className={`text-xs font-bold uppercase tracking-wider ${
+                isSessionRevoked ? 'text-rose-700 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'
               }`}>
                 {isSessionRevoked ? 'SESSION REVOKED' : 'SESSION ACTIVE'}
               </span>
@@ -2559,7 +2600,124 @@ export const AdminPanel: React.FC = () => {
       {/* TAB 7: Exams */}
       {activeTab === 'exams' && (
         <div className="space-y-6">
-          
+
+          {/* 3 Fixed Designated Model Tests Control Strip */}
+          <div
+            data-testid="admin-designated-model-tests"
+            className="bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-6 border border-[#102A43]/20 dark:border-[#D4AF37]/40 shadow-xs space-y-4"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-[#B48A1E] dark:text-[#D4AF37]">
+                  <span>{t('৩টি নির্ধারিত মডেল টেস্ট নিয়ন্ত্রণ', '3 Fixed Designated Model Tests')}</span>
+                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                  <span className="text-[#0D9488] dark:text-teal-300 normal-case">
+                    {t('প্রতি শিক্ষার্থীর জন্য ১ বার অংশগ্রহণ লক সক্রিয়', '1-Attempt Per Student Lock Enforced')}
+                  </span>
+                </div>
+                <h3 className="text-base sm:text-lg font-black text-[#102A43] dark:text-white mt-1">
+                  {t('নির্ধারিত মডেল টেস্ট ০১, ০২ এবং ০৩', 'Designated Model Tests 01, 02 & 03')}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                  {t(
+                    '১০০টি MCQ · ৬০ মিনিট · +১ / -০.২৫ · পাস ৫০% · ২৫টি প্রশ্ন/পেজ',
+                    '100 MCQs · 60 mins · +1 / -0.25 · 50% Pass · 25 questions/page'
+                  )}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('questions')}
+                className="min-h-[38px] px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[#102A43] dark:text-slate-100 border border-slate-300 dark:border-slate-700 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+              >
+                <Edit className="w-3.5 h-3.5 text-[#D4AF37]" />
+                <span>{t('প্রশ্নব্যাংকে প্রশ্ন সম্পাদনা', 'Edit Questions in Bank')}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+              {getDesignatedFixedModelTests(exams).map((dex, idx) => {
+                const isLive = dex.isActive === true;
+                return (
+                  <div
+                    key={dex.id}
+                    className={`p-4 rounded-2xl border flex flex-col justify-between gap-3 ${
+                      isLive
+                        ? 'bg-emerald-50/30 dark:bg-emerald-950/20 border-emerald-300 dark:border-emerald-700'
+                        : 'bg-slate-50/70 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                        <span className="text-[#102A43] dark:text-[#D4AF37] tabular-nums">
+                          {t(`টেস্ট ০${idx + 1}`, `Test 0${idx + 1}`)}
+                        </span>
+                        <span className={isLive ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'}>
+                          {isLive ? t('লাইভ (LIVE)', 'LIVE') : t('বন্ধ (INACTIVE)', 'INACTIVE')}
+                        </span>
+                      </div>
+                      <h4 className="font-bold text-sm text-slate-900 dark:text-white line-clamp-1">
+                        {language === 'bn' ? dex.titleBn : dex.titleEn}
+                      </h4>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                        {dex.questionIds?.length || 100} MCQs · {dex.durationMinutes}m · -{dex.negativeMarkRatio ?? 0.25}
+                      </p>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300 font-mono tabular-nums">
+                        {formatModelTestScheduledDateDhaka(dex.liveDate || dex.scheduledDate, language) ||
+                          (isLive ? t('এখনই লাইভ', 'Live Now') : t('শিডিউল নির্ধারিত নয়', 'Not Scheduled'))}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200/70 dark:border-slate-700">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setAdminActionError('');
+                          const res = await toggleExamStatus(dex.id, !isLive);
+                          if (!res.success) {
+                            setAdminActionError(res.error || t('পরীক্ষার স্ট্যাটাস পরিবর্তন ব্যর্থ হয়েছে।', 'Failed to update exam status.'));
+                          }
+                        }}
+                        className={`min-h-[34px] px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition flex items-center gap-1 ${
+                          isLive
+                            ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+                            : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                        }`}
+                      >
+                        <Play className="w-3 h-3" />
+                        <span>{isLive ? t('বন্ধ করুন', 'Deactivate') : t('লাইভ করুন', 'Go Live')}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingExamDateId(dex.id);
+                          setScheduledDateInput(dex.scheduledDate || getTodayDateInputDhaka());
+                        }}
+                        className="min-h-[34px] px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-600 text-[11px] font-bold cursor-pointer flex items-center gap-1"
+                      >
+                        <Calendar className="w-3 h-3" />
+                        <span>{t('শিডিউল', 'Schedule')}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAdminSelectedQuestionIds(dex.questionIds || []);
+                          setActiveTab('questions');
+                        }}
+                        className="min-h-[34px] px-2.5 py-1.5 rounded-lg bg-[#102A43] text-[#D4AF37] text-[11px] font-bold cursor-pointer flex items-center gap-1"
+                      >
+                        <Edit className="w-3 h-3" />
+                        <span>{t('প্রশ্ন', 'Questions')}</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Dedicated Question Bank Test Creator Callout (User Requirement) */}
           <div className="bg-gradient-to-r from-amber-500/10 via-[#102A43]/5 to-transparent dark:from-amber-500/15 dark:via-slate-900 dark:to-slate-900 rounded-3xl p-6 border-2 border-[#D4AF37] shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-5">
             <div className="flex items-start gap-4">
@@ -2567,11 +2725,12 @@ export const AdminPanel: React.FC = () => {
                 <Sparkles className="w-6 h-6 text-[#D4AF37]" />
               </div>
               <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-[#102A43] text-[#D4AF37] uppercase">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-black text-[#B48A1E] dark:text-[#D4AF37] uppercase tracking-wider">
                     ADMIN EXAM BUILDER
                   </span>
-                  <span className="text-xs font-bold text-[#102A43] dark:text-[#D4AF37] tabular-nums">
+                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                  <span className="font-bold text-[#102A43] dark:text-slate-200 tabular-nums">
                     {t('৩,০০০+ প্রশ্নের সমৃদ্ধ সংগ্রহশালা', '3,000+ Question Repository')}
                   </span>
                 </div>
@@ -2606,9 +2765,9 @@ export const AdminPanel: React.FC = () => {
           {/* Header & Re-sync */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs">
             <div>
-              <span className="text-xs font-bold text-[#D4AF37] uppercase tracking-wider bg-[#102A43] px-3 py-1 rounded-full">
-                Sanad Prep BD • {t('মডেল টেস্ট প্রশাসন', 'Model Test Administration')}
-              </span>
+              <p className="text-xs font-bold text-[#B48A1E] dark:text-[#D4AF37] uppercase tracking-wider">
+                Sanad Prep BD · {t('মডেল টেস্ট প্রশাসন', 'Model Test Administration')}
+              </p>
               <h3 className="font-black text-slate-900 dark:text-slate-100 text-lg sm:text-xl mt-2">
                 {t('বার কাউন্সিল স্পেশাল মডেল টেস্ট ও লাইভ পরীক্ষা নিয়ন্ত্রণ', 'Special Model Tests & Live Exam Launcher')}
               </h3>
@@ -2659,9 +2818,8 @@ export const AdminPanel: React.FC = () => {
             </div>
 
             <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-emerald-200 dark:border-emerald-800/60 shadow-xs bg-emerald-50/30 dark:bg-emerald-950/20">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 block flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                <span>{t('বর্তমানে চালু আছে', 'Active / Live Now')}</span>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 block">
+                {t('বর্তমানে চালু আছে', 'Active / Live Now')}
               </span>
               <p className="text-2xl font-black text-emerald-800 dark:text-emerald-400 mt-1 tabular-nums">
                 {exams.filter(e => !e.isDeleted && e.type === 'full_mock' && e.isActive).length} {t('টি', '')}
@@ -2730,8 +2888,8 @@ export const AdminPanel: React.FC = () => {
                       {f === 'free' && t('ফ্রি', 'Free')}
                       {f === 'paid' && t('পেইড', 'Paid')}
                     </span>
-                    <span className="px-1.5 py-0.2 rounded-full bg-black/10 dark:bg-white/10 text-[10px] font-mono">
-                      {count}
+                    <span className="text-[11px] font-mono tabular-nums opacity-80">
+                      ({count})
                     </span>
                   </button>
                 );
@@ -2780,28 +2938,19 @@ export const AdminPanel: React.FC = () => {
                     }`}
                   >
                     <div>
-                      {/* Top Badges */}
-                      <div className="flex items-center justify-between gap-2 mb-3">
-                        <div className="flex items-center gap-2">
-                          <span className={`text-[11px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1.5 ${
-                            isLive 
-                              ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800/60' 
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
-                          }`}>
-                            <span className={`w-2 h-2 rounded-full ${isLive ? 'bg-emerald-600 dark:bg-emerald-400' : 'bg-slate-400'}`}></span>
-                            <span>{isLive ? t('পরীক্ষা চালু আছে (LIVE)', 'ACTIVE / LIVE') : t('পরীক্ষা বন্ধ (INACTIVE)', 'INACTIVE')}</span>
+                      {/* Top Metadata */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs">
+                        <div className="flex flex-wrap items-center gap-2 font-bold">
+                          <span className={isLive ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'}>
+                            {isLive ? t('পরীক্ষা চালু আছে (LIVE)', 'ACTIVE / LIVE') : t('পরীক্ষা বন্ধ (INACTIVE)', 'INACTIVE')}
                           </span>
-
-                          <span className={`font-bold px-2.5 py-1 rounded-full text-[11px] border ${
-                            ex.isPaid 
-                              ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border-amber-300 dark:border-amber-800/60' 
-                              : 'bg-blue-100 dark:bg-blue-950/60 text-blue-900 dark:text-blue-300 border-blue-200 dark:border-blue-800/60'
-                          }`}>
+                          <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                          <span className={ex.isPaid ? 'text-amber-800 dark:text-amber-300' : 'text-blue-700 dark:text-blue-300'}>
                             {ex.isPaid ? 'PRO ONLY (পেইড)' : 'FREE (ফ্রি)'}
                           </span>
                         </div>
 
-                        <span className="text-xs font-mono tabular-nums font-semibold text-slate-500 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-100 dark:border-slate-700">
+                        <span className="text-xs font-mono tabular-nums font-semibold text-slate-500 dark:text-slate-300">
                           {ex.durationMinutes} {t('মিনিট', 'mins')}
                         </span>
                       </div>
@@ -2940,19 +3089,26 @@ export const AdminPanel: React.FC = () => {
                           {ex.isPaid ? t('ফ্রি করুন', 'Make Free') : t('পেইড করুন', 'Make Paid')}
                         </button>
 
-                        {/* Soft Delete Exam (preserves attempts, results, history, leaderboard) */}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAdminActionError('');
-                            setPendingDeleteExam(ex);
-                          }}
-                          className="min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-bold bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800/60 transition cursor-pointer flex items-center gap-1"
-                          title={t('মডেল টেস্ট মুছুন (ইতিহাস সংরক্ষিত থাকবে)', 'Delete Model Test (History Preserved)')}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>{t('মুছুন', 'Delete')}</span>
-                        </button>
+                        {/* Soft Delete Exam (disabled for the 3 fixed designated Model Tests) */}
+                        {isDesignatedFixedModelTest(ex) ? (
+                          <span className="min-h-[36px] px-2.5 py-1.5 rounded-xl text-[11px] font-bold text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 flex items-center gap-1">
+                            <Lock className="w-3 h-3" />
+                            <span>{t('নির্ধারিত ফিক্সড', 'Fixed Designated')}</span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAdminActionError('');
+                              setPendingDeleteExam(ex);
+                            }}
+                            className="min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-bold bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800/60 transition cursor-pointer flex items-center gap-1"
+                            title={t('মডেল টেস্ট মুছুন (ইতিহাস সংরক্ষিত থাকবে)', 'Delete Model Test (History Preserved)')}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>{t('মুছুন', 'Delete')}</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>

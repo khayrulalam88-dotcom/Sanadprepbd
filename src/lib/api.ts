@@ -3,11 +3,18 @@ import { formatBackendApiError } from './securityHelpers';
 import { buildOfflineActionMessage, isBrowserOffline } from './pwaHelpers';
 import type {
   AdminNotice,
+  AdminStudentSearchItem,
   AuditLog,
+  CanonicalSubjectId,
+  ComplimentaryCanonicalPackageId,
+  ComplimentaryPackageAccess,
+  ComplimentaryPackageAuditEntry,
+  ContentCategoryKey,
   ContentChapter,
   ContentSection,
   ContentSectionId,
   ContentTopic,
+  ContentTrashAuditEntry,
   CsvImportLog,
   CsvImportTargetType,
   DraftingCategory,
@@ -29,7 +36,6 @@ import type {
   PackageDiscountConfig,
   PaymentRequest,
   PaymentSettings,
-  PdfProcessingJob,
   PreviousYearPracticeAttempt,
   PreviousYearPracticeMeta,
   PreviousYearQuestion,
@@ -45,13 +51,17 @@ import type {
   SubjectPracticeQueueResponse,
   SubscriptionPackage,
   SupportContactSettings,
+  TrashEntityType,
   UserProfile,
   UserRole,
   UserSubscription,
   VerificationAttempt,
   VerificationExamConfig,
   VerificationParticipant,
-  VerificationPromoGrant
+  VerificationPromoGrant,
+  VivaQuestion,
+  WrittenQuestion,
+  WrittenSubmission
 } from '../types';
 import type { CsvImportPreviewReport, CsvTemplateSpec } from '../utils/masterCsvParser';
 
@@ -259,6 +269,7 @@ export async function apiCreateSession(
     sessionId: string;
     session: StudentSession;
     activeSubscription: UserSubscription | null;
+    complimentaryAccess?: ComplimentaryPackageAccess | null;
     freeTrial?: FreeTrialAccess | null;
   }>('/api/auth/session', {
     method: 'POST',
@@ -272,6 +283,7 @@ export async function apiCheckSessionStatus() {
     active: boolean;
     session: StudentSession | null;
     activeSubscription: UserSubscription | null;
+    complimentaryAccess?: ComplimentaryPackageAccess | null;
     freeTrial?: FreeTrialAccess | null;
   }>('/api/auth/session/status', {
     method: 'GET',
@@ -427,6 +439,7 @@ export async function apiRemoveFavourite(questionId: string) {
 export async function apiStartExam(examId: string, studentName?: string) {
   return apiRequest<{
     success: boolean;
+    resumed?: boolean;
     attempt: ExamAttempt;
     exam: Exam;
     questions: Question[];
@@ -911,6 +924,80 @@ export async function apiAdminSyncPreviousYearBank() {
 }
 
 // =========================================================================
+// OWNER ADMIN COMPLIMENTARY PACKAGE ACCESS (STUDENT SEARCH & GRANTS)
+// =========================================================================
+export async function apiAdminSearchStudents(query = '', limit = 50) {
+  const sp = new URLSearchParams();
+  if (query.trim()) sp.set('q', query.trim());
+  if (Number.isFinite(limit)) sp.set('limit', String(limit));
+  const qs = sp.toString() ? `?${sp.toString()}` : '';
+  return apiRequest<{ students: AdminStudentSearchItem[]; total: number }>(
+    `/api/admin/students/search${qs}`,
+    { requireAuth: true }
+  );
+}
+
+export async function apiAdminFetchComplimentaryAccess(userId?: string) {
+  const qs = userId?.trim() ? `?userId=${encodeURIComponent(userId.trim())}` : '';
+  return apiRequest<{
+    records: ComplimentaryPackageAccess[];
+    auditLogs: ComplimentaryPackageAuditEntry[];
+  }>(`/api/admin/complimentary-access${qs}`, { requireAuth: true });
+}
+
+export async function apiAdminGrantComplimentaryAccess(payload: {
+  userId: string;
+  packageId: ComplimentaryCanonicalPackageId;
+  durationDays: number;
+  mode?: 'grant' | 'replace';
+  notes?: string;
+}) {
+  return apiRequest<{
+    success: boolean;
+    action: 'GRANT' | 'REPLACE';
+    complimentaryAccess: ComplimentaryPackageAccess;
+    auditEntry: ComplimentaryPackageAuditEntry;
+    existingAccess?: ComplimentaryPackageAccess;
+  }>('/api/admin/complimentary-access/grant', {
+    method: 'POST',
+    body: payload,
+    requireAuth: true
+  });
+}
+
+export async function apiAdminExtendComplimentaryAccess(payload: {
+  userId: string;
+  additionalDays: number;
+  packageId?: ComplimentaryCanonicalPackageId;
+  notes?: string;
+}) {
+  return apiRequest<{
+    success: boolean;
+    complimentaryAccess: ComplimentaryPackageAccess;
+    auditEntry: ComplimentaryPackageAuditEntry;
+  }>('/api/admin/complimentary-access/extend', {
+    method: 'POST',
+    body: payload,
+    requireAuth: true
+  });
+}
+
+export async function apiAdminRevokeComplimentaryAccess(payload: {
+  userId: string;
+  reason?: string;
+}) {
+  return apiRequest<{
+    success: boolean;
+    complimentaryAccess: ComplimentaryPackageAccess;
+    auditEntry: ComplimentaryPackageAuditEntry;
+  }>('/api/admin/complimentary-access/revoke', {
+    method: 'POST',
+    body: payload,
+    requireAuth: true
+  });
+}
+
+// =========================================================================
 // FEATURE 1: STUDENT PREVIOUS YEAR QUESTION PRACTICE
 // =========================================================================
 export async function apiGetPyqPracticeMeta() {
@@ -1198,7 +1285,7 @@ export async function apiAdminCreateUnifiedModelTest(payload: UnifiedModelTestCr
 }
 
 // =========================================================================
-// 9 CONTENT SECTIONS, STUDY MATERIALS, OCR, DRAFTING & PROBLEM SOLUTION API
+// 7 CANONICAL SUBJECTS x 4 CATEGORIES, STUDY MATERIALS, DRAFTING & PROBLEM SOLUTION API
 // =========================================================================
 export interface SectionWithCounts extends ContentSection {
   chapterCount: number;
@@ -1206,18 +1293,42 @@ export interface SectionWithCounts extends ContentSection {
   materialCount: number;
 }
 
+export interface SubjectCategorySummaryItem {
+  subjectId: CanonicalSubjectId;
+  code: string;
+  nameBn: string;
+  nameEn: string;
+  categories: Record<ContentCategoryKey, number>;
+}
+
 export async function apiFetchSections() {
-  return apiRequest<{ sections: SectionWithCounts[] }>('/api/sections');
+  return apiRequest<{
+    sections: SectionWithCounts[];
+    subjectsHierarchy?: SubjectCategorySummaryItem[];
+    categoriesMeta?: Array<{
+      id: ContentCategoryKey;
+      order: string;
+      labelBn: string;
+      labelEn: string;
+      templateFileName: string;
+    }>;
+  }>('/api/sections');
 }
 
 export async function apiFetchMaterials(params?: {
   sectionId?: ContentSectionId | 'all';
+  subjectId?: CanonicalSubjectId | 'all';
+  contentCategory?: ContentCategoryKey | 'all';
   chapterId?: string;
   topicId?: string;
   search?: string;
 }) {
   const sp = new URLSearchParams();
   if (params?.sectionId && params.sectionId !== 'all') sp.set('sectionId', params.sectionId);
+  if (params?.subjectId && params.subjectId !== 'all') sp.set('subjectId', params.subjectId);
+  if (params?.contentCategory && params.contentCategory !== 'all') {
+    sp.set('contentCategory', params.contentCategory);
+  }
   if (params?.chapterId) sp.set('chapterId', params.chapterId);
   if (params?.topicId) sp.set('topicId', params.topicId);
   if (params?.search) sp.set('search', params.search);
@@ -1278,23 +1389,33 @@ export async function apiSaveMaterialProgress(
   );
 }
 
-export async function apiFetchDraftingItems(category?: DraftingCategory | 'all', search?: string) {
+export async function apiFetchDraftingItems(
+  category?: DraftingCategory | 'all',
+  search?: string,
+  subjectId?: CanonicalSubjectId | 'all'
+) {
   const sp = new URLSearchParams();
   if (category && category !== 'all') sp.set('category', category);
+  if (subjectId && subjectId !== 'all') sp.set('subjectId', subjectId);
   if (search) sp.set('search', search);
   const qs = sp.toString() ? `?${sp.toString()}` : '';
   return apiRequest<{ items: DraftingItem[] }>(`/api/drafting${qs}`);
 }
 
-export async function apiFetchProblemSolutions(relatedSubjectId?: string, search?: string) {
+export async function apiFetchProblemSolutions(
+  relatedSubjectId?: string,
+  search?: string,
+  subjectId?: CanonicalSubjectId | 'all'
+) {
   const sp = new URLSearchParams();
   if (relatedSubjectId && relatedSubjectId !== 'all') sp.set('relatedSubjectId', relatedSubjectId);
+  if (subjectId && subjectId !== 'all') sp.set('subjectId', subjectId);
   if (search) sp.set('search', search);
   const qs = sp.toString() ? `?${sp.toString()}` : '';
   return apiRequest<{ items: ProblemSolutionItem[] }>(`/api/problem-solutions${qs}`);
 }
 
-// Owner Admin: Chapters, Topics, Study Materials & PDF OCR
+// Owner Admin: Chapters, Topics & Pure Text/CSV Study Materials
 export async function apiAdminFetchChapters(sectionId?: ContentSectionId | 'all') {
   const qs = sectionId && sectionId !== 'all' ? `?sectionId=${encodeURIComponent(sectionId)}` : '';
   return apiRequest<{ chapters: ContentChapter[]; topics: ContentTopic[] }>(`/api/admin/chapters${qs}`, {
@@ -1334,35 +1455,21 @@ export async function apiAdminDeleteTopic(id: string) {
   });
 }
 
-export async function apiAdminFetchMaterials(sectionId?: ContentSectionId | 'all') {
-  const qs = sectionId && sectionId !== 'all' ? `?sectionId=${encodeURIComponent(sectionId)}` : '';
-  return apiRequest<{ materials: StudyMaterial[]; jobs: PdfProcessingJob[] }>(
-    `/api/admin/materials${qs}`,
-    { requireAuth: true }
-  );
-}
-
-export async function apiAdminUploadPdfMaterial(payload: {
-  fileName: string;
-  mimeType: string;
-  base64Data: string;
-  sectionId: ContentSectionId;
-  chapterId?: string;
-  topicId?: string;
-  titleBn?: string;
-  titleEn?: string;
-  summaryBn?: string;
-  summaryEn?: string;
-  ocrLanguage?: string;
+export async function apiAdminFetchMaterials(params?: {
+  sectionId?: ContentSectionId | 'all';
+  subjectId?: CanonicalSubjectId | 'all';
+  contentCategory?: ContentCategoryKey | 'all';
+  includeDeleted?: boolean;
 }) {
-  return apiRequest<{
-    success: boolean;
-    job: PdfProcessingJob;
-    material: StudyMaterial;
-    warnings?: string[];
-  }>('/api/admin/materials/upload-pdf', {
-    method: 'POST',
-    body: payload,
+  const sp = new URLSearchParams();
+  if (params?.sectionId && params.sectionId !== 'all') sp.set('sectionId', params.sectionId);
+  if (params?.subjectId && params.subjectId !== 'all') sp.set('subjectId', params.subjectId);
+  if (params?.contentCategory && params.contentCategory !== 'all') {
+    sp.set('contentCategory', params.contentCategory);
+  }
+  if (params?.includeDeleted) sp.set('includeDeleted', '1');
+  const qs = sp.toString() ? `?${sp.toString()}` : '';
+  return apiRequest<{ materials: StudyMaterial[] }>(`/api/admin/materials${qs}`, {
     requireAuth: true
   });
 }
@@ -1388,16 +1495,21 @@ export async function apiAdminApproveMaterial(id: string, published = true) {
   );
 }
 
-export async function apiAdminDeleteMaterial(id: string) {
-  return apiRequest<{ success: boolean; deleted: boolean }>(`/api/admin/materials/${encodeURIComponent(id)}`, {
-    method: 'DELETE',
-    requireAuth: true
-  });
+export async function apiAdminDeleteMaterial(id: string, permanent = false) {
+  const qs = permanent ? '?permanent=true' : '';
+  return apiRequest<{ success: boolean; deleted: boolean; softDeleted?: boolean }>(
+    `/api/admin/materials/${encodeURIComponent(id)}${qs}`,
+    {
+      method: 'DELETE',
+      requireAuth: true
+    }
+  );
 }
 
 // Owner Admin: Drafting & Problem Solutions CRUD
-export async function apiAdminFetchDrafting() {
-  return apiRequest<{ items: DraftingItem[] }>('/api/admin/drafting', { requireAuth: true });
+export async function apiAdminFetchDrafting(subjectId?: CanonicalSubjectId | 'all') {
+  const qs = subjectId && subjectId !== 'all' ? `?subjectId=${encodeURIComponent(subjectId)}` : '';
+  return apiRequest<{ items: DraftingItem[] }>(`/api/admin/drafting${qs}`, { requireAuth: true });
 }
 
 export async function apiAdminSaveDrafting(
@@ -1410,15 +1522,22 @@ export async function apiAdminSaveDrafting(
   });
 }
 
-export async function apiAdminDeleteDrafting(id: string) {
-  return apiRequest<{ success: boolean; deleted: boolean }>(`/api/admin/drafting/${encodeURIComponent(id)}`, {
-    method: 'DELETE',
-    requireAuth: true
-  });
+export async function apiAdminDeleteDrafting(id: string, permanent = false) {
+  const qs = permanent ? '?permanent=true' : '';
+  return apiRequest<{ success: boolean; deleted: boolean; softDeleted?: boolean }>(
+    `/api/admin/drafting/${encodeURIComponent(id)}${qs}`,
+    {
+      method: 'DELETE',
+      requireAuth: true
+    }
+  );
 }
 
-export async function apiAdminFetchProblemSolutions() {
-  return apiRequest<{ items: ProblemSolutionItem[] }>('/api/admin/problem-solutions', { requireAuth: true });
+export async function apiAdminFetchProblemSolutions(subjectId?: CanonicalSubjectId | 'all') {
+  const qs = subjectId && subjectId !== 'all' ? `?subjectId=${encodeURIComponent(subjectId)}` : '';
+  return apiRequest<{ items: ProblemSolutionItem[] }>(`/api/admin/problem-solutions${qs}`, {
+    requireAuth: true
+  });
 }
 
 export async function apiAdminSaveProblemSolution(
@@ -1431,9 +1550,10 @@ export async function apiAdminSaveProblemSolution(
   });
 }
 
-export async function apiAdminDeleteProblemSolution(id: string) {
-  return apiRequest<{ success: boolean; deleted: boolean }>(
-    `/api/admin/problem-solutions/${encodeURIComponent(id)}`,
+export async function apiAdminDeleteProblemSolution(id: string, permanent = false) {
+  const qs = permanent ? '?permanent=true' : '';
+  return apiRequest<{ success: boolean; deleted: boolean; softDeleted?: boolean }>(
+    `/api/admin/problem-solutions/${encodeURIComponent(id)}${qs}`,
     {
       method: 'DELETE',
       requireAuth: true
@@ -1441,7 +1561,7 @@ export async function apiAdminDeleteProblemSolution(id: string) {
   );
 }
 
-// Owner Admin: Master CSV Bulk Import
+// Owner Admin: Pure CSV Bulk Import & Export
 export async function apiAdminGetCsvTemplate(targetType: CsvImportTargetType, sectionId: ContentSectionId) {
   const qs = new URLSearchParams({ targetType, sectionId }).toString();
   return apiRequest<{ template: CsvTemplateSpec }>(`/api/admin/csv/template?${qs}`, {
@@ -1478,8 +1598,249 @@ export async function apiAdminImportCsv(payload: {
   });
 }
 
+export async function apiAdminExportCsv(params: {
+  targetType: CsvImportTargetType;
+  subjectId?: CanonicalSubjectId | 'all';
+  contentCategory?: ContentCategoryKey | 'all';
+}) {
+  const sp = new URLSearchParams({ targetType: params.targetType });
+  if (params.subjectId && params.subjectId !== 'all') sp.set('subjectId', params.subjectId);
+  if (params.contentCategory && params.contentCategory !== 'all') {
+    sp.set('contentCategory', params.contentCategory);
+  }
+  return apiRequest<{
+    success: boolean;
+    fileName: string;
+    totalRows: number;
+    csvContent: string;
+  }>(`/api/admin/csv/export?${sp.toString()}`, { requireAuth: true });
+}
+
 export async function apiAdminGetCsvLogs() {
   return apiRequest<{ logs: CsvImportLog[] }>('/api/admin/csv/logs', { requireAuth: true });
+}
+
+// =========================================================================
+// WRITTEN PREPARATION MODE & STRICTLY READ-ONLY VIVA PREPARATION MODE API
+// =========================================================================
+export async function apiFetchWrittenQuestions(params?: {
+  subjectId?: CanonicalSubjectId | 'all';
+  contentCategory?: ContentCategoryKey | 'all';
+  search?: string;
+}) {
+  const sp = new URLSearchParams();
+  if (params?.subjectId && params.subjectId !== 'all') sp.set('subjectId', params.subjectId);
+  if (params?.contentCategory && params.contentCategory !== 'all') {
+    sp.set('contentCategory', params.contentCategory);
+  }
+  if (params?.search) sp.set('search', params.search);
+  const qs = sp.toString() ? `?${sp.toString()}` : '';
+  return apiRequest<{ items: WrittenQuestion[] }>(`/api/written/questions${qs}`);
+}
+
+export async function apiFetchMyWrittenSubmissions() {
+  return apiRequest<{ submissions: WrittenSubmission[] }>('/api/written/submissions/my', {
+    requireAuth: true
+  });
+}
+
+export async function apiSubmitWrittenAnswer(payload: {
+  writtenQuestionId: string;
+  answerText: string;
+  status?: 'draft' | 'submitted';
+}) {
+  return apiRequest<{ success: boolean; submission: WrittenSubmission }>('/api/written/submissions', {
+    method: 'POST',
+    body: payload,
+    requireAuth: true
+  });
+}
+
+export async function apiAdminFetchWrittenQuestions(params?: {
+  subjectId?: CanonicalSubjectId | 'all';
+  contentCategory?: ContentCategoryKey | 'all';
+  includeDeleted?: boolean;
+}) {
+  const sp = new URLSearchParams();
+  if (params?.subjectId && params.subjectId !== 'all') sp.set('subjectId', params.subjectId);
+  if (params?.contentCategory && params.contentCategory !== 'all') {
+    sp.set('contentCategory', params.contentCategory);
+  }
+  if (params?.includeDeleted) sp.set('includeDeleted', '1');
+  const qs = sp.toString() ? `?${sp.toString()}` : '';
+  return apiRequest<{ items: WrittenQuestion[] }>(`/api/admin/written/questions${qs}`, {
+    requireAuth: true
+  });
+}
+
+export async function apiAdminSaveWrittenQuestion(
+  payload: Partial<WrittenQuestion> & {
+    subjectId: CanonicalSubjectId;
+    contentCategory: ContentCategoryKey;
+    titleBn: string;
+    modelAnswerBn: string;
+  }
+) {
+  return apiRequest<{ success: boolean; item: WrittenQuestion }>('/api/admin/written/questions', {
+    method: 'POST',
+    body: payload,
+    requireAuth: true
+  });
+}
+
+export async function apiAdminDeleteWrittenQuestion(id: string, permanent = false) {
+  const qs = permanent ? '?permanent=true' : '';
+  return apiRequest<{ success: boolean; deleted: boolean; softDeleted?: boolean }>(
+    `/api/admin/written/questions/${encodeURIComponent(id)}${qs}`,
+    { method: 'DELETE', requireAuth: true }
+  );
+}
+
+export async function apiAdminFetchWrittenSubmissions(status?: 'all' | 'draft' | 'submitted' | 'reviewed') {
+  const qs = status && status !== 'all' ? `?status=${encodeURIComponent(status)}` : '';
+  return apiRequest<{ submissions: WrittenSubmission[] }>(`/api/admin/written/submissions${qs}`, {
+    requireAuth: true
+  });
+}
+
+export async function apiAdminReviewWrittenSubmission(
+  id: string,
+  payload: { awardedMarks?: number | null; adminFeedback?: string }
+) {
+  return apiRequest<{ success: boolean; submission: WrittenSubmission }>(
+    `/api/admin/written/submissions/${encodeURIComponent(id)}/review`,
+    {
+      method: 'POST',
+      body: payload,
+      requireAuth: true
+    }
+  );
+}
+
+/** Strictly Read-Only Viva Q&A Bank (NO student recording or submission). */
+export async function apiFetchVivaQuestions(params?: {
+  subjectId?: CanonicalSubjectId | 'all';
+  contentCategory?: ContentCategoryKey | 'all';
+  search?: string;
+}) {
+  const sp = new URLSearchParams();
+  if (params?.subjectId && params.subjectId !== 'all') sp.set('subjectId', params.subjectId);
+  if (params?.contentCategory && params.contentCategory !== 'all') {
+    sp.set('contentCategory', params.contentCategory);
+  }
+  if (params?.search) sp.set('search', params.search);
+  const qs = sp.toString() ? `?${sp.toString()}` : '';
+  return apiRequest<{ items: VivaQuestion[]; readOnly: true }>(`/api/viva/questions${qs}`);
+}
+
+export async function apiAdminFetchVivaQuestions(params?: {
+  subjectId?: CanonicalSubjectId | 'all';
+  contentCategory?: ContentCategoryKey | 'all';
+  includeDeleted?: boolean;
+}) {
+  const sp = new URLSearchParams();
+  if (params?.subjectId && params.subjectId !== 'all') sp.set('subjectId', params.subjectId);
+  if (params?.contentCategory && params.contentCategory !== 'all') {
+    sp.set('contentCategory', params.contentCategory);
+  }
+  if (params?.includeDeleted) sp.set('includeDeleted', '1');
+  const qs = sp.toString() ? `?${sp.toString()}` : '';
+  return apiRequest<{ items: VivaQuestion[]; readOnly: true }>(`/api/admin/viva/questions${qs}`, {
+    requireAuth: true
+  });
+}
+
+export async function apiAdminSaveVivaQuestion(
+  payload: Partial<VivaQuestion> & {
+    subjectId: CanonicalSubjectId;
+    contentCategory: ContentCategoryKey;
+    questionBn: string;
+    modelAnswerBn: string;
+  }
+) {
+  return apiRequest<{ success: boolean; item: VivaQuestion }>('/api/admin/viva/questions', {
+    method: 'POST',
+    body: payload,
+    requireAuth: true
+  });
+}
+
+export async function apiAdminDeleteVivaQuestion(id: string, permanent = false) {
+  const qs = permanent ? '?permanent=true' : '';
+  return apiRequest<{ success: boolean; deleted: boolean; softDeleted?: boolean }>(
+    `/api/admin/viva/questions/${encodeURIComponent(id)}${qs}`,
+    { method: 'DELETE', requireAuth: true }
+  );
+}
+
+// =========================================================================
+// SOFT-DELETE TRASH, RESTORE, BULK PERMANENT DELETE & AUDIT LOGS
+// =========================================================================
+export interface TrashedContentSummaryItem {
+  entityType: TrashEntityType;
+  entityId: string;
+  subjectId: CanonicalSubjectId;
+  contentCategory: ContentCategoryKey;
+  titleBn: string;
+  titleEn: string;
+  deletedAt: string;
+  deletedBy: string;
+}
+
+export async function apiAdminFetchContentTrash(params?: {
+  entityType?: TrashEntityType | 'all';
+  subjectId?: CanonicalSubjectId | 'all';
+}) {
+  const sp = new URLSearchParams();
+  if (params?.entityType && params.entityType !== 'all') sp.set('entityType', params.entityType);
+  if (params?.subjectId && params.subjectId !== 'all') sp.set('subjectId', params.subjectId);
+  const qs = sp.toString() ? `?${sp.toString()}` : '';
+  return apiRequest<{ items: TrashedContentSummaryItem[]; auditLogs: ContentTrashAuditEntry[] }>(
+    `/api/admin/content/trash${qs}`,
+    { requireAuth: true }
+  );
+}
+
+export async function apiAdminSoftDeleteContent(
+  items: Array<{ entityType: TrashEntityType; entityId: string }>,
+  reason?: string
+) {
+  return apiRequest<{ success: boolean; action: 'SOFT_DELETE'; processedCount: number }>(
+    '/api/admin/content/trash/soft-delete',
+    {
+      method: 'POST',
+      body: { items, reason },
+      requireAuth: true
+    }
+  );
+}
+
+export async function apiAdminRestoreContent(
+  items: Array<{ entityType: TrashEntityType; entityId: string }>,
+  reason?: string
+) {
+  return apiRequest<{ success: boolean; action: 'RESTORE'; processedCount: number }>(
+    '/api/admin/content/trash/restore',
+    {
+      method: 'POST',
+      body: { items, reason },
+      requireAuth: true
+    }
+  );
+}
+
+export async function apiAdminPermanentDeleteContent(
+  items: Array<{ entityType: TrashEntityType; entityId: string }>,
+  reason?: string
+) {
+  return apiRequest<{ success: boolean; action: 'PERMANENT_DELETE'; processedCount: number }>(
+    '/api/admin/content/trash/permanent-delete',
+    {
+      method: 'POST',
+      body: { items, reason },
+      requireAuth: true
+    }
+  );
 }
 
 // =========================================================================

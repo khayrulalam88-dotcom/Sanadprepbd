@@ -20,6 +20,8 @@ export type AppScreen =
   | 'study_materials'
   | 'drafting'
   | 'problem_solution'
+  | 'written_mode'
+  | 'viva_mode'
   | 'verification_exam'
   | 'profile';
 
@@ -32,9 +34,21 @@ export type CanonicalSubjectId =
   | 'sub_limitation'
   | 'sub_bar_ethics';
 
+export type PrepMode = 'mcq' | 'written' | 'viva';
+
+export type ContentCategoryKey = 'dhara' | 'question_answer' | 'drafting' | 'problem_solution';
+
 export type NonSubjectSectionId = 'sec_drafting' | 'sec_problem_solution';
 export type ContentSectionId = CanonicalSubjectId | NonSubjectSectionId;
 export type ContentSectionCategory = 'law_subject' | 'drafting' | 'problem_solution';
+
+export const DESIGNATED_MODEL_TEST_IDS = [
+  'exam_model_test_01',
+  'exam_model_test_02',
+  'exam_model_test_03'
+] as const;
+
+export type DesignatedModelTestId = typeof DESIGNATED_MODEL_TEST_IDS[number];
 
 export interface ContentSection {
   id: ContentSectionId;
@@ -174,6 +188,7 @@ export interface ComplimentaryPackageAuditEntry {
   actorUid: string;
   actorEmail: string;
   reason?: string | null;
+  notes?: string | null;
   timestamp: string;
 }
 
@@ -428,6 +443,7 @@ export interface Exam {
   createdAt: string;
   updatedAt?: string;
   isActive?: boolean; // Admin can toggle active on whichever day
+  isDesignatedFixedModelTest?: boolean; // Marks the 3 fixed designated Model Tests with 1-attempt lock
   scheduledDate?: string; // Optional designated launch date (YYYY-MM-DD)
   liveDate?: string; // Authoritative ISO timestamp set once when first activated/published
   isDeleted?: boolean; // Soft-delete flag preserving examAttempts/examResults/leaderboard
@@ -746,6 +762,8 @@ export interface StudyMaterialBlock {
 export interface StudyMaterial {
   id: string;
   sectionId: ContentSectionId;
+  subjectId?: CanonicalSubjectId;
+  contentCategory?: ContentCategoryKey;
   chapterId?: string;
   topicId?: string;
   titleBn: string;
@@ -766,6 +784,9 @@ export interface StudyMaterial {
   approvedAt?: string;
   published: boolean;
   pdfJobId?: string;
+  isDeleted?: boolean;
+  deletedAt?: string | null;
+  deletedBy?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -818,7 +839,9 @@ export type DraftingCategory =
 
 export interface DraftingItem {
   id: string;
-  sectionId: 'sec_drafting';
+  sectionId: 'sec_drafting' | CanonicalSubjectId;
+  subjectId?: CanonicalSubjectId;
+  contentCategory?: ContentCategoryKey;
   chapterId?: string;
   topicId?: string;
   category: DraftingCategory;
@@ -832,13 +855,18 @@ export interface DraftingItem {
   explanationEn: string;
   statutoryBasis?: string;
   published: boolean;
+  isDeleted?: boolean;
+  deletedAt?: string | null;
+  deletedBy?: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface ProblemSolutionItem {
   id: string;
-  sectionId: 'sec_problem_solution';
+  sectionId: 'sec_problem_solution' | CanonicalSubjectId;
+  subjectId?: CanonicalSubjectId;
+  contentCategory?: ContentCategoryKey;
   chapterId?: string;
   topicId?: string;
   relatedSubjectId?: CanonicalSubjectId;
@@ -854,6 +882,9 @@ export interface ProblemSolutionItem {
   explanationBn: string;
   explanationEn: string;
   published: boolean;
+  isDeleted?: boolean;
+  deletedAt?: string | null;
+  deletedBy?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -940,6 +971,12 @@ export type CsvImportTargetType =
   | 'study_materials'
   | 'drafting_items'
   | 'problem_solutions'
+  | 'written_questions'
+  | 'viva_questions'
+  | 'dhara'
+  | 'question_answer'
+  | 'drafting'
+  | 'problem_solution'
   | 'general_questions'
   | 'previous_year_questions';
 
@@ -959,4 +996,87 @@ export interface CsvImportLog {
   createdAt: string;
 }
 
+export interface WrittenQuestion {
+  id: string;
+  subjectId: CanonicalSubjectId;
+  contentCategory: ContentCategoryKey;
+  chapterId?: string;
+  topicId?: string;
+  titleBn: string;
+  titleEn: string;
+  promptBn: string;
+  promptEn: string;
+  modelAnswerBn: string;
+  modelAnswerEn: string;
+  statutoryReference?: string;
+  maxMarks: number;
+  published: boolean;
+  isDeleted?: boolean;
+  deletedAt?: string | null;
+  deletedBy?: string | null;
+  createdBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
+export interface WrittenSubmission {
+  id: string;
+  writtenQuestionId: string;
+  userId: string;
+  studentName: string;
+  studentEmail?: string;
+  answerText: string;
+  wordCount: number;
+  status: 'draft' | 'submitted' | 'reviewed';
+  awardedMarks?: number | null;
+  adminFeedback?: string | null;
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
+  submittedAt: string;
+  updatedAt: string;
+}
+
+/** Strictly Read-Only Viva Q&A item (no audio/voice recording or viva submission records). */
+export interface VivaQuestion {
+  id: string;
+  subjectId: CanonicalSubjectId;
+  contentCategory: ContentCategoryKey;
+  chapterId?: string;
+  topicId?: string;
+  relatedWrittenId?: string | null;
+  questionBn: string;
+  questionEn: string;
+  modelAnswerBn: string;
+  modelAnswerEn: string;
+  statutoryReference?: string;
+  examinerTipBn?: string;
+  examinerTipEn?: string;
+  published: boolean;
+  isDeleted?: boolean;
+  deletedAt?: string | null;
+  deletedBy?: string | null;
+  createdBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type TrashEntityType =
+  | 'study_material'
+  | 'drafting_item'
+  | 'problem_solution'
+  | 'written_question'
+  | 'viva_question';
+
+export interface ContentTrashAuditEntry {
+  id: string;
+  entityType: TrashEntityType;
+  entityId: string;
+  subjectId?: CanonicalSubjectId;
+  contentCategory?: ContentCategoryKey;
+  titlePreview: string;
+  action: 'SOFT_DELETE' | 'RESTORE' | 'PERMANENT_DELETE';
+  actorUid: string;
+  actorEmail?: string;
+  reason?: string | null;
+  timestamp: string;
+}

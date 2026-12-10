@@ -6,6 +6,11 @@ import {
   isSafeRefreshAllowedDuringExam
 } from '../lib/pwaHelpers';
 
+function getWaitingWorkerKey(reg: ServiceWorkerRegistration | null | undefined): string | null {
+  if (!reg?.waiting) return null;
+  return reg.waiting.scriptURL || 'waiting-worker';
+}
+
 export function usePWAUpdate(
   activeAttemptStatus?: string | null,
   activeVerificationAttemptStatus?: string | null
@@ -18,21 +23,69 @@ export function usePWAUpdate(
   const updateSwFnRef = useRef<((reloadPage?: boolean) => Promise<void>) | null>(null);
   const registrationRef = useRef<ServiceWorkerRegistration | null>(null);
   const hasTriggeredReloadRef = useRef(false);
+  const userRequestedUpdateRef = useRef(false);
+  const hadControllerAtMountRef = useRef(false);
+  const dismissedWaitingKeyRef = useRef<string | null>(null);
   const fallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reloadRecoveryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const statusRef = useRef<string | null | undefined>(activeAttemptStatus);
   statusRef.current = activeAttemptStatus;
   const verificationStatusRef = useRef<string | null | undefined>(activeVerificationAttemptStatus);
   verificationStatusRef.current = activeVerificationAttemptStatus;
 
+  const markNeedRefreshIfNotDismissed = useCallback((reg?: ServiceWorkerRegistration | null) => {
+    const targetReg = reg ?? registrationRef.current;
+    const key = getWaitingWorkerKey(targetReg);
+    if (key && dismissedWaitingKeyRef.current === key) {
+      return;
+    }
+    if (!key && dismissedWaitingKeyRef.current === 'pending-refresh') {
+      return;
+    }
+    setNeedRefresh(true);
+  }, []);
+
   const safeReloadOnce = useCallback(() => {
     if (hasTriggeredReloadRef.current) return;
-    if (!isSafeRefreshAllowedDuringExam(statusRef.current, verificationStatusRef.current)) return;
+    if (!isSafeRefreshAllowedDuringExam(statusRef.current, verificationStatusRef.current)) {
+      setIsUpdating(false);
+      return;
+    }
+
     hasTriggeredReloadRef.current = true;
+    dismissedWaitingKeyRef.current = null;
     if (fallbackTimerRef.current) {
       clearTimeout(fallbackTimerRef.current);
       fallbackTimerRef.current = null;
     }
-    window.location.reload();
+    if (reloadRecoveryTimerRef.current) {
+      clearTimeout(reloadRecoveryTimerRef.current);
+      reloadRecoveryTimerRef.current = null;
+    }
+
+    // Clear the update banner immediately before reload so it cannot remain sticky
+    setNeedRefresh(false);
+
+    // Safety recovery timer in case the host shell/iframe suppresses window.location.reload()
+    reloadRecoveryTimerRef.current = setTimeout(() => {
+      hasTriggeredReloadRef.current = false;
+      userRequestedUpdateRef.current = false;
+      setIsUpdating(false);
+      setUpdateError('স্বয়ংক্রিয় রিফ্রেশ সম্পন্ন হয়নি — অনুগ্রহ করে ব্রাউজার রিফ্রেশ করুন।');
+    }, 3500);
+
+    try {
+      window.location.reload();
+    } catch {
+      if (reloadRecoveryTimerRef.current) {
+        clearTimeout(reloadRecoveryTimerRef.current);
+        reloadRecoveryTimerRef.current = null;
+      }
+      hasTriggeredReloadRef.current = false;
+      userRequestedUpdateRef.current = false;
+      setIsUpdating(false);
+      setUpdateError('আপডেট সম্পন্ন করতে অনুগ্রহ করে পেজটি রিফ্রেশ করুন।');
+    }
   }, []);
 
   useEffect(() => {
@@ -40,10 +93,12 @@ export function usePWAUpdate(
       return;
     }
 
+    hadControllerAtMountRef.current = Boolean(navigator.serviceWorker.controller);
+
     const updateSW = registerSW({
       immediate: true,
       onNeedRefresh() {
-        setNeedRefresh(true);
+        markNeedRefreshIfNotDismissed(registrationRef.current);
       },
       onOfflineReady() {
         setOfflineReady(true);
@@ -51,7 +106,7 @@ export function usePWAUpdate(
       onRegisteredSW(_swUrl, registration) {
         registrationRef.current = registration ?? null;
         if (registration?.waiting) {
-          setNeedRefresh(true);
+          markNeedRefreshIfNotDismissed(registration);
         }
       },
       onRegisterError(err) {
@@ -66,13 +121,15 @@ export function usePWAUpdate(
       .then(reg => {
         registrationRef.current = reg;
         if (reg.waiting) {
-          setNeedRefresh(true);
+          markNeedRefreshIfNotDismissed(reg);
         }
       })
       .catch(() => undefined);
 
     const handleControllerChange = () => {
-      safeReloadOnce();
+      if (userRequestedUpdateRef.current || hadControllerAtMountRef.current) {
+        safeReloadOnce();
+      }
     };
 
     const checkForUpdates = () => {
@@ -81,7 +138,7 @@ export function usePWAUpdate(
           .update()
           .then(() => {
             if (registrationRef.current?.waiting) {
-              setNeedRefresh(true);
+              markNeedRefreshIfNotDismissed(registrationRef.current);
             }
           })
           .catch(() => undefined);
@@ -104,12 +161,16 @@ export function usePWAUpdate(
         clearTimeout(fallbackTimerRef.current);
         fallbackTimerRef.current = null;
       }
+      if (reloadRecoveryTimerRef.current) {
+        clearTimeout(reloadRecoveryTimerRef.current);
+        reloadRecoveryTimerRef.current = null;
+      }
       navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('focus', checkForUpdates);
       window.removeEventListener('online', checkForUpdates);
     };
-  }, [safeReloadOnce]);
+  }, [markNeedRefreshIfNotDismissed, safeReloadOnce]);
 
   const applyUpdate = useCallback(async () => {
     if (isUpdating) return;
@@ -119,7 +180,10 @@ export function usePWAUpdate(
       return;
     }
 
+    userRequestedUpdateRef.current = true;
+    dismissedWaitingKeyRef.current = null;
     setIsUpdating(true);
+
     try {
       let reg = registrationRef.current;
       if (!reg && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
@@ -131,6 +195,15 @@ export function usePWAUpdate(
         }
       }
 
+      if (reg?.waiting) {
+        const waitingWorker = reg.waiting;
+        waitingWorker.addEventListener('statechange', () => {
+          if (waitingWorker.state === 'activated') {
+            safeReloadOnce();
+          }
+        });
+      }
+
       const outcome = await executeSafeServiceWorkerUpdate({
         activeAttemptStatus: statusRef.current,
         activeVerificationAttemptStatus: verificationStatusRef.current,
@@ -140,24 +213,32 @@ export function usePWAUpdate(
         hasTriggeredReload: () => hasTriggeredReloadRef.current,
         triggerReload: safeReloadOnce,
         scheduleTimer: (cb, ms) => {
+          if (fallbackTimerRef.current) {
+            clearTimeout(fallbackTimerRef.current);
+          }
           fallbackTimerRef.current = setTimeout(cb, ms);
           return fallbackTimerRef.current;
         }
       });
 
       if (!outcome.started) {
+        userRequestedUpdateRef.current = false;
         setUpdateError(outcome.message || 'আপডেট সম্পন্ন করা যায়নি।');
         setIsUpdating(false);
       }
     } catch {
+      userRequestedUpdateRef.current = false;
       setUpdateError('আপডেট চালু করা যায়নি। অনুগ্রহ করে রিফ্রেশ করুন।');
       setIsUpdating(false);
     }
   }, [isUpdating, safeReloadOnce]);
 
   const dismissUpdate = useCallback(() => {
+    dismissedWaitingKeyRef.current =
+      getWaitingWorkerKey(registrationRef.current) || 'pending-refresh';
     setNeedRefresh(false);
     setUpdateError(null);
+    setIsUpdating(false);
   }, []);
 
   const dismissOfflineReady = useCallback(() => {

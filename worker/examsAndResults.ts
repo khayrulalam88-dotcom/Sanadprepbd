@@ -19,19 +19,25 @@ import {
   isOwnerUser
 } from './firebaseAuth.ts';
 import {
+  acquireDesignatedModelTestLockD1,
   commitExamSubmissionD1,
   consumeRateLimitD1,
+  getDesignatedModelTestLockD1,
   getExamAttemptD1,
+  hasCompletedDesignatedExamResultD1,
   insertExamAttemptD1,
   isUniqueConstraintError,
   listExamResultsByUserD1,
   listLeaderboardEntriesD1,
+  markDesignatedAttemptTimedOutD1,
+  releaseDesignatedModelTestLockD1,
   resolveUserPackageAccessKeyless,
   updateExamAttemptProgressD1,
   validateAndTouchSessionD1,
   type RateLimitResult,
   type StoredExamAttempt
 } from './d1Store.ts';
+import { isDesignatedFixedModelTest } from '../src/lib/fullMockSelection.ts';
 import {
   ensureSanitizedQuestionsSyncedD1,
   getAuthoritativeQuestionKeys,
@@ -306,33 +312,125 @@ export async function handleExamsAndResultsRoutes(
       );
     }
 
-    let examQuestions: SanitizedQuestion[];
-    if (
-      exam.questionSource === 'previous_year_snapshot' ||
-      exam.questionSource === 'unified_snapshot'
-    ) {
-      examQuestions = await loadExamSnapshotQuestions(
-        db,
-        userClient,
-        exam.id,
-        exam.questionIds || []
-      );
-      if (examQuestions.length === 0) {
-        throw new WorkerHttpError(
-          503,
-          'QUESTIONS_UNAVAILABLE',
-          'Snapshot exam questions could not be loaded.'
+    const loadSanitizedQuestionsForExam = async (
+      targetQuestionIds?: string[]
+    ): Promise<SanitizedQuestion[]> => {
+      const effectiveExam =
+        Array.isArray(targetQuestionIds) && targetQuestionIds.length > 0
+          ? { ...exam, questionIds: targetQuestionIds }
+          : exam;
+      if (
+        effectiveExam.questionSource === 'previous_year_snapshot' ||
+        effectiveExam.questionSource === 'unified_snapshot'
+      ) {
+        const snapshotQs = await loadExamSnapshotQuestions(
+          db,
+          userClient,
+          effectiveExam.id,
+          effectiveExam.questionIds || []
         );
+        if (snapshotQs.length === 0) {
+          throw new WorkerHttpError(
+            503,
+            'QUESTIONS_UNAVAILABLE',
+            'Snapshot exam questions could not be loaded.'
+          );
+        }
+        return snapshotQs;
       }
-    } else {
+
       await ensureSanitizedQuestionsSyncedD1(db, userClient, { ttlMs, nowMs, isOwner });
       const { questions: allSanitized } = await querySanitizedQuestionsFromD1(db);
-      examQuestions = getQuestionsForExam(exam, allSanitized as unknown as Question[])
-        .map(q => sanitizeQuestion(q as unknown as ServerQuestion));
-    }
-    const resolvedQuestionIds = examQuestions.map(q => q.id);
+      return getQuestionsForExam(effectiveExam, allSanitized as unknown as Question[]).map(q =>
+        sanitizeQuestion(q as unknown as ServerQuestion)
+      );
+    };
 
     const durationMinutes = Number(exam.durationMinutes) || 60;
+    const isDesignatedLockedForStudent = isDesignatedFixedModelTest(exam) && !isOwner;
+
+    if (isDesignatedLockedForStudent) {
+      const [existingLock, hasD1Result, fsResults] = await Promise.all([
+        getDesignatedModelTestLockD1(db, authUser.uid, exam.id),
+        hasCompletedDesignatedExamResultD1(db, authUser.uid, exam.id),
+        userClient
+          .runQuery<Record<string, unknown>>({
+            collection: 'examResults',
+            where: [
+              { field: 'userId', op: 'EQUAL', value: authUser.uid },
+              { field: 'examId', op: 'EQUAL', value: exam.id }
+            ]
+          })
+          .catch(() => [] as Array<Record<string, unknown> & { id: string }>)
+      ]);
+
+      if (hasD1Result || fsResults.length > 0) {
+        throw new WorkerHttpError(
+          409,
+          'MODEL_TEST_ALREADY_ATTEMPTED',
+          'এই নির্ধারিত মডেল টেস্টটি আপনি ইতিমধ্যে একবার দিয়েছেন। প্রতিটি নির্ধারিত মডেল টেস্টে সর্বোচ্চ ১ বার অংশগ্রহণ করা যায়।'
+        );
+      }
+
+      if (existingLock) {
+        if (existingLock.status !== 'in_progress') {
+          throw new WorkerHttpError(
+            409,
+            'MODEL_TEST_ALREADY_ATTEMPTED',
+            'এই নির্ধারিত মডেল টেস্টটি আপনি ইতিমধ্যে একবার দিয়েছেন। প্রতিটি নির্ধারিত মডেল টেস্টে সর্বোচ্চ ১ বার অংশগ্রহণ করা যায়।'
+          );
+        }
+        const existingAttempt = await getExamAttemptD1(db, existingLock.attemptId);
+        if (existingAttempt && existingAttempt.status === 'in_progress') {
+          const existingDeadlineMs = Date.parse(existingAttempt.deadlineTime);
+          if (Number.isFinite(existingDeadlineMs) && existingDeadlineMs <= nowMs) {
+            await markDesignatedAttemptTimedOutD1(db, {
+              userId: authUser.uid,
+              examId: exam.id,
+              attempt: existingAttempt,
+              nowIso
+            });
+            throw new WorkerHttpError(
+              409,
+              'MODEL_TEST_ALREADY_ATTEMPTED',
+              'এই নির্ধারিত মডেল টেস্টটির সময় ইতিমধ্যে শেষ হয়ে গেছে। প্রতিটি নির্ধারিত মডেল টেস্টে সর্বোচ্চ ১ বার অংশগ্রহণ করা যায়।'
+            );
+          }
+
+          const resumedQuestions = await loadSanitizedQuestionsForExam(
+            existingAttempt.resolvedQuestionIds
+          );
+          const resumedQuestionIds = resumedQuestions.map(q => q.id);
+          const { resolvedQuestionIds: _internalIds, ...publicExistingAttempt } = existingAttempt;
+
+          return {
+            status: 200,
+            payload: {
+              success: true,
+              resumed: true,
+              attempt: publicExistingAttempt,
+              exam: {
+                ...exam,
+                questionIds: resumedQuestionIds
+              },
+              questions: resumedQuestions,
+              durationMinutes,
+              deadlineTime: existingAttempt.deadlineTime
+            },
+            headers: rlHeaders
+          };
+        }
+
+        throw new WorkerHttpError(
+          409,
+          'MODEL_TEST_ALREADY_ATTEMPTED',
+          'এই নির্ধারিত মডেল টেস্টটি আপনি ইতিমধ্যে একবার দিয়েছেন। প্রতিটি নির্ধারিত মডেল টেস্টে সর্বোচ্চ ১ বার অংশগ্রহণ করা যায়।'
+        );
+      }
+    }
+
+    const examQuestions = await loadSanitizedQuestionsForExam();
+    const resolvedQuestionIds = examQuestions.map(q => q.id);
     const deadlineIso = new Date(nowMs + durationMinutes * 60 * 1000).toISOString();
 
     const attempt: StoredExamAttempt = {
@@ -360,7 +458,34 @@ export async function handleExamsAndResultsRoutes(
       timestamp: nowIso
     };
 
-    await insertExamAttemptD1(db, attempt, auditEntry);
+    let acquiredDesignatedLock = false;
+    if (isDesignatedLockedForStudent) {
+      const lockResult = await acquireDesignatedModelTestLockD1(db, {
+        userId: authUser.uid,
+        examId: exam.id,
+        attemptId: attempt.id,
+        nowIso
+      });
+      if (!lockResult.acquired) {
+        throw new WorkerHttpError(
+          409,
+          'MODEL_TEST_ALREADY_ATTEMPTED',
+          'এই নির্ধারিত মডেল টেস্টটি আপনি ইতিমধ্যে শুরু করেছেন বা সম্পন্ন করেছেন। প্রতিটি নির্ধারিত মডেল টেস্টে সর্বোচ্চ ১ বার অংশগ্রহণ করা যায়।'
+        );
+      }
+      acquiredDesignatedLock = true;
+    }
+
+    try {
+      await insertExamAttemptD1(db, attempt, auditEntry);
+    } catch (err) {
+      if (acquiredDesignatedLock) {
+        await releaseDesignatedModelTestLockD1(db, authUser.uid, exam.id, attempt.id).catch(
+          () => undefined
+        );
+      }
+      throw err;
+    }
 
     const { resolvedQuestionIds: _internalIds, ...publicAttempt } = attempt;
 
@@ -368,6 +493,7 @@ export async function handleExamsAndResultsRoutes(
       status: 200,
       payload: {
         success: true,
+        resumed: false,
         attempt: publicAttempt,
         exam: {
           ...exam,

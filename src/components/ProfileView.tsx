@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import {
   Award,
+  BookOpen,
   Clock,
   Crown,
+  FileEdit,
   Heart,
   History,
   Languages,
@@ -35,6 +37,7 @@ export const ProfileView: React.FC = () => {
     isProSubscribed,
     packageAccess,
     activeSubscription,
+    complimentaryAccess,
     freeTrial,
     calculateDaysRemaining,
     openAuthModal,
@@ -49,10 +52,14 @@ export const ProfileView: React.FC = () => {
     activeSubscription?.source === 'verification_promo' ||
     activeSubscription?.packageId === 'pkg_verification_promo';
   const hasPaidSubscription = Boolean(activeSubscription && daysRemaining > 0) || Boolean(
-    isProSubscribed && !packageAccess.isTrialAccess
+    isProSubscribed && !packageAccess.isTrialAccess && !packageAccess.isComplimentaryAccess
   );
-  const isTrialActive = !hasPaidSubscription && Boolean(packageAccess.isTrialAccess && freeTrial?.expiresAt);
-  const isTrialExpired = !hasPaidSubscription && !isTrialActive && freeTrial?.status === 'expired';
+  const compDaysRemaining = complimentaryAccess ? calculateDaysRemaining(complimentaryAccess.expiresAt) : 0;
+  const isComplimentaryActive =
+    !hasPaidSubscription &&
+    Boolean(packageAccess.isComplimentaryAccess && complimentaryAccess && compDaysRemaining > 0);
+  const isTrialActive = !hasPaidSubscription && !isComplimentaryActive && Boolean(packageAccess.isTrialAccess && freeTrial?.expiresAt);
+  const isTrialExpired = !hasPaidSubscription && !isComplimentaryActive && !isTrialActive && freeTrial?.status === 'expired';
 
   useEffect(() => {
     if (!isTrialActive) return;
@@ -119,7 +126,7 @@ export const ProfileView: React.FC = () => {
           )}
         </div>
 
-        {/* Subscription / 3-Day Free Trial / Promo Status */}
+        {/* Subscription / Complimentary / 3-Day Free Trial / Promo Status */}
         <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-xs font-bold text-[#102A43] dark:text-[#D4AF37]">
@@ -129,11 +136,13 @@ export const ProfileView: React.FC = () => {
                   ? isPromoSub
                     ? t('ভেরিফিকেশন প্রোমো প্রো অ্যাক্সেস সক্রিয়', 'Verification Promo Pro Active')
                     : t('প্রো সাবস্ক্রিপশন সক্রিয়', 'Pro Subscription Active')
-                  : isTrialActive
-                    ? t('৩ দিনের ফ্রি এক্সেস সক্রিয় (৭২ ঘণ্টা)', '3-Day Free Access Active (72h)')
-                    : isTrialExpired
-                      ? t('৩ দিনের ফ্রি এক্সেস মেয়াদ উত্তীর্ণ', '3-Day Free Access Expired')
-                      : t('ফ্রি অ্যাকাউন্ট', 'Free Tier')}
+                  : isComplimentaryActive
+                    ? t('কমপ্লিমেন্টারি এক্সেস সক্রিয় (Admin Granted)', 'Complimentary Access (Owner Granted)')
+                    : isTrialActive
+                      ? t('৩ দিনের ফ্রি এক্সেস সক্রিয় (৭২ ঘণ্টা)', '3-Day Free Access Active (72h)')
+                      : isTrialExpired
+                        ? t('৩ দিনের ফ্রি এক্সেস মেয়াদ উত্তীর্ণ', '3-Day Free Access Expired')
+                        : t('ফ্রি অ্যাকাউন্ট', 'Free Tier')}
               </span>
             </div>
             {hasPaidSubscription && activeSubscription?.expiresAt && (
@@ -141,6 +150,16 @@ export const ProfileView: React.FC = () => {
                 {t('মেয়াদ শেষ:', 'Expires:')}{' '}
                 <strong>{formatModelTestScheduledDateDhaka(activeSubscription.expiresAt, language) || '-'}</strong>{' '}
                 · <span className="font-mono tabular-nums">{daysRemaining} {t('দিন বাকি', 'days left')}</span>
+              </p>
+            )}
+            {isComplimentaryActive && complimentaryAccess && (
+              <p className="text-xs text-teal-800 dark:text-teal-300">
+                <strong>{language === 'bn' ? complimentaryAccess.packageNameBn : complimentaryAccess.packageNameEn}</strong>{' '}
+                · {t('শুরু:', 'Started:')}{' '}
+                <strong>{formatModelTestScheduledDateDhaka(complimentaryAccess.startedAt, language) || '-'}</strong>{' '}
+                · {t('মেয়াদ শেষ:', 'Expires:')}{' '}
+                <strong>{formatModelTestScheduledDateDhaka(complimentaryAccess.expiresAt, language) || '-'}</strong>{' '}
+                · <span className="font-mono tabular-nums">{compDaysRemaining} {t('দিন বাকি', 'days left')}</span>
               </p>
             )}
             {isTrialActive && freeTrial?.expiresAt && (
@@ -225,7 +244,39 @@ export const ProfileView: React.FC = () => {
       </div>
 
       {/* Quick Navigation Shortcuts */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <button
+          type="button"
+          onClick={() => setActiveScreen('written_mode')}
+          className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#D4AF37] text-left flex items-center gap-3 cursor-pointer"
+        >
+          <FileEdit className="w-5 h-5 text-[#102A43] dark:text-[#D4AF37] shrink-0" />
+          <div>
+            <span className="text-sm font-bold text-[#102A43] dark:text-white block">
+              {t('লিখিত অনুশীলন', 'Written Mode')}
+            </span>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+              {t('উত্তর জমা ও মূল্যায়ন', 'Submit & review')}
+            </span>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveScreen('viva_mode')}
+          className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#D4AF37] text-left flex items-center gap-3 cursor-pointer"
+        >
+          <BookOpen className="w-5 h-5 text-[#102A43] dark:text-[#D4AF37] shrink-0" />
+          <div>
+            <span className="text-sm font-bold text-[#102A43] dark:text-white block">
+              {t('ভাইভা রিডার', 'Viva Q&A')}
+            </span>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+              {t('পঠন-ভিত্তিক প্রস্তুতি', 'Read-Only Q&A')}
+            </span>
+          </div>
+        </button>
+
         <button
           type="button"
           onClick={() => setActiveScreen('favourites')}

@@ -92,11 +92,10 @@ export const LandingPage: React.FC = () => {
 
         <div className="relative z-10 max-w-4xl mx-auto text-center space-y-6">
           
-          {/* Brand Logo & Pill */}
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#243B53]/80 border border-[#D4AF37]/40 text-xs font-semibold text-[#D4AF37] mb-2 shadow-xs">
-            <Sparkles className="w-4 h-4 text-[#D4AF37]" />
-            <span>{language === 'bn' ? 'অনুশীলনে দক্ষতা, প্রস্তুতিতে আত্মবিশ্বাস' : 'Practice Smart. Become an Advocate.'}</span>
-          </div>
+          {/* Brand Eyebrow */}
+          <p className="text-xs font-bold uppercase tracking-wider text-[#D4AF37] mb-2">
+            {language === 'bn' ? 'অনুশীলনে দক্ষতা, প্রস্তুতিতে আত্মবিশ্বাস' : 'Practice Smart. Become an Advocate.'}
+          </p>
 
           <div className="flex justify-center mb-4">
             <Logo size="xl" theme="light" variant="full" language={language} />
@@ -225,20 +224,20 @@ export const LandingPage: React.FC = () => {
         </div>
       </section>
 
-      {/* Study Reader, Drafting, Problem Solution & Verification Exam Showcase */}
+      {/* Study Reader, Written, Read-Only Viva & Verification Exam Showcase */}
       <section className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>
             <span className="text-xs font-bold uppercase tracking-wider text-[#B48A1E] dark:text-[#D4AF37]">
-              {t('লিখিত প্রস্তুতি ও স্কলারশিপ মডিউল', 'Study, Written Modules & Verification Exam')}
+              {t('লিখিত, ভাইভা ও স্কলারশিপ মডিউল', 'Study, Written, Read-Only Viva & Verification')}
             </span>
             <h2 className="text-2xl sm:text-3xl font-extrabold text-[#102A43] dark:text-white mt-1">
-              {t('পড়াশোনা, ড্রাফটিং ও ভেরিফিকেশন পরীক্ষা', 'Study Reader, Drafting & 60-Min Verification Exam')}
+              {t('পড়াশোনা, লিখিত, ভাইভা ও ভেরিফিকেশন পরীক্ষা', 'Study Reader, Written, Viva & 60-Min Verification Exam')}
             </h2>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           <button
             type="button"
             onClick={() => setActiveScreen('study_materials')}
@@ -249,14 +248,58 @@ export const LandingPage: React.FC = () => {
                 <BookOpen className="w-5 h-5" />
               </div>
               <h3 className="font-bold text-sm text-[#102A43] dark:text-white mb-1">
-                {t('স্টাডি ম্যাটেরিয়ালস', 'Study Materials Reader')}
+                {t('স্টাডি ম্যাটেরিয়ালস (৭ × ৪)', 'Study Materials Reader')}
               </h3>
               <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                {t('৭টি মূল আইন, ড্রাফটিং ও প্রবলেম সল্যুশনসহ ৯টি সুবিন্যস্ত অধ্যায়।', 'All 7 statutory codes plus drafting and problem solution guides.')}
+                {t('৭টি মূল আইনের ধারা, প্রশ্ন-উত্তর, ড্রাফটিং ও প্রবলেম সল্যুশনসহ সুবিন্যস্ত পাঠ্যসূচি।', 'All 7 statutory codes organized into Sections, Q&A, Drafting, and Problem Solutions.')}
               </p>
             </div>
             <span className="text-xs font-bold text-[#102A43] dark:text-[#D4AF37] flex items-center gap-1">
               <span>{t('পড়া শুরু করুন', 'Open Reader')}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveScreen('written_mode')}
+            className="text-left p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#D4AF37] transition flex flex-col justify-between gap-3 cursor-pointer shadow-xs"
+          >
+            <div>
+              <div className="w-10 h-10 rounded-xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center mb-3">
+                <FileSignature className="w-5 h-5" />
+              </div>
+              <h3 className="font-bold text-sm text-[#102A43] dark:text-white mb-1">
+                {t('লিখিত অনুশীলন ও মূল্যায়ন', 'Written Practice Mode')}
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                {t('রচনামূলক, ড্রাফটিং ও কেস সমস্যার লিখিত উত্তর জমা দিন এবং প্রাপ্ত নম্বর ও ফিডব্যাক দেখুন।', 'Submit written, drafting, and problem answers for official grading and feedback.')}
+              </p>
+            </div>
+            <span className="text-xs font-bold text-[#102A43] dark:text-[#D4AF37] flex items-center gap-1">
+              <span>{t('লিখিত মোডে যান', 'Open Written Mode')}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveScreen('viva_mode')}
+            className="text-left p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#D4AF37] transition flex flex-col justify-between gap-3 cursor-pointer shadow-xs"
+          >
+            <div>
+              <div className="w-10 h-10 rounded-xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center mb-3">
+                <Scale className="w-5 h-5" />
+              </div>
+              <h3 className="font-bold text-sm text-[#102A43] dark:text-white mb-1">
+                {t('ভাইভা প্রশ্নোত্তর (Read-Only)', 'Viva Q&A Reader (Read-Only)')}
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                {t('বার কাউন্সিল ভাইভা বোর্ডের গুরুত্বপূর্ণ প্রশ্ন, আদর্শ উত্তর ও আইনি রেফারেন্স পড়ুন।', 'Read structured Viva Board questions, ideal answers, and statutory notes.')}
+              </p>
+            </div>
+            <span className="text-xs font-bold text-[#102A43] dark:text-[#D4AF37] flex items-center gap-1">
+              <span>{t('ভাইভা প্রশ্ন পড়ুন', 'Read Viva Q&A')}</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </span>
           </button>
@@ -268,7 +311,7 @@ export const LandingPage: React.FC = () => {
           >
             <div>
               <div className="w-10 h-10 rounded-xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center mb-3">
-                <FileSignature className="w-5 h-5" />
+                <FileCheck2 className="w-5 h-5" />
               </div>
               <h3 className="font-bold text-sm text-[#102A43] dark:text-white mb-1">
                 {t('ড্রাফটিং (আরজি-জবাব)', 'Legal Drafting')}
@@ -414,13 +457,13 @@ export const LandingPage: React.FC = () => {
             <div className="absolute top-0 right-0 -translate-y-4 translate-x-4 w-32 h-32 bg-[#D4AF37]/10 rounded-full blur-xl pointer-events-none"></div>
 
             <div>
-              <div className="flex items-center justify-between gap-2 mb-3">
-                <span className="px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1.5 bg-[#D4AF37] text-[#102A43]">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs">
+                <span className="font-bold text-[#D4AF37] uppercase tracking-wider inline-flex items-center gap-1.5">
                   <Lock className="w-3.5 h-3.5" />
                   <span>{t('প্রো স্পেশাল মডেল টেস্ট', 'PRO MOCK TEST SUITE')}</span>
                 </span>
 
-                <span className="text-xs font-semibold text-[#D4AF37] bg-white/10 px-2.5 py-1 rounded-md">
+                <span className="font-semibold text-slate-200">
                   {t('অ্যাডমিন নির্ধারিত দিনে লাইভ', 'Live on Scheduled Days')}
                 </span>
               </div>
@@ -462,13 +505,14 @@ export const LandingPage: React.FC = () => {
       <section className="space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="text-xs font-bold text-[#B48A1E] dark:text-[#D4AF37] uppercase tracking-wider block">
+            <div className="flex flex-wrap items-center gap-2 mb-1 text-xs">
+              <span className="font-bold text-[#B48A1E] dark:text-[#D4AF37] uppercase tracking-wider">
                 {t('সিলেবাস কাঠামো', 'Syllabus Framework')}
               </span>
-              <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-700/60 flex items-center gap-1">
-                <Lock className="w-3 h-3 text-amber-700 dark:text-amber-400" />
-                {t('পেইড সাবস্ক্রিপশন ফিচার', 'Paid Feature')}
+              <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+              <span className="font-bold text-amber-800 dark:text-amber-300 inline-flex items-center gap-1">
+                <Lock className="w-3 h-3" />
+                <span>{t('পেইড সাবস্ক্রিপশন ফিচার', 'Paid Feature')}</span>
               </span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-extrabold text-[#102A43] dark:text-white">
@@ -498,18 +542,21 @@ export const LandingPage: React.FC = () => {
                 className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs hover:border-[#102A43] dark:hover:border-[#D4AF37] transition flex flex-col justify-between group"
               >
                 <div>
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="px-2 py-0.5 rounded text-xs font-mono font-bold bg-slate-100 dark:bg-slate-800 text-[#102A43] dark:text-slate-200">
+                  <div className="flex items-center justify-between gap-2 mb-3 text-xs">
+                    <span className="font-mono font-bold text-slate-600 dark:text-slate-300">
                       {sub.code}
                     </span>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-2 font-bold tabular-nums">
                       {!canPracticeSubjects && (
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 flex items-center gap-1">
-                          <Lock className="w-2.5 h-2.5" />
-                          <span>PRO</span>
-                        </span>
+                        <>
+                          <span className="text-amber-800 dark:text-amber-300 inline-flex items-center gap-1">
+                            <Lock className="w-3 h-3" />
+                            <span>PRO</span>
+                          </span>
+                          <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                        </>
                       )}
-                      <span className="px-2.5 py-0.5 rounded-md text-xs font-bold tabular-nums bg-[#102A43] text-[#D4AF37]">
+                      <span className="text-[#102A43] dark:text-[#D4AF37]">
                         {sub.marksWeight} {t('নম্বর', 'Marks')}
                       </span>
                     </div>

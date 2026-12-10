@@ -127,7 +127,8 @@ export async function clearStaleStaticCachesOnly(
 }
 
 export interface SafeSwUpdateRegistrationLike {
-  waiting?: { postMessage: (msg: unknown) => void } | null;
+  waiting?: { scriptURL?: string; postMessage: (msg: unknown) => void; addEventListener?: (type: string, cb: () => void) => void } | null;
+  installing?: { state?: string; addEventListener?: (type: string, cb: () => void) => void } | null;
   update?: () => Promise<unknown>;
 }
 
@@ -178,7 +179,7 @@ export async function executeSafeServiceWorkerUpdate(
   }
 
   const schedule = params.scheduleTimer || setTimeout;
-  const fallbackMs = params.fallbackDelayMs ?? 1600;
+  const fallbackMs = params.fallbackDelayMs ?? 1200;
 
   try {
     let postedSkipWaiting = false;
@@ -188,10 +189,13 @@ export async function executeSafeServiceWorkerUpdate(
       postedSkipWaiting = true;
     }
 
-    if (params.updateSW) {
-      await params.updateSW(true);
+    if (!postedSkipWaiting && params.updateSW) {
+      // Pass false so the hook's single authoritative controllerchange + fallback handler reloads once
+      await params.updateSW(false);
       postedSkipWaiting = true;
-    } else if (!postedSkipWaiting && params.registration?.update) {
+    }
+
+    if (!postedSkipWaiting && params.registration?.update) {
       await params.registration.update();
       if (params.registration.waiting) {
         params.registration.waiting.postMessage({ type: 'SKIP_WAITING' });

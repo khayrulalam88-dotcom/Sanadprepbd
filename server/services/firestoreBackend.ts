@@ -445,6 +445,21 @@ export interface MemoryMirror {
   freeTrials: Record<string, FreeTrialRecord>;
   complimentaryAccess: Record<string, ComplimentaryPackageAccess>;
   complimentaryAuditLogs: ComplimentaryPackageAuditEntry[];
+  designatedModelTestLocks: Record<
+    string,
+    {
+      userId: string;
+      examId: string;
+      attemptId: string;
+      status: 'in_progress' | 'submitted' | 'timed_out';
+      createdAt: string;
+      updatedAt: string;
+    }
+  >;
+  writtenQuestions: import('../../src/types/index.ts').WrittenQuestion[];
+  writtenSubmissions: import('../../src/types/index.ts').WrittenSubmission[];
+  vivaQuestions: import('../../src/types/index.ts').VivaQuestion[];
+  contentTrashAudit: import('../../src/types/index.ts').ContentTrashAuditEntry[];
 }
 
 export interface FreeTrialRecord {
@@ -521,6 +536,11 @@ export function createMemoryMirror(): MemoryMirror {
     freeTrials: {},
     complimentaryAccess: {},
     complimentaryAuditLogs: [],
+    designatedModelTestLocks: {},
+    writtenQuestions: [],
+    writtenSubmissions: [],
+    vivaQuestions: [],
+    contentTrashAudit: [],
     verificationAttempts: [],
     verificationPromoGrants: [],
     csvImportLogs: []

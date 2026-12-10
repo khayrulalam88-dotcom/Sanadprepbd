@@ -1,7 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { getEligibleFullMockExams } from '../lib/fullMockSelection';
+import {
+  getDesignatedFixedModelTests,
+  getEligibleFullMockExams,
+  isDesignatedFixedModelTest
+} from '../lib/fullMockSelection';
 import { getModelTestLiveStatusDisplay } from '../lib/dateTimeDhaka';
+import { QUESTIONS_PER_PAGE } from '../lib/questionPagination';
 import {
   ArrowLeft,
   Clock,
@@ -12,7 +17,9 @@ import {
   RefreshCw,
   Crown,
   Sparkles,
-  Calendar
+  Calendar,
+  Lock,
+  ShieldCheck
 } from 'lucide-react';
 
 export const FullMockExamsView: React.FC = () => {
@@ -37,17 +44,38 @@ export const FullMockExamsView: React.FC = () => {
 
   const userTakenExamMap = useMemo(() => {
     const map = new Map<string, (typeof examResults)[0]>();
-    examResults.forEach(r => map.set(r.examId, r));
+    examResults.forEach(r => {
+      if (!map.has(r.examId)) {
+        map.set(r.examId, r);
+      }
+    });
     return map;
   }, [examResults]);
 
+  const designatedModelTests = useMemo(
+    () => getDesignatedFixedModelTests(exams),
+    [exams]
+  );
+
   const eligibleResult = useMemo(() => {
     return getEligibleFullMockExams({
-      exams: exams.filter(e => !e.isDeleted),
+      exams: designatedModelTests,
       isSubscriptionActive: canAccessFullMocks,
       isVerifiedAdmin
     });
-  }, [exams, canAccessFullMocks, isVerifiedAdmin]);
+  }, [designatedModelTests, canAccessFullMocks, isVerifiedAdmin]);
+
+  // Keep already-attempted designated tests visible so candidates can always review their result
+  // even if the exam was later deactivated, while never allowing a retake on designated tests.
+  const displayedExams = useMemo(() => {
+    const byId = new Map(eligibleResult.exams.map(e => [e.id, e]));
+    for (const exam of designatedModelTests) {
+      if (userTakenExamMap.has(exam.id) && !byId.has(exam.id)) {
+        byId.set(exam.id, exam);
+      }
+    }
+    return designatedModelTests.filter(e => byId.has(e.id));
+  }, [designatedModelTests, eligibleResult.exams, userTakenExamMap]);
 
   const handleStartExam = async (examId: string) => {
     if (startingExamId) return;
@@ -77,22 +105,35 @@ export const FullMockExamsView: React.FC = () => {
             <span>{t('ড্যাশবোর্ডে ফিরে যান', 'Back to Dashboard')}</span>
           </button>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-bold text-[#B48A1E] dark:text-[#D4AF37] uppercase tracking-wider">
-              {t('সক্রিয় পূর্ণাঙ্গ মডেল টেস্ট তালিকা', 'Active Full Mock Exam List')}
+          <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-[#B48A1E] dark:text-[#D4AF37] uppercase tracking-wider">
+            <span>{t('৩টি নির্ধারিত পূর্ণাঙ্গ মডেল টেস্ট', '3 Designated Full Model Tests')}</span>
+            <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+            <span className="text-slate-500 dark:text-slate-400 normal-case font-semibold">
+              {t('প্রতিটিতে ১ বার অংশগ্রহণের সুযোগ', 'Single Attempt Per Test')}
             </span>
           </div>
 
           <h1 className="text-2xl sm:text-3xl font-black text-[#102A43] dark:text-white tracking-tight mt-2">
-            {t('৬০ মিনিটের পূর্ণাঙ্গ মডেল টেস্ট সমূহ', '60-Minute Full Mock Model Tests')}
+            {t('৬০ মিনিটের নির্ধারিত মডেল টেস্ট সমূহ', '60-Minute Designated Model Tests')}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
             {t(
-              'অ্যাডমিন কর্তৃক সক্রিয়কৃত প্রকাশিত পূর্ণাঙ্গ মডেল টেস্টসমূহ থেকে আপনার পছন্দের পরীক্ষা শুরু করুন।',
-              'Choose any active, published full mock examination below.'
+              `প্রতিটি টেস্টে ১০০টি MCQ · ৬০ মিনিট · +১ / -০.২৫ নেগেটিভ · পাস ৫০% · প্রতি পেজে ${QUESTIONS_PER_PAGE}টি প্রশ্ন`,
+              `100 MCQs · 60 mins · +1 / -0.25 negative marking · 50% pass · ${QUESTIONS_PER_PAGE} questions/page`
             )}
           </p>
         </div>
+      </div>
+
+      {/* Designated Exam Integrity Banner */}
+      <div className="rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-3 flex items-start gap-3 text-xs text-slate-600 dark:text-slate-300">
+        <ShieldCheck className="w-4 h-4 text-[#0D9488] dark:text-teal-400 shrink-0 mt-0.5" />
+        <span>
+          {t(
+            'অ্যাডমিন নির্ধারিত ৩টি মডেল টেস্টের প্রতিটি একজন শিক্ষার্থী সর্বোচ্চ ১ বার দিতে পারবেন। অসম্পূর্ণ সেশন সময় থাকা পর্যন্ত পুনরায় চালু করা যাবে, কিন্তু একবার সাবমিট হলে কেবল ফলাফল দেখা যাবে।',
+            'Each of the 3 designated Model Tests is locked to 1 attempt per student. An in-progress session resumes until its server deadline; once submitted, only result review is permitted.'
+          )}
+        </span>
       </div>
 
       {launchError && (
@@ -105,13 +146,13 @@ export const FullMockExamsView: React.FC = () => {
         </div>
       )}
 
-      {eligibleResult.exams.length === 0 ? (
-        <div className="bg-white dark:bg-slate-900 rounded-3xl border-2 border-slate-200 dark:border-slate-800 p-8 sm:p-12 text-center shadow-xs space-y-5">
-          <div className="w-16 h-16 rounded-2xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center mx-auto shadow-sm">
+      {eligibleResult.exams.length === 0 && (
+        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-7 sm:p-10 text-center shadow-xs space-y-5">
+          <div className="w-14 h-14 rounded-2xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center mx-auto shadow-sm">
             {eligibleResult.reason === 'SUBSCRIPTION_REQUIRED' ? (
-              <Crown className="w-8 h-8" />
+              <Crown className="w-7 h-7" />
             ) : (
-              <Sparkles className="w-8 h-8" />
+              <Sparkles className="w-7 h-7" />
             )}
           </div>
 
@@ -119,7 +160,7 @@ export const FullMockExamsView: React.FC = () => {
             <h2 className="text-xl sm:text-2xl font-black text-[#102A43] dark:text-white">
               {eligibleResult.reason === 'SUBSCRIPTION_REQUIRED'
                 ? t('প্রো সাবস্ক্রিপশন প্রয়োজন', 'Pro Subscription Required')
-                : t('কোনো সক্রিয় পূর্ণাঙ্গ মডেল টেস্ট নেই', 'No Active Full Mock Tests Available')}
+                : t('কোনো নির্ধারিত মডেল টেস্ট এখন লাইভ নেই', 'No Designated Model Tests Live Yet')}
             </h2>
             <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
               {language === 'bn'
@@ -130,7 +171,7 @@ export const FullMockExamsView: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
             {eligibleResult.reason === 'SUBSCRIPTION_REQUIRED' && (
               <button
                 type="button"
@@ -152,13 +193,17 @@ export const FullMockExamsView: React.FC = () => {
             </button>
           </div>
         </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {eligibleResult.exams.map(exam => {
+      )}
+
+      {displayedExams.length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {displayedExams.map((exam, idx) => {
             const takenResult = userTakenExamMap.get(exam.id);
             const isCompleted = Boolean(takenResult);
+            const isDesignated = isDesignatedFixedModelTest(exam);
             const liveDisplay = getModelTestLiveStatusDisplay(exam, language);
             const isStartingThis = startingExamId === exam.id;
+            const totalQuestionCount = exam.questionIds?.length || 100;
 
             return (
               <div
@@ -170,26 +215,25 @@ export const FullMockExamsView: React.FC = () => {
                 }`}
               >
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-3">
-                    <div className="flex items-center gap-2">
-                      <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-[#102A43] text-[#D4AF37]">
-                        BAR SPECIAL MOCK
+                  <div className="flex items-center justify-between gap-2 mb-3 text-[11px]">
+                    <div className="flex items-center gap-2 font-bold">
+                      <span className="uppercase tracking-wider text-[#102A43] dark:text-[#D4AF37] tabular-nums">
+                        {t(`মডেল টেস্ট ০${idx + 1}`, `Model Test 0${idx + 1}`)}
                       </span>
-
+                      <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
                       {isCompleted ? (
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1">
-                          <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                          <span>{t('সম্পন্ন', 'Completed')}</span>
+                        <span className="text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>{t('সম্পন্ন (১/১)', 'Attempted (1/1)')}</span>
                         </span>
                       ) : (
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
-                          <span>{liveDisplay.statusText}</span>
+                        <span className="text-emerald-700 dark:text-emerald-400">
+                          {liveDisplay.statusText}
                         </span>
                       )}
                     </div>
 
-                    <span className="text-xs font-mono tabular-nums font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700">
+                    <span className="text-xs font-mono tabular-nums font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1">
                       <Clock className="w-3.5 h-3.5 text-[#D4AF37]" />
                       <span>
                         {exam.durationMinutes} {t('মিনিট', 'mins')}
@@ -205,8 +249,16 @@ export const FullMockExamsView: React.FC = () => {
                     {language === 'bn' ? exam.descriptionBn : exam.descriptionEn}
                   </p>
 
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-3 tabular-nums">
+                    <span>{totalQuestionCount} {t('প্রশ্ন', 'MCQs')}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>+{exam.positiveMarkRatio ?? 1} / -{exam.negativeMarkRatio ?? 0.25}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{t(`পাস ${exam.passThresholdPercentage ?? 50}%`, `Pass ${exam.passThresholdPercentage ?? 50}%`)}</span>
+                  </div>
+
                   {liveDisplay.dateLineText && (
-                    <div className="mb-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    <div className="mb-3 inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                       <Calendar className="w-3.5 h-3.5 text-[#102A43] dark:text-[#D4AF37] shrink-0" />
                       <span>{liveDisplay.dateLineText}</span>
                     </div>
@@ -216,7 +268,7 @@ export const FullMockExamsView: React.FC = () => {
                     <div className="p-3 rounded-2xl bg-white dark:bg-slate-800 border border-emerald-200 dark:border-emerald-800/60 mb-4 text-xs flex items-center justify-between">
                       <div>
                         <span className="text-slate-500 dark:text-slate-400 block text-[11px]">
-                          {t('আপনার সর্বশেষ স্কোর:', 'Your Latest Score:')}
+                          {t('আপনার অর্জিত স্কোর:', 'Your Final Score:')}
                         </span>
                         <strong className="text-emerald-800 dark:text-emerald-300 font-mono tabular-nums text-sm">
                           {takenResult.finalScore} / {takenResult.totalQuestions} ({takenResult.percentage}%)
@@ -233,11 +285,16 @@ export const FullMockExamsView: React.FC = () => {
                   )}
                 </div>
 
-                <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                  <div className="text-xs text-slate-600 dark:text-slate-400 font-semibold flex items-center gap-3 tabular-nums">
-                    <span>
-                      -{exam.negativeMarkRatio} {t('নেগেটিভ', 'Negative')}
-                    </span>
+                <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="text-xs text-slate-500 dark:text-slate-400 font-semibold flex items-center gap-1.5">
+                    {isCompleted && isDesignated ? (
+                      <>
+                        <Lock className="w-3.5 h-3.5 text-slate-400" />
+                        <span>{t('১ বার অংশগ্রহণ সম্পন্ন', '1-Attempt Completed')}</span>
+                      </>
+                    ) : (
+                      <span>{t(`${QUESTIONS_PER_PAGE} প্রশ্ন/পেজ`, `${QUESTIONS_PER_PAGE} MCQs/page`)}</span>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2">
@@ -245,28 +302,28 @@ export const FullMockExamsView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => viewResult(takenResult.id)}
-                        className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer min-h-[40px]"
+                        className="px-4 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37]/40 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer min-h-[40px]"
                       >
-                        <FileText className="w-3.5 h-3.5 text-[#102A43] dark:text-[#D4AF37]" />
+                        <FileText className="w-3.5 h-3.5" />
                         <span>{t('ফলাফল দেখুন', 'View Result')}</span>
                       </button>
                     )}
 
-                    <button
-                      type="button"
-                      disabled={Boolean(startingExamId)}
-                      onClick={() => handleStartExam(exam.id)}
-                      className="px-4 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37]/40 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-60 min-h-[40px]"
-                    >
-                      {isCompleted ? <RefreshCw className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
-                      <span>
-                        {isStartingThis
-                          ? t('শুরু হচ্ছে...', 'Starting...')
-                          : isCompleted
-                            ? t('পুনরায় শুরু করুন', 'Start Again')
+                    {(!isCompleted || (isVerifiedAdmin && !isDesignated)) && (
+                      <button
+                        type="button"
+                        disabled={Boolean(startingExamId)}
+                        onClick={() => handleStartExam(exam.id)}
+                        className="px-4 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37]/40 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-60 min-h-[40px]"
+                      >
+                        {isCompleted ? <RefreshCw className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
+                        <span>
+                          {isStartingThis
+                            ? t('শুরু হচ্ছে...', 'Starting...')
                             : t('পরীক্ষা শুরু করুন', 'Start Exam')}
-                      </span>
-                    </button>
+                        </span>
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

@@ -1,11 +1,13 @@
 import type {
   CanonicalSubjectId,
+  ContentCategoryKey,
   ContentSectionId,
   CsvImportTargetType,
   DraftingCategory
 } from '../types/index.ts';
 import {
   isCanonicalLawSubjectId,
+  isContentCategoryKey,
   isContentSectionId
 } from '../data/contentSections.ts';
 import { INITIAL_SUBJECTS } from '../data/mockData.ts';
@@ -19,6 +21,8 @@ import {
   parseValidExamYear,
   resolveCanonicalPreviousYearSubject
 } from './previousYearCsvParser.ts';
+
+export const UTF8_BOM = '\uFEFF';
 
 export interface CsvTemplateSpec {
   targetType: CsvImportTargetType;
@@ -48,7 +52,7 @@ export interface CsvImportPreviewReport {
   rows: CsvPreviewRowResult[];
 }
 
-function escapeCsvField(val: unknown): string {
+export function escapeCsvField(val: unknown): string {
   const s = String(val ?? '');
   if (/[,"\r\n]/.test(s)) {
     return `"${s.replace(/"/g, '""')}"`;
@@ -56,8 +60,31 @@ function escapeCsvField(val: unknown): string {
   return s;
 }
 
-function toCsvLine(fields: unknown[]): string {
+export function toCsvLine(fields: unknown[]): string {
   return fields.map(escapeCsvField).join(',');
+}
+
+export function withUtf8Bom(csvBody: string): string {
+  return csvBody.startsWith(UTF8_BOM) ? csvBody : `${UTF8_BOM}${csvBody}`;
+}
+
+export function buildCsvExport(headers: string[], rows: unknown[][]): string {
+  const lines = [toCsvLine(headers), ...rows.map(toCsvLine)];
+  return withUtf8Bom(lines.join('\n'));
+}
+
+export function buildCsvErrorReport(preview: CsvImportPreviewReport): string {
+  const headers = ['rowNumber', 'status', 'summaryLabel', 'errorMessage', 'fingerprint'];
+  const badRows = preview.rows
+    .filter(r => r.status !== 'valid')
+    .map(r => [
+      r.rowNumber,
+      r.status,
+      r.summaryLabel,
+      r.errorMessage || '',
+      r.fingerprint
+    ]);
+  return buildCsvExport(headers, badRows);
 }
 
 function parseBooleanCell(raw: string | undefined, defaultValue = true): boolean {
@@ -89,6 +116,28 @@ function normalizeDraftingCategory(raw: string | undefined): DraftingCategory | 
   return null;
 }
 
+function normalizeContentCategory(raw: string | undefined, fallback: ContentCategoryKey): ContentCategoryKey | null {
+  const clean = (raw || '').trim().toLowerCase();
+  if (!clean) return fallback;
+  if (isContentCategoryKey(clean)) return clean;
+  if (clean === 'section' || clean === 'sections' || clean === 'ধারা') return 'dhara';
+  if (clean === 'qa' || clean === 'q&a' || clean === 'written' || clean === 'প্রশ্ন-উত্তর') {
+    return 'question_answer';
+  }
+  if (clean === 'ড্রাফটিং') return 'drafting';
+  if (clean === 'প্রবলেম সল্যুশন' || clean === 'সমস্যা ও সমাধান') return 'problem_solution';
+  return null;
+}
+
+function resolveCanonicalSubjectFromCell(raw: string | undefined, fallbackSectionId: ContentSectionId): CanonicalSubjectId | null {
+  const candidate = (raw || '').trim();
+  if (candidate) {
+    const resolved = resolveCanonicalPreviousYearSubject(candidate, INITIAL_SUBJECTS);
+    return resolved && isCanonicalLawSubjectId(resolved.subjectId) ? resolved.subjectId : null;
+  }
+  return isCanonicalLawSubjectId(fallbackSectionId) ? fallbackSectionId : 'sub_cpc';
+}
+
 export function getCsvSampleTemplate(
   targetType: CsvImportTargetType,
   sectionId: ContentSectionId = 'sub_cpc'
@@ -110,7 +159,7 @@ export function getCsvSampleTemplate(
       ];
       const sampleRows = [
         [
-          sectionId,
+          safeLawSection,
           'অধ্যায় ১: প্রাথমিক ও এখতিয়ার',
           'Chapter 1: Preliminary & Jurisdiction',
           'দেওয়ানী আদালতের এখতিয়ার (ধারা ৯)',
@@ -119,7 +168,7 @@ export function getCsvSampleTemplate(
           'true'
         ],
         [
-          sectionId,
+          safeLawSection,
           'অধ্যায় ১: প্রাথমিক ও এখতিয়ার',
           'Chapter 1: Preliminary & Jurisdiction',
           'মোকদ্দমা স্থগিত ও রেস জুডিকাটা (ধারা ১০-১১)',
@@ -130,17 +179,19 @@ export function getCsvSampleTemplate(
       ];
       return {
         targetType,
-        fileName: `sample_chapters_topics_${sectionId}.csv`,
+        fileName: `sample_chapters_topics_${safeLawSection}.csv`,
         headers,
-        csvContent: [toCsvLine(headers), ...sampleRows.map(toCsvLine)].join('\n'),
-        descriptionBn: '৯টি সেকশনের যেকোনোটিতে অধ্যায় ও টপিক একসাথে আপলোড করার নমুনা CSV।',
-        descriptionEn: 'Sample CSV to bulk import Chapters & Topics into any of the 9 sections.'
+        csvContent: buildCsvExport(headers, sampleRows),
+        descriptionBn: '৭টি আইন বিষয়ে অধ্যায় ও টপিক একসাথে আপলোড করার নমুনা CSV।',
+        descriptionEn: 'Sample CSV to bulk import Chapters & Topics into the 7 canonical subjects.'
       };
     }
 
+    case 'dhara':
     case 'study_materials': {
       const headers = [
-        'sectionId',
+        'subjectId',
+        'contentCategory',
         'chapterTitleEn',
         'topicTitleEn',
         'titleBn',
@@ -152,7 +203,8 @@ export function getCsvSampleTemplate(
       ];
       const sampleRows = [
         [
-          sectionId,
+          safeLawSection,
+          'dhara',
           'Chapter 1: Preliminary & Jurisdiction',
           'Jurisdiction of Civil Courts (Section 9)',
           'ধারা ৯: দেওয়ানী আদালতের সাধারণ এখতিয়ার',
@@ -165,16 +217,59 @@ export function getCsvSampleTemplate(
       ];
       return {
         targetType,
-        fileName: `sample_study_materials_${sectionId}.csv`,
+        fileName: '01_Dhara.csv',
         headers,
-        csvContent: [toCsvLine(headers), ...sampleRows.map(toCsvLine)].join('\n'),
-        descriptionBn: 'নিরাপদ ওয়েব স্টাডি নোট বা বেয়ার অ্যাক্ট পাঠ্য CSV ফরম্যাটে যুক্ত করুন।',
-        descriptionEn: 'Sample CSV for structured Study Materials (web reader HTML/text only).'
+        csvContent: buildCsvExport(headers, sampleRows),
+        descriptionBn: '৭টি আইন বিষয়ের "০১. ধারা" ক্যাটাগরিতে নোট আপলোড করার অফিসিয়াল UTF-8 BOM টেমপ্লেট (01_Dhara.csv)।',
+        descriptionEn: 'Official UTF-8 BOM template (01_Dhara.csv) for bare-act sections across the 7 subjects.'
       };
     }
 
+    case 'question_answer':
+    case 'written_questions': {
+      const headers = [
+        'subjectId',
+        'contentCategory',
+        'titleBn',
+        'titleEn',
+        'promptBn',
+        'promptEn',
+        'modelAnswerBn',
+        'modelAnswerEn',
+        'statutoryReference',
+        'maxMarks',
+        'published'
+      ];
+      const sampleRows = [
+        [
+          safeLawSection,
+          'question_answer',
+          'রেস জুডিকাটার মূল উপাদানসমূহ আলোচনা করুন',
+          'Discuss the essential elements of Res Judicata',
+          'দেওয়ানী কার্যবিধির ধারা ১১ অনুযায়ী রেস জুডিকাটা (Res Judicata) নীতির শর্তাবলী ও ব্যাখ্যা লিখুন।',
+          'Explain the mandatory conditions for applying Res Judicata under Section 11 CPC.',
+          'ধারা ১১ অনুযায়ী রেস জুডিকাটা প্রয়োগের জন্য পূর্ববর্তী ও পরবর্তী মোকদ্দমায় বিষয়বস্তু এক, একই পক্ষগণ বা স্বার্থাধিকারী, উপযুক্ত আদালত এবং পূর্ববর্তী মোকদ্দমায় চূড়ান্ত নিষ্পত্তি থাকা আবশ্যক।',
+          'Under Section 11 CPC, the matter directly and substantially in issue must have been heard and finally decided by a court of competent jurisdiction between the same parties.',
+          'Section 11, Code of Civil Procedure, 1908',
+          '15',
+          'true'
+        ]
+      ];
+      return {
+        targetType,
+        fileName: '02_Question_Answer.csv',
+        headers,
+        csvContent: buildCsvExport(headers, sampleRows),
+        descriptionBn: '৭টি আইন বিষয়ের "০২. প্রশ্ন-উত্তর" (Written Q&A) আপলোডের অফিসিয়াল টেমপ্লেট (02_Question_Answer.csv)।',
+        descriptionEn: 'Official UTF-8 BOM template (02_Question_Answer.csv) for Written Q&A across the 7 subjects.'
+      };
+    }
+
+    case 'drafting':
     case 'drafting_items': {
       const headers = [
+        'subjectId',
+        'contentCategory',
         'category',
         'titleBn',
         'titleEn',
@@ -189,6 +284,8 @@ export function getCsvSampleTemplate(
       ];
       const sampleRows = [
         [
+          safeLawSection,
+          'drafting',
           'plaint',
           'দখল পুনরুদ্ধারের আরজির নমুনা (SRA ধারা ৯)',
           'Sample Plaint for Recovery of Possession (SRA Sec 9)',
@@ -204,16 +301,19 @@ export function getCsvSampleTemplate(
       ];
       return {
         targetType,
-        fileName: 'sample_drafting_items.csv',
+        fileName: '03_Drafting.csv',
         headers,
-        csvContent: [toCsvLine(headers), ...sampleRows.map(toCsvLine)].join('\n'),
-        descriptionBn: 'Drafting সেকশনের আরজি, জবাব, হলফনামা, দরখাস্ত বা লিগ্যাল নোটিশ আপলোড করুন।',
-        descriptionEn: 'Sample CSV for dedicated Drafting templates (Plaint, Written Statement, Affidavit, Petition, Legal Notice).'
+        csvContent: buildCsvExport(headers, sampleRows),
+        descriptionBn: '৭টি আইন বিষয়ের "০৩. ড্রাফটিং" ক্যাটাগরির অফিসিয়াল UTF-8 BOM টেমপ্লেট (03_Drafting.csv)।',
+        descriptionEn: 'Official UTF-8 BOM template (03_Drafting.csv) for subject-linked Drafting templates.'
       };
     }
 
+    case 'problem_solution':
     case 'problem_solutions': {
       const headers = [
+        'subjectId',
+        'contentCategory',
         'relatedSubjectId',
         'titleBn',
         'titleEn',
@@ -230,7 +330,9 @@ export function getCsvSampleTemplate(
       ];
       const sampleRows = [
         [
-          'sub_cpc',
+          safeLawSection,
+          'problem_solution',
+          safeLawSection,
           'একই পক্ষের মধ্যে বিচারাধীন মোকদ্দমা বনাম রেস জুডিকাটা',
           'Pending Suit vs Res Judicata Between Same Parties',
           'ক ও খ-এর মধ্যে একই বিষয়বস্তু নিয়ে পূর্বে দায়েরকৃত মোকদ্দমা এখনো বিচারাধীন থাকাকালীন ক পুনরায় নতুন মোকদ্দমা দায়ের করলে আদালত কী করবেন?',
@@ -247,11 +349,50 @@ export function getCsvSampleTemplate(
       ];
       return {
         targetType,
-        fileName: 'sample_problem_solutions.csv',
+        fileName: '04_Problem_Solution.csv',
         headers,
-        csvContent: [toCsvLine(headers), ...sampleRows.map(toCsvLine)].join('\n'),
-        descriptionBn: 'Problem Solution সেকশনের বাস্তবসম্মত আইনি সমস্যা ও ধাপে ধাপে সমাধানের নমুনা CSV।',
-        descriptionEn: 'Sample CSV for dedicated Problem Solution scenarios and step-by-step model answers.'
+        csvContent: buildCsvExport(headers, sampleRows),
+        descriptionBn: '৭টি আইন বিষয়ের "০৪. প্রবলেম সল্যুশন" ক্যাটাগরির অফিসিয়াল UTF-8 BOM টেমপ্লেট (04_Problem_Solution.csv)।',
+        descriptionEn: 'Official UTF-8 BOM template (04_Problem_Solution.csv) for subject-linked Problem Solution scenarios.'
+      };
+    }
+
+    case 'viva_questions': {
+      const headers = [
+        'subjectId',
+        'contentCategory',
+        'relatedWrittenId',
+        'questionBn',
+        'questionEn',
+        'modelAnswerBn',
+        'modelAnswerEn',
+        'statutoryReference',
+        'examinerTipBn',
+        'examinerTipEn',
+        'published'
+      ];
+      const sampleRows = [
+        [
+          safeLawSection,
+          'question_answer',
+          '',
+          'Res Sub-Judice এবং Res Judicata-এর মধ্যে মূল পার্থক্য কী?',
+          'What is the key difference between Res Sub-Judice and Res Judicata?',
+          'ধারা ১০ অনুযায়ী বিচারাধীন মোকদ্দমা স্থগিত হয় (Res Sub-Judice), আর ধারা ১১ অনুযায়ী চূড়ান্ত নিষ্পত্তিকৃত মোকদ্দমা পুনর্বিচারে বারিত হয় (Res Judicata)।',
+          'Section 10 stays trial of a pending matter (Res Sub-Judice), whereas Section 11 bars re-trial of a finally adjudicated matter (Res Judicata).',
+          'Sections 10 & 11, Code of Civil Procedure, 1908',
+          'সংক্ষেপে ও ধারা নম্বর উল্লেখ করে আত্মবিশ্বাসের সাথে উত্তর দিন।',
+          'Answer concisely citing Sections 10 and 11 immediately.',
+          'true'
+        ]
+      ];
+      return {
+        targetType,
+        fileName: `sample_viva_questions_${safeLawSection}.csv`,
+        headers,
+        csvContent: buildCsvExport(headers, sampleRows),
+        descriptionBn: 'Strictly Read-Only ভাইভা প্রশ্নোত্তর (Viva Q&A) CSV টেমপ্লেট।',
+        descriptionEn: 'Strictly Read-Only Viva Q&A CSV template.'
       };
     }
 
@@ -294,7 +435,7 @@ export function getCsvSampleTemplate(
         targetType,
         fileName: `sample_pyq_${safeLawSection}.csv`,
         headers,
-        csvContent: [toCsvLine(headers), ...sampleRows.map(toCsvLine)].join('\n'),
+        csvContent: buildCsvExport(headers, sampleRows),
         descriptionBn: 'বিগত সালের বার কাউন্সিল প্রশ্ন (৭টি মূল আইন বিষয়) ইমপোর্ট করার নমুনা CSV।',
         descriptionEn: 'Sample CSV for Previous Year Questions (restricted strictly to the 7 canonical law subjects).'
       };
@@ -346,7 +487,7 @@ export function getCsvSampleTemplate(
         targetType: 'general_questions',
         fileName: `sample_general_mcqs_${safeLawSection}.csv`,
         headers,
-        csvContent: [toCsvLine(headers), ...sampleRows.map(toCsvLine)].join('\n'),
+        csvContent: buildCsvExport(headers, sampleRows),
         descriptionBn: 'সাধারণ MCQ প্রশ্ন (৭টি মূল আইন বিষয়) বাল্ক ইমপোর্ট করার নমুনা CSV।',
         descriptionEn: 'Sample CSV for General MCQs (strictly restricted to the 7 canonical law subjects).'
       };
@@ -418,7 +559,7 @@ export function previewMasterCsvImport(params: {
     let normalizedRecord: Record<string, unknown> | undefined;
 
     if (targetType === 'chapters_topics') {
-      const rawSec = getCell(row, 'sectionId', 'section') || sectionId;
+      const rawSec = getCell(row, 'subjectId', 'sectionId', 'section') || sectionId;
       if (!isContentSectionId(rawSec)) {
         errorMessage = `অবৈধ সেকশন ID "${rawSec}" (৯টি অনুমোদিত সেকশনের একটি হতে হবে)।`;
       } else {
@@ -429,9 +570,7 @@ export function previewMasterCsvImport(params: {
         if (!chapterTitleBn && !topicTitleBn) {
           errorMessage = 'কমপক্ষে অধ্যায়ের নাম (chapterTitleBn) অথবা টপিকের নাম (topicTitleBn) আবশ্যক।';
         } else {
-          fingerprint = normalizeText(
-            `ct_${rawSec}_${chapterTitleBn}_${topicTitleBn}`
-          );
+          fingerprint = normalizeText(`ct_${rawSec}_${chapterTitleBn}_${topicTitleBn}`);
           summaryLabel = topicTitleBn
             ? `${chapterTitleBn || rawSec} → ${topicTitleBn}`
             : chapterTitleBn;
@@ -446,20 +585,28 @@ export function previewMasterCsvImport(params: {
           };
         }
       }
-    } else if (targetType === 'study_materials') {
-      const rawSec = getCell(row, 'sectionId', 'section') || sectionId;
+    } else if (targetType === 'dhara' || targetType === 'study_materials') {
+      const rawSub = getCell(row, 'subjectId', 'sectionId', 'section');
+      const resolvedSub = resolveCanonicalSubjectFromCell(rawSub, sectionId);
+      const rawSec = rawSub && isContentSectionId(rawSub) ? rawSub : resolvedSub || sectionId;
+      const category = normalizeContentCategory(getCell(row, 'contentCategory', 'category'), 'dhara');
       const titleBn = getCell(row, 'titleBn', 'title_bn');
       const titleEn = getCell(row, 'titleEn', 'title_en') || titleBn;
       const contentText = getCell(row, 'contentText', 'plainText', 'body', 'content');
-      if (!isContentSectionId(rawSec)) {
-        errorMessage = `অবৈধ সেকশন ID "${rawSec}"।`;
+      if (!resolvedSub && !isContentSectionId(rawSec)) {
+        errorMessage = `অবৈধ subjectId/sectionId "${rawSub}"।`;
+      } else if (!category) {
+        errorMessage = 'অবৈধ contentCategory (dhara, question_answer, drafting, problem_solution)।';
       } else if (!titleBn || !contentText) {
         errorMessage = 'titleBn এবং contentText উভয় ফিল্ড আবশ্যক।';
       } else {
-        fingerprint = normalizeText(`mat_${rawSec}_${titleBn}`);
-        summaryLabel = titleBn;
+        const effSubject = resolvedSub || (isCanonicalLawSubjectId(rawSec) ? rawSec : 'sub_cpc');
+        fingerprint = normalizeText(`mat_${effSubject}_${titleBn}`);
+        summaryLabel = `${effSubject} · ${titleBn}`;
         normalizedRecord = {
-          sectionId: rawSec,
+          sectionId: effSubject,
+          subjectId: effSubject,
+          contentCategory: category,
           chapterTitleEn: getCell(row, 'chapterTitleEn', 'chapterId'),
           topicTitleEn: getCell(row, 'topicTitleEn', 'topicId'),
           titleBn,
@@ -470,9 +617,77 @@ export function previewMasterCsvImport(params: {
           published: parseBooleanCell(getCell(row, 'published'), true)
         };
       }
-    } else if (targetType === 'drafting_items') {
-      if (sectionId !== 'sec_drafting') {
-        errorMessage = 'Drafting CSV শুধুমাত্র sec_drafting সেকশনের জন্য অনুমোদিত।';
+    } else if (targetType === 'question_answer' || targetType === 'written_questions') {
+      const rawSub = getCell(row, 'subjectId', 'sectionId', 'subject');
+      const resolvedSub = resolveCanonicalSubjectFromCell(rawSub, sectionId);
+      const category = normalizeContentCategory(getCell(row, 'contentCategory', 'category'), 'question_answer');
+      const titleBn = getCell(row, 'titleBn', 'title_bn');
+      const promptBn = getCell(row, 'promptBn', 'prompt_bn', 'questionBn', 'question') || titleBn;
+      const modelAnswerBn = getCell(row, 'modelAnswerBn', 'modelAnswer_bn', 'answerBn', 'answer');
+      if (!resolvedSub) {
+        errorMessage = `অবৈধ subjectId "${rawSub}" (৭টি মূল আইন বিষয়ের একটি হতে হবে)।`;
+      } else if (!category) {
+        errorMessage = 'অবৈধ contentCategory।';
+      } else if (!titleBn || !modelAnswerBn) {
+        errorMessage = 'titleBn এবং modelAnswerBn উভয় ফিল্ড আবশ্যক।';
+      } else {
+        fingerprint = normalizeText(`written_${resolvedSub}_${titleBn}`);
+        summaryLabel = `${resolvedSub} · ${titleBn}`;
+        const rawMarks = Number.parseInt(getCell(row, 'maxMarks') || '15', 10);
+        normalizedRecord = {
+          subjectId: resolvedSub,
+          contentCategory: category,
+          titleBn,
+          titleEn: getCell(row, 'titleEn', 'title_en') || titleBn,
+          promptBn,
+          promptEn: getCell(row, 'promptEn', 'prompt_en', 'questionEn') || promptBn,
+          modelAnswerBn,
+          modelAnswerEn: getCell(row, 'modelAnswerEn', 'modelAnswer_en') || modelAnswerBn,
+          statutoryReference: getCell(row, 'statutoryReference', 'legalReference'),
+          maxMarks: Number.isFinite(rawMarks) && rawMarks > 0 ? Math.min(100, rawMarks) : 15,
+          published: parseBooleanCell(getCell(row, 'published'), true)
+        };
+      }
+    } else if (targetType === 'viva_questions') {
+      const rawSub = getCell(row, 'subjectId', 'sectionId', 'subject');
+      const resolvedSub = resolveCanonicalSubjectFromCell(rawSub, sectionId);
+      const category = normalizeContentCategory(getCell(row, 'contentCategory', 'category'), 'question_answer');
+      const questionBn = getCell(row, 'questionBn', 'question_bn', 'titleBn');
+      const modelAnswerBn = getCell(row, 'modelAnswerBn', 'modelAnswer_bn', 'answerBn');
+      if (!resolvedSub) {
+        errorMessage = `অবৈধ subjectId "${rawSub}" (৭টি মূল আইন বিষয়ের একটি হতে হবে)।`;
+      } else if (!category) {
+        errorMessage = 'অবৈধ contentCategory।';
+      } else if (!questionBn || !modelAnswerBn) {
+        errorMessage = 'questionBn এবং modelAnswerBn উভয় ফিল্ড আবশ্যক।';
+      } else {
+        fingerprint = normalizeText(`viva_${resolvedSub}_${questionBn}`);
+        summaryLabel = `${resolvedSub} · ${questionBn.slice(0, 60)}`;
+        normalizedRecord = {
+          subjectId: resolvedSub,
+          contentCategory: category,
+          relatedWrittenId: getCell(row, 'relatedWrittenId') || null,
+          questionBn,
+          questionEn: getCell(row, 'questionEn', 'question_en') || questionBn,
+          modelAnswerBn,
+          modelAnswerEn: getCell(row, 'modelAnswerEn', 'modelAnswer_en') || modelAnswerBn,
+          statutoryReference: getCell(row, 'statutoryReference', 'legalReference'),
+          examinerTipBn: getCell(row, 'examinerTipBn', 'tipBn'),
+          examinerTipEn: getCell(row, 'examinerTipEn', 'tipEn'),
+          published: parseBooleanCell(getCell(row, 'published'), true)
+        };
+      }
+    } else if (targetType === 'drafting' || targetType === 'drafting_items') {
+      const rawSub = getCell(row, 'subjectId', 'relatedSubjectId');
+      const resolvedSub = rawSub
+        ? resolveCanonicalSubjectFromCell(rawSub, sectionId)
+        : isCanonicalLawSubjectId(sectionId)
+        ? sectionId
+        : 'sub_cpc';
+      if (rawSub && !resolvedSub) {
+        errorMessage = `অবৈধ subjectId "${rawSub}" (৭টি মূল আইন বিষয়ের একটি হতে হবে)।`;
+      } else if (targetType === 'drafting_items' && sectionId !== 'sec_drafting' && !isCanonicalLawSubjectId(sectionId)) {
+        errorMessage = 'Drafting CSV শুধুমাত্র ৭টি আইন বিষয় বা sec_drafting সেকশনের জন্য অনুমোদিত।';
       } else {
         const category = normalizeDraftingCategory(getCell(row, 'category'));
         const titleBn = getCell(row, 'titleBn', 'title_bn');
@@ -482,10 +697,13 @@ export function previewMasterCsvImport(params: {
         } else if (!titleBn || !templateTextBn) {
           errorMessage = 'titleBn এবং templateTextBn আবশ্যক।';
         } else {
+          const effSubject = resolvedSub || 'sub_cpc';
           fingerprint = normalizeText(`draft_${category}_${titleBn}`);
-          summaryLabel = `${category}: ${titleBn}`;
+          summaryLabel = `${effSubject} · ${category}: ${titleBn}`;
           normalizedRecord = {
-            sectionId: 'sec_drafting',
+            sectionId: isCanonicalLawSubjectId(sectionId) ? effSubject : 'sec_drafting',
+            subjectId: effSubject,
+            contentCategory: 'drafting' as ContentCategoryKey,
             category,
             titleBn,
             titleEn: getCell(row, 'titleEn', 'title_en') || titleBn,
@@ -500,22 +718,31 @@ export function previewMasterCsvImport(params: {
           };
         }
       }
-    } else if (targetType === 'problem_solutions') {
-      if (sectionId !== 'sec_problem_solution') {
-        errorMessage = 'Problem Solution CSV শুধুমাত্র sec_problem_solution সেকশনের জন্য অনুমোদিত।';
+    } else if (targetType === 'problem_solution' || targetType === 'problem_solutions') {
+      const rawSub = getCell(row, 'subjectId', 'relatedSubjectId');
+      const resolvedSub = rawSub
+        ? resolveCanonicalSubjectFromCell(rawSub, sectionId)
+        : isCanonicalLawSubjectId(sectionId)
+        ? sectionId
+        : null;
+      if (rawSub && !resolvedSub) {
+        errorMessage = `অবৈধ subjectId / relatedSubjectId "${rawSub}" (সঠিক আইন বিষয় দিন)।`;
+      } else if (
+        targetType === 'problem_solutions' &&
+        sectionId !== 'sec_problem_solution' &&
+        !isCanonicalLawSubjectId(sectionId)
+      ) {
+        errorMessage = 'Problem Solution CSV শুধুমাত্র ৭টি আইন বিষয় বা sec_problem_solution সেকশনের জন্য অনুমোদিত।';
       } else {
         const titleBn = getCell(row, 'titleBn', 'title_bn');
         const scenarioBn = getCell(row, 'scenarioBn');
         const modelAnswerBn = getCell(row, 'modelAnswerBn');
-        const relSub = getCell(row, 'relatedSubjectId');
-        const resolvedSub = relSub ? resolveCanonicalPreviousYearSubject(relSub, INITIAL_SUBJECTS) : null;
-        if (relSub && !resolvedSub) {
-          errorMessage = `অবৈধ relatedSubjectId "${relSub}" (সঠিক আইন বিষয় দিন)।`;
-        } else if (!titleBn || !scenarioBn || !modelAnswerBn) {
+        if (!titleBn || !scenarioBn || !modelAnswerBn) {
           errorMessage = 'titleBn, scenarioBn এবং modelAnswerBn আবশ্যক।';
         } else {
+          const effSubject = resolvedSub || 'sub_cpc';
           fingerprint = normalizeText(`prob_${titleBn}_${scenarioBn.slice(0, 60)}`);
-          summaryLabel = titleBn;
+          summaryLabel = `${effSubject} · ${titleBn}`;
           const stepsBn = getCell(row, 'reasoningStepsBn')
             .split(/\||\n/)
             .map(s => s.trim())
@@ -525,8 +752,10 @@ export function previewMasterCsvImport(params: {
             .map(s => s.trim())
             .filter(Boolean);
           normalizedRecord = {
-            sectionId: 'sec_problem_solution',
-            ...(resolvedSub ? { relatedSubjectId: resolvedSub.subjectId } : {}),
+            sectionId: isCanonicalLawSubjectId(sectionId) ? effSubject : 'sec_problem_solution',
+            subjectId: effSubject,
+            contentCategory: 'problem_solution' as ContentCategoryKey,
+            relatedSubjectId: effSubject,
             titleBn,
             titleEn: getCell(row, 'titleEn') || titleBn,
             scenarioBn,

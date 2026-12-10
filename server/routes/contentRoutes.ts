@@ -3,38 +3,45 @@ import type { Express, NextFunction, Request, Response } from 'express';
 import type { Firestore } from 'firebase-admin/firestore';
 import {
   ALL_TOP_LEVEL_SECTIONS,
+  CANONICAL_LAW_SUBJECT_SECTIONS,
+  CONTENT_CATEGORIES,
   isCanonicalLawSubjectId,
-  isContentSectionId
+  isContentCategoryKey,
+  isContentSectionId,
+  resolveEffectiveSubjectAndCategory
 } from '../../src/data/contentSections.ts';
 import type {
   AuditLog,
+  CanonicalSubjectId,
+  ContentCategoryKey,
   ContentChapter,
   ContentSectionId,
   ContentTopic,
+  ContentTrashAuditEntry,
   CsvImportLog,
   CsvImportTargetType,
   DraftingItem,
   MaterialBookmark,
   MaterialReadingProgress,
-  PdfProcessingJob,
   PreviousYearQuestion,
   ProblemSolutionItem,
   ServerQuestion,
   StudyMaterial,
-  StudyMaterialBlock
+  StudyMaterialBlock,
+  TrashEntityType,
+  VivaQuestion,
+  WrittenQuestion
 } from '../../src/types/index.ts';
 import { normalizeText } from '../../src/utils/csvParser.ts';
 import {
+  buildCsvExport,
   getCsvSampleTemplate,
   previewMasterCsvImport
 } from '../../src/utils/masterCsvParser.ts';
 import {
   buildBlocksFromPlainTextLines,
-  deriveJobStatusFromExtraction,
-  extractPdfStudyMaterial,
-  renderStudyMaterialBlocksToHtml,
-  validateUploadedPdfFile
-} from '../services/pdfOcrService.ts';
+  renderStudyMaterialBlocksToHtml
+} from '../../src/utils/studyMaterialFormatter.ts';
 import {
   getAllQuestionsAuthoritative,
   invalidateQuestionBankCache,
@@ -68,10 +75,6 @@ interface AuthedReq extends Request {
   };
 }
 
-/**
- * Strictly strips any internal PDF processing job references or source file hints
- * so students ONLY ever receive web-based HTML/text blocks and NEVER any raw PDF URL.
- */
 export function sanitizeStudyMaterialForStudent(m: StudyMaterial): Omit<StudyMaterial, 'pdfJobId'> {
   const { pdfJobId: _omit, ...rest } = m;
   return {
@@ -166,17 +169,25 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
   } = deps;
 
   // ---------------------------------------------------------
-  // 1. 9 TOP-LEVEL CONTENT SECTIONS (PUBLIC READ)
+  // 1. 7 CANONICAL SUBJECTS x 4 CATEGORIES HIERARCHY (PUBLIC READ)
   // ---------------------------------------------------------
   app.get('/api/sections', async (_req, res) => {
     try {
       const useFs = useFirestore();
-      const [chapters, topics, materials] = await Promise.all([
+      const [chapters, topics, materials, writtenQs, drafting, problems, vivaQs] = await Promise.all([
         listCollectionDocs<ContentChapter>('contentChapters', mirror.contentChapters, db, useFs),
         listCollectionDocs<ContentTopic>('contentTopics', mirror.contentTopics, db, useFs),
-        listCollectionDocs<StudyMaterial>('studyMaterials', mirror.studyMaterials, db, useFs)
+        listCollectionDocs<StudyMaterial>('studyMaterials', mirror.studyMaterials, db, useFs),
+        listCollectionDocs<WrittenQuestion>('writtenQuestions', mirror.writtenQuestions, db, useFs),
+        listCollectionDocs<DraftingItem>('draftingItems', mirror.draftingItems, db, useFs),
+        listCollectionDocs<ProblemSolutionItem>('problemSolutions', mirror.problemSolutions, db, useFs),
+        listCollectionDocs<VivaQuestion>('vivaQuestions', mirror.vivaQuestions, db, useFs)
       ]);
-      const publishedMaterials = materials.filter(m => m.published && m.approvedByAdmin);
+      const activeMaterials = materials.filter(m => !m.isDeleted && m.published && m.approvedByAdmin);
+      const activeWritten = writtenQs.filter(w => !w.isDeleted && w.published);
+      const activeDrafting = drafting.filter(d => !d.isDeleted && d.published);
+      const activeProblems = problems.filter(p => !p.isDeleted && p.published);
+      const activeViva = vivaQs.filter(v => !v.isDeleted && v.published);
       const publishedChapters = chapters.filter(c => c.published);
       const publishedTopics = topics.filter(t => t.published);
 
@@ -184,10 +195,39 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
         ...sec,
         chapterCount: publishedChapters.filter(c => c.sectionId === sec.id).length,
         topicCount: publishedTopics.filter(t => t.sectionId === sec.id).length,
-        materialCount: publishedMaterials.filter(m => m.sectionId === sec.id).length
+        materialCount: activeMaterials.filter(m => m.sectionId === sec.id || m.subjectId === sec.id).length
       }));
 
-      return res.json({ sections });
+      const subjectsHierarchy = CANONICAL_LAW_SUBJECT_SECTIONS.map(sec => {
+        const subId = sec.id as CanonicalSubjectId;
+        return {
+          ...sec,
+          subjectId: subId,
+          categories: {
+            dhara: activeMaterials.filter(
+              m =>
+                resolveEffectiveSubjectAndCategory(m).subjectId === subId &&
+                resolveEffectiveSubjectAndCategory(m).contentCategory === 'dhara'
+            ).length,
+            question_answer:
+              activeWritten.filter(w => w.subjectId === subId).length +
+              activeMaterials.filter(
+                m =>
+                  resolveEffectiveSubjectAndCategory(m).subjectId === subId &&
+                  resolveEffectiveSubjectAndCategory(m).contentCategory === 'question_answer'
+              ).length,
+            drafting: activeDrafting.filter(
+              d => resolveEffectiveSubjectAndCategory(d).subjectId === subId
+            ).length,
+            problem_solution: activeProblems.filter(
+              p => resolveEffectiveSubjectAndCategory(p).subjectId === subId
+            ).length
+          },
+          vivaCount: activeViva.filter(v => v.subjectId === subId).length
+        };
+      });
+
+      return res.json({ sections, subjectsHierarchy, categoriesMeta: CONTENT_CATEGORIES });
     } catch (err) {
       return sendRouteError(res, 'GET /api/sections', err);
     }
@@ -200,12 +240,20 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
     try {
       const useFs = useFirestore();
       const sectionId = typeof req.query.sectionId === 'string' ? req.query.sectionId.trim() : '';
+      const subjectId = typeof req.query.subjectId === 'string' ? req.query.subjectId.trim() : '';
+      const contentCategory = typeof req.query.contentCategory === 'string' ? req.query.contentCategory.trim() : '';
       const chapterId = typeof req.query.chapterId === 'string' ? req.query.chapterId.trim() : '';
       const topicId = typeof req.query.topicId === 'string' ? req.query.topicId.trim() : '';
       const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
 
       if (sectionId && sectionId !== 'all' && !isContentSectionId(sectionId)) {
         return res.status(400).json({ error: 'INVALID_SECTION_ID', message: 'Invalid content section.' });
+      }
+      if (subjectId && subjectId !== 'all' && !isCanonicalLawSubjectId(subjectId)) {
+        return res.status(400).json({ error: 'INVALID_SUBJECT_ID', message: 'Invalid subjectId.' });
+      }
+      if (contentCategory && contentCategory !== 'all' && !isContentCategoryKey(contentCategory)) {
+        return res.status(400).json({ error: 'INVALID_CATEGORY', message: 'Invalid contentCategory.' });
       }
 
       const [allChapters, allTopics, allMaterials] = await Promise.all([
@@ -214,28 +262,31 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
         listCollectionDocs<StudyMaterial>('studyMaterials', mirror.studyMaterials, db, useFs)
       ]);
 
+      const effectiveSecFilter = subjectId && subjectId !== 'all' ? subjectId : sectionId;
       const chapters = allChapters
-        .filter(c => c.published && (!sectionId || sectionId === 'all' || c.sectionId === sectionId))
+        .filter(c => c.published && (!effectiveSecFilter || effectiveSecFilter === 'all' || c.sectionId === effectiveSecFilter))
         .sort((a, b) => a.displayOrder - b.displayOrder);
       const topics = allTopics
         .filter(
           t =>
             t.published &&
-            (!sectionId || sectionId === 'all' || t.sectionId === sectionId) &&
+            (!effectiveSecFilter || effectiveSecFilter === 'all' || t.sectionId === effectiveSecFilter) &&
             (!chapterId || t.chapterId === chapterId)
         )
         .sort((a, b) => a.displayOrder - b.displayOrder);
 
-      let materials = allMaterials.filter(m => m.published && m.approvedByAdmin);
+      let materials = allMaterials.filter(m => !m.isDeleted && m.published && m.approvedByAdmin);
       if (sectionId && sectionId !== 'all') {
-        materials = materials.filter(m => m.sectionId === sectionId);
+        materials = materials.filter(m => m.sectionId === sectionId || m.subjectId === sectionId);
       }
-      if (chapterId) {
-        materials = materials.filter(m => m.chapterId === chapterId);
+      if (subjectId && subjectId !== 'all') {
+        materials = materials.filter(m => resolveEffectiveSubjectAndCategory(m).subjectId === subjectId);
       }
-      if (topicId) {
-        materials = materials.filter(m => m.topicId === topicId);
+      if (contentCategory && contentCategory !== 'all') {
+        materials = materials.filter(m => resolveEffectiveSubjectAndCategory(m).contentCategory === contentCategory);
       }
+      if (chapterId) materials = materials.filter(m => m.chapterId === chapterId);
+      if (topicId) materials = materials.filter(m => m.topicId === topicId);
       if (search) {
         materials = materials.filter(
           m =>
@@ -293,7 +344,7 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
         useFs
       );
       const item = materials.find(m => m.id === id);
-      if (!item || !item.published || !item.approvedByAdmin) {
+      if (!item || item.isDeleted || !item.published || !item.approvedByAdmin) {
         return res.status(404).json({ error: 'MATERIAL_NOT_FOUND', message: 'Study material not found.' });
       }
       return res.json({ material: sanitizeStudyMaterialForStudent(item) });
@@ -313,7 +364,7 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
         db,
         useFs
       );
-      const target = materials.find(m => m.id === materialId && m.published && m.approvedByAdmin);
+      const target = materials.find(m => m.id === materialId && !m.isDeleted && m.published && m.approvedByAdmin);
       if (!target) {
         return res.status(404).json({ error: 'MATERIAL_NOT_FOUND', message: 'Study material not found.' });
       }
@@ -382,16 +433,20 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
   });
 
   // ---------------------------------------------------------
-  // 3. DEDICATED DRAFTING & PROBLEM SOLUTION PUBLIC/STUDENT APIS
+  // 3. DRAFTING & PROBLEM SOLUTION PUBLIC/STUDENT APIS
   // ---------------------------------------------------------
   app.get('/api/drafting', async (req, res) => {
     try {
       const useFs = useFirestore();
       const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
+      const subjectId = typeof req.query.subjectId === 'string' ? req.query.subjectId.trim() : '';
       const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
       let items = (
         await listCollectionDocs<DraftingItem>('draftingItems', mirror.draftingItems, db, useFs)
-      ).filter(d => d.published);
+      ).filter(d => !d.isDeleted && d.published);
+      if (subjectId && subjectId !== 'all') {
+        items = items.filter(d => resolveEffectiveSubjectAndCategory(d).subjectId === subjectId);
+      }
       if (category && category !== 'all') {
         items = items.filter(d => d.category === category);
       }
@@ -414,13 +469,20 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
   app.get('/api/problem-solutions', async (req, res) => {
     try {
       const useFs = useFirestore();
-      const subjectFilter = typeof req.query.relatedSubjectId === 'string' ? req.query.relatedSubjectId.trim() : '';
+      const subjectFilter =
+        typeof req.query.relatedSubjectId === 'string'
+          ? req.query.relatedSubjectId.trim()
+          : typeof req.query.subjectId === 'string'
+          ? req.query.subjectId.trim()
+          : '';
       const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
       let items = (
         await listCollectionDocs<ProblemSolutionItem>('problemSolutions', mirror.problemSolutions, db, useFs)
-      ).filter(p => p.published);
+      ).filter(p => !p.isDeleted && p.published);
       if (subjectFilter && subjectFilter !== 'all') {
-        items = items.filter(p => p.relatedSubjectId === subjectFilter);
+        items = items.filter(
+          p => p.relatedSubjectId === subjectFilter || resolveEffectiveSubjectAndCategory(p).subjectId === subjectFilter
+        );
       }
       if (search) {
         items = items.filter(
@@ -439,24 +501,14 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
   });
 
   // ---------------------------------------------------------
-  // 4. OWNER ADMIN: TAXONOMY (CHAPTERS & TOPICS ACROSS 9 SECTIONS)
+  // 4. OWNER ADMIN: TAXONOMY (CHAPTERS & TOPICS)
   // ---------------------------------------------------------
   app.get('/api/admin/chapters', requireFirebaseAuth, requireOwnerAdmin, async (req, res) => {
     try {
       const useFs = useFirestore();
       const sectionId = typeof req.query.sectionId === 'string' ? req.query.sectionId.trim() : '';
-      let chapters = await listCollectionDocs<ContentChapter>(
-        'contentChapters',
-        mirror.contentChapters,
-        db,
-        useFs
-      );
-      let topics = await listCollectionDocs<ContentTopic>(
-        'contentTopics',
-        mirror.contentTopics,
-        db,
-        useFs
-      );
+      let chapters = await listCollectionDocs<ContentChapter>('contentChapters', mirror.contentChapters, db, useFs);
+      let topics = await listCollectionDocs<ContentTopic>('contentTopics', mirror.contentTopics, db, useFs);
       if (sectionId && sectionId !== 'all') {
         chapters = chapters.filter(c => c.sectionId === sectionId);
         topics = topics.filter(t => t.sectionId === sectionId);
@@ -509,13 +561,7 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
   app.delete('/api/admin/chapters/:id', requireFirebaseAuth, requireOwnerAdmin, async (req, res) => {
     try {
       const id = decodeURIComponent(String(req.params.id || '')).trim();
-      const deleted = await deleteCollectionDoc(
-        'contentChapters',
-        id,
-        mirror.contentChapters,
-        db,
-        useFirestore()
-      );
+      const deleted = await deleteCollectionDoc('contentChapters', id, mirror.contentChapters, db, useFirestore());
       return res.json({ success: true, deleted });
     } catch (err) {
       return sendRouteError(res, 'DELETE /api/admin/chapters/:id', err);
@@ -564,13 +610,7 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
   app.delete('/api/admin/topics/:id', requireFirebaseAuth, requireOwnerAdmin, async (req, res) => {
     try {
       const id = decodeURIComponent(String(req.params.id || '')).trim();
-      const deleted = await deleteCollectionDoc(
-        'contentTopics',
-        id,
-        mirror.contentTopics,
-        db,
-        useFirestore()
-      );
+      const deleted = await deleteCollectionDoc('contentTopics', id, mirror.contentTopics, db, useFirestore());
       return res.json({ success: true, deleted });
     } catch (err) {
       return sendRouteError(res, 'DELETE /api/admin/topics/:id', err);
@@ -578,216 +618,39 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
   });
 
   // ---------------------------------------------------------
-  // 5. OWNER ADMIN: PDF UPLOAD, FAITHFUL DIGITAL/OCR EXTRACTION & APPROVAL
+  // 5. OWNER ADMIN: STUDY MATERIALS (PURE WEB/CSV — NO PDF UPLOAD/OCR)
   // ---------------------------------------------------------
   app.get('/api/admin/materials', requireFirebaseAuth, requireOwnerAdmin, async (req, res) => {
     try {
       const useFs = useFirestore();
       const sectionId = typeof req.query.sectionId === 'string' ? req.query.sectionId.trim() : '';
-      let [materials, jobs] = await Promise.all([
-        listCollectionDocs<StudyMaterial>('studyMaterials', mirror.studyMaterials, db, useFs),
-        listCollectionDocs<PdfProcessingJob>('pdfJobs', mirror.pdfJobs, db, useFs)
-      ]);
+      const subjectId = typeof req.query.subjectId === 'string' ? req.query.subjectId.trim() : '';
+      const contentCategory = typeof req.query.contentCategory === 'string' ? req.query.contentCategory.trim() : '';
+      const includeDeleted = req.query.includeDeleted === '1';
+
+      let materials = await listCollectionDocs<StudyMaterial>('studyMaterials', mirror.studyMaterials, db, useFs);
+      if (!includeDeleted) materials = materials.filter(m => !m.isDeleted);
       if (sectionId && sectionId !== 'all') {
-        materials = materials.filter(m => m.sectionId === sectionId);
+        materials = materials.filter(m => m.sectionId === sectionId || m.subjectId === sectionId);
+      }
+      if (subjectId && subjectId !== 'all') {
+        materials = materials.filter(m => resolveEffectiveSubjectAndCategory(m).subjectId === subjectId);
+      }
+      if (contentCategory && contentCategory !== 'all') {
+        materials = materials.filter(m => resolveEffectiveSubjectAndCategory(m).contentCategory === contentCategory);
       }
       materials.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
-      jobs.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
-      return res.json({ materials, jobs });
+      return res.json({ materials });
     } catch (err) {
       return sendRouteError(res, 'GET /api/admin/materials', err);
     }
   });
 
-  app.get('/api/admin/pdf-jobs', requireFirebaseAuth, requireOwnerAdmin, async (_req, res) => {
-    try {
-      const jobs = await listCollectionDocs<PdfProcessingJob>(
-        'pdfJobs',
-        mirror.pdfJobs,
-        db,
-        useFirestore()
-      );
-      jobs.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
-      return res.json({ jobs });
-    } catch (err) {
-      return sendRouteError(res, 'GET /api/admin/pdf-jobs', err);
-    }
-  });
-
-  app.post(
-    '/api/admin/materials/upload-pdf',
-    express.json({ limit: '30mb' }),
-    requireFirebaseAuth,
-    requireOwnerAdmin,
-    async (req: AuthedReq, res) => {
-      const useFs = useFirestore();
-      const nowMs = Date.now();
-      const nowIso = new Date(nowMs).toISOString();
-      const body = req.body || {};
-      const fileName = String(body.fileName || 'uploaded.pdf').trim().slice(0, 200);
-      const mimeType = String(body.mimeType || 'application/pdf').trim().slice(0, 100);
-      const rawBase64 = String(body.base64Data || '').replace(/^data:[^;]+;base64,/, '').trim();
-      const sectionId = String(body.sectionId || '').trim();
-
-      if (!isContentSectionId(sectionId)) {
-        return res.status(400).json({
-          error: 'INVALID_SECTION_ID',
-          message: 'দয়া করে ৯টি অনুমোদিত সেকশনের একটি নির্বাচন করুন।'
-        });
-      }
-
-      if (!rawBase64) {
-        return res.status(400).json({
-          error: 'EMPTY_PDF_DATA',
-          message: 'PDF ফাইলের ডেটা পাওয়া যায়নি।'
-        });
-      }
-
-      const buffer = Buffer.from(rawBase64, 'base64');
-      const validation = validateUploadedPdfFile({ fileName, mimeType, buffer });
-      const jobId = `pdfjob_${nowMs}_${Math.random().toString(36).slice(2, 7)}`;
-
-      if (!validation.valid) {
-        const failedJob: PdfProcessingJob = {
-          id: jobId,
-          fileName,
-          mimeType,
-          byteSize: buffer.length,
-          status: 'failed',
-          pageCount: 0,
-          digitalPages: 0,
-          ocrPages: 0,
-          averageConfidence: 0,
-          lowConfidencePages: [],
-          errorMessage: validation.message,
-          sectionId,
-          createdBy: req.authUser!.email || req.authUser!.uid,
-          createdAt: nowIso,
-          updatedAt: nowIso
-        };
-        await saveCollectionDoc('pdfJobs', failedJob, mirror.pdfJobs, db, useFs);
-        return res.status(400).json({
-          error: validation.code || 'INVALID_PDF',
-          message: validation.message,
-          job: failedJob
-        });
-      }
-
-      try {
-        const extraction = await extractPdfStudyMaterial(buffer, {
-          ocrLanguage: typeof body.ocrLanguage === 'string' && body.ocrLanguage.trim() ? body.ocrLanguage.trim() : 'ben+eng'
-        });
-
-        const materialId = `mat_${nowMs}_${Math.random().toString(36).slice(2, 7)}`;
-        const defaultTitle = fileName.replace(/\.pdf$/i, '').slice(0, 200);
-        const titleBn = String(body.titleBn || defaultTitle).trim().slice(0, 240) || defaultTitle;
-        const titleEn = String(body.titleEn || titleBn).trim().slice(0, 240) || titleBn;
-
-        const job: PdfProcessingJob = {
-          id: jobId,
-          fileName,
-          mimeType,
-          byteSize: buffer.length,
-          status: deriveJobStatusFromExtraction(extraction),
-          pageCount: extraction.pageCount,
-          digitalPages: extraction.digitalPages,
-          ocrPages: extraction.ocrPages,
-          averageConfidence: extraction.averageConfidence,
-          lowConfidencePages: extraction.lowConfidencePages,
-          ...(extraction.warnings.length > 0 ? { errorMessage: extraction.warnings.join(' | ') } : {}),
-          materialId,
-          sectionId,
-          chapterId: typeof body.chapterId === 'string' && body.chapterId.trim() ? body.chapterId.trim() : undefined,
-          topicId: typeof body.topicId === 'string' && body.topicId.trim() ? body.topicId.trim() : undefined,
-          createdBy: req.authUser!.email || req.authUser!.uid,
-          createdAt: nowIso,
-          updatedAt: nowIso
-        };
-
-        const material: StudyMaterial = {
-          id: materialId,
-          sectionId,
-          chapterId: job.chapterId,
-          topicId: job.topicId,
-          titleBn,
-          titleEn,
-          summaryBn: typeof body.summaryBn === 'string' ? body.summaryBn.trim().slice(0, 600) : '',
-          summaryEn: typeof body.summaryEn === 'string' ? body.summaryEn.trim().slice(0, 600) : '',
-          contentHtml: extraction.contentHtml,
-          plainText: extraction.plainText,
-          blocks: extraction.blocks,
-          sourceFileName: fileName,
-          pageCount: extraction.pageCount,
-          extractionMethod: extraction.extractionMethod,
-          ocrLanguage: extraction.ocrLanguage,
-          averageConfidence: extraction.averageConfidence,
-          lowConfidencePages: extraction.lowConfidencePages,
-          needsManualReview: extraction.needsManualReview,
-          approvedByAdmin: false, // Explicit Admin review & approval required before publishing
-          published: false,
-          pdfJobId: job.id,
-          createdAt: nowIso,
-          updatedAt: nowIso
-        };
-
-        await Promise.all([
-          saveCollectionDoc('pdfJobs', job, mirror.pdfJobs, db, useFs),
-          saveCollectionDoc('studyMaterials', material, mirror.studyMaterials, db, useFs),
-          appendAuditLog(
-            {
-              id: `log_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
-              userId: req.authUser!.uid,
-              userName: req.authUser!.email || 'Owner Admin',
-              action: 'PDF_MATERIAL_EXTRACTED',
-              details: `Extracted PDF "${fileName}" (${extraction.extractionMethod}, ${extraction.pageCount} pages, avg confidence ${extraction.averageConfidence}%)`,
-              timestamp: nowIso
-            },
-            mirror,
-            db,
-            useFs
-          )
-        ]);
-
-        return res.json({
-          success: true,
-          job,
-          material,
-          warnings: extraction.warnings
-        });
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'PDF extraction failed.';
-        const failedJob: PdfProcessingJob = {
-          id: jobId,
-          fileName,
-          mimeType,
-          byteSize: buffer.length,
-          status: 'failed',
-          pageCount: 0,
-          digitalPages: 0,
-          ocrPages: 0,
-          averageConfidence: 0,
-          lowConfidencePages: [],
-          errorMessage: msg,
-          sectionId,
-          createdBy: req.authUser!.email || req.authUser!.uid,
-          createdAt: nowIso,
-          updatedAt: nowIso
-        };
-        await saveCollectionDoc('pdfJobs', failedJob, mirror.pdfJobs, db, useFs);
-        return res.status(422).json({
-          error: 'PDF_EXTRACTION_FAILED',
-          message: `PDF প্রক্রিয়াকরণ ব্যর্থ হয়েছে: ${msg}`,
-          job: failedJob
-        });
-      }
-    }
-  );
-
   app.post('/api/admin/materials', requireFirebaseAuth, requireOwnerAdmin, async (req: AuthedReq, res) => {
     try {
       const useFs = useFirestore();
       const body = req.body || {};
-      const sectionId = String(body.sectionId || '').trim();
+      const sectionId = String(body.subjectId || body.sectionId || '').trim();
       const titleBn = String(body.titleBn || body.titleEn || '').trim().slice(0, 240);
       const titleEn = String(body.titleEn || body.titleBn || '').trim().slice(0, 240);
       const plainText = String(body.plainText || '').trim();
@@ -816,12 +679,19 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
           : buildBlocksFromPlainTextLines(plainText, 1, 'digital', 100);
 
       const contentHtml = renderStudyMaterialBlocksToHtml(blocks);
-      const approvedByAdmin = body.approvedByAdmin !== undefined ? Boolean(body.approvedByAdmin) : Boolean(existing?.approvedByAdmin);
-      const published = approvedByAdmin && Boolean(body.published);
+      const approvedByAdmin = body.approvedByAdmin !== undefined ? Boolean(body.approvedByAdmin) : body.published !== false;
+      const published = approvedByAdmin && body.published !== false;
+      const rawCategory = String(body.contentCategory || existing?.contentCategory || 'dhara').trim();
+      const contentCategory: ContentCategoryKey = isContentCategoryKey(rawCategory) ? rawCategory : 'dhara';
+      const subjectId: CanonicalSubjectId = isCanonicalLawSubjectId(sectionId)
+        ? sectionId
+        : existing?.subjectId || 'sub_cpc';
 
       const material: StudyMaterial = {
         id,
         sectionId,
+        subjectId,
+        contentCategory,
         chapterId: typeof body.chapterId === 'string' && body.chapterId.trim() ? body.chapterId.trim() : existing?.chapterId,
         topicId: typeof body.topicId === 'string' && body.topicId.trim() ? body.topicId.trim() : existing?.topicId,
         titleBn,
@@ -834,14 +704,15 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
         sourceFileName: existing?.sourceFileName,
         pageCount: existing?.pageCount || Math.max(1, new Set(blocks.map(b => b.pageNumber)).size),
         extractionMethod: existing?.extractionMethod || 'manual',
-        ocrLanguage: existing?.ocrLanguage,
         averageConfidence: existing?.averageConfidence ?? 100,
         lowConfidencePages: body.needsManualReview === false ? [] : existing?.lowConfidencePages || [],
-        needsManualReview: body.needsManualReview !== undefined ? Boolean(body.needsManualReview) : Boolean(existing?.needsManualReview),
+        needsManualReview: body.needsManualReview !== undefined ? Boolean(body.needsManualReview) : false,
         approvedByAdmin,
         ...(approvedByAdmin ? { approvedAt: existing?.approvedAt || nowIso } : {}),
         published,
-        pdfJobId: existing?.pdfJobId,
+        isDeleted: false,
+        deletedAt: null,
+        deletedBy: null,
         createdAt: existing?.createdAt || nowIso,
         updatedAt: nowIso
       };
@@ -857,12 +728,7 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
     try {
       const useFs = useFirestore();
       const id = decodeURIComponent(String(req.params.id || '')).trim();
-      const materials = await listCollectionDocs<StudyMaterial>(
-        'studyMaterials',
-        mirror.studyMaterials,
-        db,
-        useFs
-      );
+      const materials = await listCollectionDocs<StudyMaterial>('studyMaterials', mirror.studyMaterials, db, useFs);
       const existing = materials.find(m => m.id === id);
       if (!existing) {
         return res.status(404).json({ error: 'MATERIAL_NOT_FOUND', message: 'Study material not found.' });
@@ -878,21 +744,6 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
         updatedAt: nowIso
       };
       await saveCollectionDoc('studyMaterials', updated, mirror.studyMaterials, db, useFs);
-
-      if (existing.pdfJobId) {
-        const jobs = await listCollectionDocs<PdfProcessingJob>('pdfJobs', mirror.pdfJobs, db, useFs);
-        const linkedJob = jobs.find(j => j.id === existing.pdfJobId);
-        if (linkedJob) {
-          await saveCollectionDoc(
-            'pdfJobs',
-            { ...linkedJob, status: 'approved', updatedAt: nowIso },
-            mirror.pdfJobs,
-            db,
-            useFs
-          );
-        }
-      }
-
       await appendAuditLog(
         {
           id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -906,40 +757,65 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
         db,
         useFs
       );
-
       return res.json({ success: true, material: updated });
     } catch (err) {
       return sendRouteError(res, 'POST /api/admin/materials/:id/approve', err);
     }
   });
 
-  app.delete('/api/admin/materials/:id', requireFirebaseAuth, requireOwnerAdmin, async (req, res) => {
+  app.delete('/api/admin/materials/:id', requireFirebaseAuth, requireOwnerAdmin, async (req: AuthedReq, res) => {
     try {
       const id = decodeURIComponent(String(req.params.id || '')).trim();
-      const deleted = await deleteCollectionDoc(
-        'studyMaterials',
-        id,
-        mirror.studyMaterials,
-        db,
-        useFirestore()
+      const permanent = req.query.permanent === 'true';
+      const useFs = useFirestore();
+      const existing = (await listCollectionDocs<StudyMaterial>('studyMaterials', mirror.studyMaterials, db, useFs)).find(
+        m => m.id === id
       );
-      return res.json({ success: true, deleted });
+      if (!existing) {
+        return res.status(404).json({ error: 'NOT_FOUND', message: 'Study material not found.' });
+      }
+      const nowIso = new Date().toISOString();
+      if (permanent) {
+        await deleteCollectionDoc('studyMaterials', id, mirror.studyMaterials, db, useFs);
+      } else {
+        await saveCollectionDoc(
+          'studyMaterials',
+          { ...existing, isDeleted: true, deletedAt: nowIso, deletedBy: req.authUser!.uid, updatedAt: nowIso },
+          mirror.studyMaterials,
+          db,
+          useFs
+        );
+      }
+      const eff = resolveEffectiveSubjectAndCategory(existing);
+      const audit: ContentTrashAuditEntry = {
+        id: `tr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        entityType: 'study_material',
+        entityId: existing.id,
+        subjectId: eff.subjectId,
+        contentCategory: eff.contentCategory,
+        titlePreview: existing.titleBn.slice(0, 120),
+        action: permanent ? 'PERMANENT_DELETE' : 'SOFT_DELETE',
+        actorUid: req.authUser!.uid,
+        actorEmail: req.authUser!.email || '',
+        timestamp: nowIso
+      };
+      await saveCollectionDoc('contentTrashAudit', audit, mirror.contentTrashAudit, db, useFs);
+      return res.json({ success: true, deleted: true, softDeleted: !permanent });
     } catch (err) {
       return sendRouteError(res, 'DELETE /api/admin/materials/:id', err);
     }
   });
 
   // ---------------------------------------------------------
-  // 6. OWNER ADMIN: DEDICATED DRAFTING & PROBLEM SOLUTION CRUD
+  // 6. OWNER ADMIN: DRAFTING & PROBLEM SOLUTION CRUD
   // ---------------------------------------------------------
-  app.get('/api/admin/drafting', requireFirebaseAuth, requireOwnerAdmin, async (_req, res) => {
+  app.get('/api/admin/drafting', requireFirebaseAuth, requireOwnerAdmin, async (req, res) => {
     try {
-      const items = await listCollectionDocs<DraftingItem>(
-        'draftingItems',
-        mirror.draftingItems,
-        db,
-        useFirestore()
-      );
+      const sub = typeof req.query.subjectId === 'string' ? req.query.subjectId.trim() : '';
+      const includeDeleted = req.query.includeDeleted === '1';
+      let items = await listCollectionDocs<DraftingItem>('draftingItems', mirror.draftingItems, db, useFirestore());
+      if (!includeDeleted) items = items.filter(d => !d.isDeleted);
+      if (sub && sub !== 'all') items = items.filter(d => resolveEffectiveSubjectAndCategory(d).subjectId === sub);
       items.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
       return res.json({ items });
     } catch (err) {
@@ -957,6 +833,8 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
       if (!validCats.has(category) || !titleBn || !templateTextBn) {
         return res.status(400).json({ error: 'INVALID_DRAFTING_ITEM', message: 'Valid category, title, and template text are required.' });
       }
+      const rawSub = String(body.subjectId || body.sectionId || '').trim();
+      const subjectId: CanonicalSubjectId = isCanonicalLawSubjectId(rawSub) ? rawSub : 'sub_cpc';
       const useFs = useFirestore();
       const nowIso = new Date().toISOString();
       const id =
@@ -968,7 +846,9 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
       ).find(d => d.id === id);
       const item: DraftingItem = {
         id,
-        sectionId: 'sec_drafting',
+        sectionId: isCanonicalLawSubjectId(rawSub) ? rawSub : 'sec_drafting',
+        subjectId,
+        contentCategory: 'drafting',
         chapterId: typeof body.chapterId === 'string' && body.chapterId.trim() ? body.chapterId.trim() : undefined,
         topicId: typeof body.topicId === 'string' && body.topicId.trim() ? body.topicId.trim() : undefined,
         category,
@@ -982,6 +862,9 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
         explanationEn: String(body.explanationEn || '').trim(),
         statutoryBasis: typeof body.statutoryBasis === 'string' ? body.statutoryBasis.trim() : undefined,
         published: body.published !== false,
+        isDeleted: false,
+        deletedAt: null,
+        deletedBy: null,
         createdAt: existing?.createdAt || nowIso,
         updatedAt: nowIso
       };
@@ -992,24 +875,55 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
     }
   });
 
-  app.delete('/api/admin/drafting/:id', requireFirebaseAuth, requireOwnerAdmin, async (req, res) => {
+  app.delete('/api/admin/drafting/:id', requireFirebaseAuth, requireOwnerAdmin, async (req: AuthedReq, res) => {
     try {
       const id = decodeURIComponent(String(req.params.id || '')).trim();
-      const deleted = await deleteCollectionDoc('draftingItems', id, mirror.draftingItems, db, useFirestore());
-      return res.json({ success: true, deleted });
+      const permanent = req.query.permanent === 'true';
+      const useFs = useFirestore();
+      const existing = (await listCollectionDocs<DraftingItem>('draftingItems', mirror.draftingItems, db, useFs)).find(
+        d => d.id === id
+      );
+      if (!existing) {
+        return res.status(404).json({ error: 'NOT_FOUND', message: 'Drafting item not found.' });
+      }
+      const nowIso = new Date().toISOString();
+      if (permanent) {
+        await deleteCollectionDoc('draftingItems', id, mirror.draftingItems, db, useFs);
+      } else {
+        await saveCollectionDoc(
+          'draftingItems',
+          { ...existing, isDeleted: true, deletedAt: nowIso, deletedBy: req.authUser!.uid, updatedAt: nowIso },
+          mirror.draftingItems,
+          db,
+          useFs
+        );
+      }
+      const audit: ContentTrashAuditEntry = {
+        id: `tr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        entityType: 'drafting_item',
+        entityId: existing.id,
+        subjectId: resolveEffectiveSubjectAndCategory(existing).subjectId,
+        contentCategory: 'drafting',
+        titlePreview: existing.titleBn.slice(0, 120),
+        action: permanent ? 'PERMANENT_DELETE' : 'SOFT_DELETE',
+        actorUid: req.authUser!.uid,
+        actorEmail: req.authUser!.email || '',
+        timestamp: nowIso
+      };
+      await saveCollectionDoc('contentTrashAudit', audit, mirror.contentTrashAudit, db, useFs);
+      return res.json({ success: true, deleted: true, softDeleted: !permanent });
     } catch (err) {
       return sendRouteError(res, 'DELETE /api/admin/drafting/:id', err);
     }
   });
 
-  app.get('/api/admin/problem-solutions', requireFirebaseAuth, requireOwnerAdmin, async (_req, res) => {
+  app.get('/api/admin/problem-solutions', requireFirebaseAuth, requireOwnerAdmin, async (req, res) => {
     try {
-      const items = await listCollectionDocs<ProblemSolutionItem>(
-        'problemSolutions',
-        mirror.problemSolutions,
-        db,
-        useFirestore()
-      );
+      const sub = typeof req.query.subjectId === 'string' ? req.query.subjectId.trim() : '';
+      const includeDeleted = req.query.includeDeleted === '1';
+      let items = await listCollectionDocs<ProblemSolutionItem>('problemSolutions', mirror.problemSolutions, db, useFirestore());
+      if (!includeDeleted) items = items.filter(p => !p.isDeleted);
+      if (sub && sub !== 'all') items = items.filter(p => resolveEffectiveSubjectAndCategory(p).subjectId === sub);
       items.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
       return res.json({ items });
     } catch (err) {
@@ -1026,12 +940,16 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
       if (!titleBn || !scenarioBn || !modelAnswerBn) {
         return res.status(400).json({ error: 'INVALID_PROBLEM_SOLUTION', message: 'Title, scenario, and model answer are required.' });
       }
-      const relatedSub = typeof body.relatedSubjectId === 'string' && body.relatedSubjectId.trim()
-        ? body.relatedSubjectId.trim()
-        : undefined;
+      const relatedSub =
+        typeof body.relatedSubjectId === 'string' && body.relatedSubjectId.trim()
+          ? body.relatedSubjectId.trim()
+          : typeof body.subjectId === 'string' && body.subjectId.trim()
+          ? body.subjectId.trim()
+          : undefined;
       if (relatedSub && !isCanonicalLawSubjectId(relatedSub)) {
         return res.status(400).json({ error: 'INVALID_SUBJECT_ID', message: 'relatedSubjectId must be a valid canonical law subject.' });
       }
+      const subjectId: CanonicalSubjectId = (relatedSub as CanonicalSubjectId) || 'sub_cpc';
       const useFs = useFirestore();
       const nowIso = new Date().toISOString();
       const id =
@@ -1044,23 +962,19 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
 
       const stepsBn = Array.isArray(body.reasoningStepsBn)
         ? body.reasoningStepsBn.map((s: unknown) => String(s || '').trim()).filter(Boolean)
-        : String(body.reasoningStepsBn || '')
-            .split('\n')
-            .map(s => s.trim())
-            .filter(Boolean);
+        : String(body.reasoningStepsBn || '').split('\n').map(s => s.trim()).filter(Boolean);
       const stepsEn = Array.isArray(body.reasoningStepsEn)
         ? body.reasoningStepsEn.map((s: unknown) => String(s || '').trim()).filter(Boolean)
-        : String(body.reasoningStepsEn || '')
-            .split('\n')
-            .map(s => s.trim())
-            .filter(Boolean);
+        : String(body.reasoningStepsEn || '').split('\n').map(s => s.trim()).filter(Boolean);
 
       const item: ProblemSolutionItem = {
         id,
-        sectionId: 'sec_problem_solution',
+        sectionId: relatedSub ? (relatedSub as CanonicalSubjectId) : 'sec_problem_solution',
+        subjectId,
+        contentCategory: 'problem_solution',
         chapterId: typeof body.chapterId === 'string' && body.chapterId.trim() ? body.chapterId.trim() : undefined,
         topicId: typeof body.topicId === 'string' && body.topicId.trim() ? body.topicId.trim() : undefined,
-        relatedSubjectId: relatedSub as ProblemSolutionItem['relatedSubjectId'],
+        relatedSubjectId: subjectId,
         titleBn,
         titleEn: String(body.titleEn || titleBn).trim().slice(0, 200),
         scenarioBn,
@@ -1073,6 +987,9 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
         explanationBn: String(body.explanationBn || '').trim(),
         explanationEn: String(body.explanationEn || '').trim(),
         published: body.published !== false,
+        isDeleted: false,
+        deletedAt: null,
+        deletedBy: null,
         createdAt: existing?.createdAt || nowIso,
         updatedAt: nowIso
       };
@@ -1083,22 +1000,319 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
     }
   });
 
-  app.delete('/api/admin/problem-solutions/:id', requireFirebaseAuth, requireOwnerAdmin, async (req, res) => {
+  app.delete('/api/admin/problem-solutions/:id', requireFirebaseAuth, requireOwnerAdmin, async (req: AuthedReq, res) => {
     try {
       const id = decodeURIComponent(String(req.params.id || '')).trim();
-      const deleted = await deleteCollectionDoc('problemSolutions', id, mirror.problemSolutions, db, useFirestore());
-      return res.json({ success: true, deleted });
+      const permanent = req.query.permanent === 'true';
+      const useFs = useFirestore();
+      const existing = (await listCollectionDocs<ProblemSolutionItem>('problemSolutions', mirror.problemSolutions, db, useFs)).find(
+        p => p.id === id
+      );
+      if (!existing) {
+        return res.status(404).json({ error: 'NOT_FOUND', message: 'Problem solution not found.' });
+      }
+      const nowIso = new Date().toISOString();
+      if (permanent) {
+        await deleteCollectionDoc('problemSolutions', id, mirror.problemSolutions, db, useFs);
+      } else {
+        await saveCollectionDoc(
+          'problemSolutions',
+          { ...existing, isDeleted: true, deletedAt: nowIso, deletedBy: req.authUser!.uid, updatedAt: nowIso },
+          mirror.problemSolutions,
+          db,
+          useFs
+        );
+      }
+      const audit: ContentTrashAuditEntry = {
+        id: `tr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        entityType: 'problem_solution',
+        entityId: existing.id,
+        subjectId: resolveEffectiveSubjectAndCategory(existing).subjectId,
+        contentCategory: 'problem_solution',
+        titlePreview: existing.titleBn.slice(0, 120),
+        action: permanent ? 'PERMANENT_DELETE' : 'SOFT_DELETE',
+        actorUid: req.authUser!.uid,
+        actorEmail: req.authUser!.email || '',
+        timestamp: nowIso
+      };
+      await saveCollectionDoc('contentTrashAudit', audit, mirror.contentTrashAudit, db, useFs);
+      return res.json({ success: true, deleted: true, softDeleted: !permanent });
     } catch (err) {
       return sendRouteError(res, 'DELETE /api/admin/problem-solutions/:id', err);
     }
   });
 
   // ---------------------------------------------------------
-  // 7. OWNER ADMIN: UNIFIED CSV TEMPLATES, PREVIEW & BULK IMPORT
+  // 7. OWNER ADMIN: SOFT-DELETE TRASH / RESTORE / BULK DELETE
+  // ---------------------------------------------------------
+  app.get('/api/admin/content/trash', requireFirebaseAuth, requireOwnerAdmin, async (_req, res) => {
+    try {
+      const useFs = useFirestore();
+      const [materials, drafting, problems, writtenQs, vivaQs, auditLogs] = await Promise.all([
+        listCollectionDocs<StudyMaterial>('studyMaterials', mirror.studyMaterials, db, useFs),
+        listCollectionDocs<DraftingItem>('draftingItems', mirror.draftingItems, db, useFs),
+        listCollectionDocs<ProblemSolutionItem>('problemSolutions', mirror.problemSolutions, db, useFs),
+        listCollectionDocs<WrittenQuestion>('writtenQuestions', mirror.writtenQuestions, db, useFs),
+        listCollectionDocs<VivaQuestion>('vivaQuestions', mirror.vivaQuestions, db, useFs),
+        listCollectionDocs<ContentTrashAuditEntry>('contentTrashAudit', mirror.contentTrashAudit, db, useFs)
+      ]);
+      const items = [
+        ...materials.filter(m => m.isDeleted).map(m => ({
+          entityType: 'study_material' as TrashEntityType,
+          entityId: m.id,
+          subjectId: resolveEffectiveSubjectAndCategory(m).subjectId,
+          contentCategory: resolveEffectiveSubjectAndCategory(m).contentCategory,
+          titleBn: m.titleBn,
+          titleEn: m.titleEn,
+          deletedAt: m.deletedAt || m.updatedAt,
+          deletedBy: m.deletedBy || ''
+        })),
+        ...drafting.filter(d => d.isDeleted).map(d => ({
+          entityType: 'drafting_item' as TrashEntityType,
+          entityId: d.id,
+          subjectId: resolveEffectiveSubjectAndCategory(d).subjectId,
+          contentCategory: 'drafting' as ContentCategoryKey,
+          titleBn: d.titleBn,
+          titleEn: d.titleEn,
+          deletedAt: d.deletedAt || d.updatedAt,
+          deletedBy: d.deletedBy || ''
+        })),
+        ...problems.filter(p => p.isDeleted).map(p => ({
+          entityType: 'problem_solution' as TrashEntityType,
+          entityId: p.id,
+          subjectId: resolveEffectiveSubjectAndCategory(p).subjectId,
+          contentCategory: 'problem_solution' as ContentCategoryKey,
+          titleBn: p.titleBn,
+          titleEn: p.titleEn,
+          deletedAt: p.deletedAt || p.updatedAt,
+          deletedBy: p.deletedBy || ''
+        })),
+        ...writtenQs.filter(w => w.isDeleted).map(w => ({
+          entityType: 'written_question' as TrashEntityType,
+          entityId: w.id,
+          subjectId: w.subjectId,
+          contentCategory: w.contentCategory,
+          titleBn: w.titleBn,
+          titleEn: w.titleEn,
+          deletedAt: w.deletedAt || w.updatedAt,
+          deletedBy: w.deletedBy || ''
+        })),
+        ...vivaQs.filter(v => v.isDeleted).map(v => ({
+          entityType: 'viva_question' as TrashEntityType,
+          entityId: v.id,
+          subjectId: v.subjectId,
+          contentCategory: v.contentCategory,
+          titleBn: v.questionBn,
+          titleEn: v.questionEn,
+          deletedAt: v.deletedAt || v.updatedAt,
+          deletedBy: v.deletedBy || ''
+        }))
+      ].sort((a, b) => Date.parse(b.deletedAt || '') - Date.parse(a.deletedAt || ''));
+
+      auditLogs.sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+      return res.json({ items, auditLogs: auditLogs.slice(0, 100) });
+    } catch (err) {
+      return sendRouteError(res, 'GET /api/admin/content/trash', err);
+    }
+  });
+
+  app.post(
+    ['/api/admin/content/trash/soft-delete', '/api/admin/content/trash/restore', '/api/admin/content/trash/permanent-delete'],
+    requireFirebaseAuth,
+    requireOwnerAdmin,
+    async (req: AuthedReq, res) => {
+      try {
+        const useFs = useFirestore();
+        const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
+        const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 300) : undefined;
+        if (rawItems.length === 0) {
+          return res.status(400).json({ error: 'EMPTY_SELECTION', message: 'Select at least one content item.' });
+        }
+
+        const mode: 'SOFT_DELETE' | 'RESTORE' | 'PERMANENT_DELETE' = req.path.endsWith('/soft-delete')
+          ? 'SOFT_DELETE'
+          : req.path.endsWith('/restore')
+          ? 'RESTORE'
+          : 'PERMANENT_DELETE';
+
+        const nowIso = new Date().toISOString();
+        let processedCount = 0;
+
+        const [materials, drafting, problems, writtenQs, vivaQs] = await Promise.all([
+          listCollectionDocs<StudyMaterial>('studyMaterials', mirror.studyMaterials, db, useFs),
+          listCollectionDocs<DraftingItem>('draftingItems', mirror.draftingItems, db, useFs),
+          listCollectionDocs<ProblemSolutionItem>('problemSolutions', mirror.problemSolutions, db, useFs),
+          listCollectionDocs<WrittenQuestion>('writtenQuestions', mirror.writtenQuestions, db, useFs),
+          listCollectionDocs<VivaQuestion>('vivaQuestions', mirror.vivaQuestions, db, useFs)
+        ]);
+
+        for (let i = 0; i < rawItems.length; i += 1) {
+          const entry = rawItems[i] as { entityType?: string; entityId?: string };
+          const entityType = String(entry?.entityType || '').trim() as TrashEntityType;
+          const entityId = String(entry?.entityId || '').trim();
+          if (!entityId) continue;
+
+          let titlePreview = '';
+          let subjectId: CanonicalSubjectId | undefined;
+          let contentCategory: ContentCategoryKey | undefined;
+          let matched = false;
+
+          if (entityType === 'study_material') {
+            const m = materials.find(x => x.id === entityId);
+            if (m) {
+              matched = true;
+              titlePreview = m.titleBn.slice(0, 120);
+              ({ subjectId, contentCategory } = resolveEffectiveSubjectAndCategory(m));
+              if (mode === 'PERMANENT_DELETE') {
+                await deleteCollectionDoc('studyMaterials', entityId, mirror.studyMaterials, db, useFs);
+              } else {
+                await saveCollectionDoc(
+                  'studyMaterials',
+                  {
+                    ...m,
+                    isDeleted: mode === 'SOFT_DELETE',
+                    deletedAt: mode === 'SOFT_DELETE' ? nowIso : null,
+                    deletedBy: mode === 'SOFT_DELETE' ? req.authUser!.uid : null,
+                    updatedAt: nowIso
+                  },
+                  mirror.studyMaterials,
+                  db,
+                  useFs
+                );
+              }
+            }
+          } else if (entityType === 'drafting_item') {
+            const d = drafting.find(x => x.id === entityId);
+            if (d) {
+              matched = true;
+              titlePreview = d.titleBn.slice(0, 120);
+              ({ subjectId, contentCategory } = resolveEffectiveSubjectAndCategory(d));
+              if (mode === 'PERMANENT_DELETE') {
+                await deleteCollectionDoc('draftingItems', entityId, mirror.draftingItems, db, useFs);
+              } else {
+                await saveCollectionDoc(
+                  'draftingItems',
+                  {
+                    ...d,
+                    isDeleted: mode === 'SOFT_DELETE',
+                    deletedAt: mode === 'SOFT_DELETE' ? nowIso : null,
+                    deletedBy: mode === 'SOFT_DELETE' ? req.authUser!.uid : null,
+                    updatedAt: nowIso
+                  },
+                  mirror.draftingItems,
+                  db,
+                  useFs
+                );
+              }
+            }
+          } else if (entityType === 'problem_solution') {
+            const p = problems.find(x => x.id === entityId);
+            if (p) {
+              matched = true;
+              titlePreview = p.titleBn.slice(0, 120);
+              ({ subjectId, contentCategory } = resolveEffectiveSubjectAndCategory(p));
+              if (mode === 'PERMANENT_DELETE') {
+                await deleteCollectionDoc('problemSolutions', entityId, mirror.problemSolutions, db, useFs);
+              } else {
+                await saveCollectionDoc(
+                  'problemSolutions',
+                  {
+                    ...p,
+                    isDeleted: mode === 'SOFT_DELETE',
+                    deletedAt: mode === 'SOFT_DELETE' ? nowIso : null,
+                    deletedBy: mode === 'SOFT_DELETE' ? req.authUser!.uid : null,
+                    updatedAt: nowIso
+                  },
+                  mirror.problemSolutions,
+                  db,
+                  useFs
+                );
+              }
+            }
+          } else if (entityType === 'written_question') {
+            const w = writtenQs.find(x => x.id === entityId);
+            if (w) {
+              matched = true;
+              titlePreview = w.titleBn.slice(0, 120);
+              subjectId = w.subjectId;
+              contentCategory = w.contentCategory;
+              if (mode === 'PERMANENT_DELETE') {
+                await deleteCollectionDoc('writtenQuestions', entityId, mirror.writtenQuestions, db, useFs);
+              } else {
+                await saveCollectionDoc(
+                  'writtenQuestions',
+                  {
+                    ...w,
+                    isDeleted: mode === 'SOFT_DELETE',
+                    deletedAt: mode === 'SOFT_DELETE' ? nowIso : null,
+                    deletedBy: mode === 'SOFT_DELETE' ? req.authUser!.uid : null,
+                    updatedAt: nowIso
+                  },
+                  mirror.writtenQuestions,
+                  db,
+                  useFs
+                );
+              }
+            }
+          } else if (entityType === 'viva_question') {
+            const v = vivaQs.find(x => x.id === entityId);
+            if (v) {
+              matched = true;
+              titlePreview = v.questionBn.slice(0, 120);
+              subjectId = v.subjectId;
+              contentCategory = v.contentCategory;
+              if (mode === 'PERMANENT_DELETE') {
+                await deleteCollectionDoc('vivaQuestions', entityId, mirror.vivaQuestions, db, useFs);
+              } else {
+                await saveCollectionDoc(
+                  'vivaQuestions',
+                  {
+                    ...v,
+                    isDeleted: mode === 'SOFT_DELETE',
+                    deletedAt: mode === 'SOFT_DELETE' ? nowIso : null,
+                    deletedBy: mode === 'SOFT_DELETE' ? req.authUser!.uid : null,
+                    updatedAt: nowIso
+                  },
+                  mirror.vivaQuestions,
+                  db,
+                  useFs
+                );
+              }
+            }
+          }
+
+          if (matched) {
+            processedCount += 1;
+            const audit: ContentTrashAuditEntry = {
+              id: `tr_${Date.now().toString(36)}_${i}_${Math.random().toString(36).slice(2, 5)}`,
+              entityType,
+              entityId,
+              subjectId,
+              contentCategory,
+              titlePreview,
+              action: mode,
+              actorUid: req.authUser!.uid,
+              actorEmail: req.authUser!.email || '',
+              reason,
+              timestamp: nowIso
+            };
+            await saveCollectionDoc('contentTrashAudit', audit, mirror.contentTrashAudit, db, useFs);
+          }
+        }
+
+        return res.json({ success: true, action: mode, processedCount });
+      } catch (err) {
+        return sendRouteError(res, 'POST /api/admin/content/trash', err);
+      }
+    }
+  );
+
+  // ---------------------------------------------------------
+  // 8. OWNER ADMIN: PURE CSV TEMPLATES, PREVIEW, IMPORT & EXPORT
   // ---------------------------------------------------------
   app.get('/api/admin/csv/template', requireFirebaseAuth, requireOwnerAdmin, async (req, res) => {
     try {
-      const targetType = String(req.query.targetType || 'general_questions').trim() as CsvImportTargetType;
+      const targetType = String(req.query.targetType || 'dhara').trim() as CsvImportTargetType;
       const rawSec = String(req.query.sectionId || 'sub_cpc').trim();
       const sectionId: ContentSectionId = isContentSectionId(rawSec) ? rawSec : 'sub_cpc';
       const template = getCsvSampleTemplate(targetType, sectionId);
@@ -1108,14 +1322,71 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
     }
   });
 
+  app.get('/api/admin/csv/export', requireFirebaseAuth, requireOwnerAdmin, async (req, res) => {
+    try {
+      const useFs = useFirestore();
+      const targetType = String(req.query.targetType || 'dhara').trim() as CsvImportTargetType;
+      const subjectId = typeof req.query.subjectId === 'string' ? req.query.subjectId.trim() : '';
+      const contentCategory = typeof req.query.contentCategory === 'string' ? req.query.contentCategory.trim() : '';
+
+      if (targetType === 'dhara' || targetType === 'study_materials') {
+        let mats = (await listCollectionDocs<StudyMaterial>('studyMaterials', mirror.studyMaterials, db, useFs)).filter(m => !m.isDeleted);
+        if (subjectId && subjectId !== 'all') mats = mats.filter(m => resolveEffectiveSubjectAndCategory(m).subjectId === subjectId);
+        if (contentCategory && contentCategory !== 'all') mats = mats.filter(m => resolveEffectiveSubjectAndCategory(m).contentCategory === contentCategory);
+        const headers = ['subjectId', 'contentCategory', 'titleBn', 'titleEn', 'summaryBn', 'summaryEn', 'contentText', 'published'];
+        const rows = mats.map(m => {
+          const eff = resolveEffectiveSubjectAndCategory(m);
+          return [eff.subjectId, eff.contentCategory, m.titleBn, m.titleEn, m.summaryBn || '', m.summaryEn || '', m.plainText, String(m.published)];
+        });
+        return res.json({
+          success: true,
+          fileName: targetType === 'dhara' ? '01_Dhara_export.csv' : 'study_materials_export.csv',
+          totalRows: rows.length,
+          csvContent: buildCsvExport(headers, rows)
+        });
+      }
+
+      if (targetType === 'question_answer' || targetType === 'written_questions') {
+        let qs = (await listCollectionDocs<WrittenQuestion>('writtenQuestions', mirror.writtenQuestions, db, useFs)).filter(w => !w.isDeleted);
+        if (subjectId && subjectId !== 'all') qs = qs.filter(w => w.subjectId === subjectId);
+        const headers = ['subjectId', 'contentCategory', 'titleBn', 'titleEn', 'promptBn', 'promptEn', 'modelAnswerBn', 'modelAnswerEn', 'statutoryReference', 'maxMarks', 'published'];
+        const rows = qs.map(w => [w.subjectId, w.contentCategory, w.titleBn, w.titleEn, w.promptBn, w.promptEn, w.modelAnswerBn, w.modelAnswerEn, w.statutoryReference || '', w.maxMarks, String(w.published)]);
+        return res.json({ success: true, fileName: '02_Question_Answer_export.csv', totalRows: rows.length, csvContent: buildCsvExport(headers, rows) });
+      }
+
+      if (targetType === 'drafting' || targetType === 'drafting_items') {
+        let ds = (await listCollectionDocs<DraftingItem>('draftingItems', mirror.draftingItems, db, useFs)).filter(d => !d.isDeleted);
+        if (subjectId && subjectId !== 'all') ds = ds.filter(d => resolveEffectiveSubjectAndCategory(d).subjectId === subjectId);
+        const headers = ['subjectId', 'contentCategory', 'category', 'titleBn', 'titleEn', 'scenarioBn', 'scenarioEn', 'templateTextBn', 'templateTextEn', 'explanationBn', 'explanationEn', 'statutoryBasis', 'published'];
+        const rows = ds.map(d => [resolveEffectiveSubjectAndCategory(d).subjectId, 'drafting', d.category, d.titleBn, d.titleEn, d.scenarioBn || '', d.scenarioEn || '', d.templateTextBn, d.templateTextEn, d.explanationBn, d.explanationEn, d.statutoryBasis || '', String(d.published)]);
+        return res.json({ success: true, fileName: '03_Drafting_export.csv', totalRows: rows.length, csvContent: buildCsvExport(headers, rows) });
+      }
+
+      if (targetType === 'problem_solution' || targetType === 'problem_solutions') {
+        let ps = (await listCollectionDocs<ProblemSolutionItem>('problemSolutions', mirror.problemSolutions, db, useFs)).filter(p => !p.isDeleted);
+        if (subjectId && subjectId !== 'all') ps = ps.filter(p => resolveEffectiveSubjectAndCategory(p).subjectId === subjectId);
+        const headers = ['subjectId', 'contentCategory', 'relatedSubjectId', 'titleBn', 'titleEn', 'scenarioBn', 'scenarioEn', 'applicableProvisions', 'reasoningStepsBn', 'reasoningStepsEn', 'modelAnswerBn', 'modelAnswerEn', 'explanationBn', 'explanationEn', 'published'];
+        const rows = ps.map(p => [resolveEffectiveSubjectAndCategory(p).subjectId, 'problem_solution', p.relatedSubjectId || '', p.titleBn, p.titleEn, p.scenarioBn, p.scenarioEn, p.applicableProvisions, (p.reasoningStepsBn || []).join('|'), (p.reasoningStepsEn || []).join('|'), p.modelAnswerBn, p.modelAnswerEn, p.explanationBn, p.explanationEn, String(p.published)]);
+        return res.json({ success: true, fileName: '04_Problem_Solution_export.csv', totalRows: rows.length, csvContent: buildCsvExport(headers, rows) });
+      }
+
+      if (targetType === 'viva_questions') {
+        let vs = (await listCollectionDocs<VivaQuestion>('vivaQuestions', mirror.vivaQuestions, db, useFs)).filter(v => !v.isDeleted);
+        if (subjectId && subjectId !== 'all') vs = vs.filter(v => v.subjectId === subjectId);
+        const headers = ['subjectId', 'contentCategory', 'relatedWrittenId', 'questionBn', 'questionEn', 'modelAnswerBn', 'modelAnswerEn', 'statutoryReference', 'examinerTipBn', 'examinerTipEn', 'published'];
+        const rows = vs.map(v => [v.subjectId, v.contentCategory, v.relatedWrittenId || '', v.questionBn, v.questionEn, v.modelAnswerBn, v.modelAnswerEn, v.statutoryReference || '', v.examinerTipBn || '', v.examinerTipEn || '', String(v.published)]);
+        return res.json({ success: true, fileName: 'viva_questions_export.csv', totalRows: rows.length, csvContent: buildCsvExport(headers, rows) });
+      }
+
+      return res.status(400).json({ error: 'UNSUPPORTED_EXPORT_TARGET', message: 'Unsupported CSV export target.' });
+    } catch (err) {
+      return sendRouteError(res, 'GET /api/admin/csv/export', err);
+    }
+  });
+
   app.get('/api/admin/csv/logs', requireFirebaseAuth, requireOwnerAdmin, async (_req, res) => {
     try {
-      const logs = await listCollectionDocs<CsvImportLog>(
-        'csvImportLogs',
-        mirror.csvImportLogs,
-        db,
-        useFirestore()
-      );
+      const logs = await listCollectionDocs<CsvImportLog>('csvImportLogs', mirror.csvImportLogs, db, useFirestore());
       logs.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
       return res.json({ logs: logs.slice(0, 50) });
     } catch (err) {
@@ -1123,10 +1394,7 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
     }
   });
 
-  async function buildExistingFingerprintsForTarget(
-    targetType: CsvImportTargetType,
-    useFs: boolean
-  ): Promise<Set<string>> {
+  async function buildExistingFingerprintsForTarget(targetType: CsvImportTargetType, useFs: boolean): Promise<Set<string>> {
     const fingerprints = new Set<string>();
     if (targetType === 'chapters_topics') {
       const [chapters, topics] = await Promise.all([
@@ -1134,357 +1402,373 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
         listCollectionDocs<ContentTopic>('contentTopics', mirror.contentTopics, db, useFs)
       ]);
       const chapMap = new Map(chapters.map(c => [c.id, c]));
-      for (const c of chapters) {
-        fingerprints.add(normalizeText(`ct_${c.sectionId}_${c.titleBn}_`));
-      }
-      for (const t of topics) {
-        const chap = chapMap.get(t.chapterId);
-        fingerprints.add(normalizeText(`ct_${t.sectionId}_${chap?.titleBn || ''}_${t.titleBn}`));
-      }
-    } else if (targetType === 'study_materials') {
-      const mats = await listCollectionDocs<StudyMaterial>('studyMaterials', mirror.studyMaterials, db, useFs);
-      mats.forEach(m => fingerprints.add(normalizeText(`mat_${m.sectionId}_${m.titleBn}`)));
-    } else if (targetType === 'drafting_items') {
-      const drafts = await listCollectionDocs<DraftingItem>('draftingItems', mirror.draftingItems, db, useFs);
-      drafts.forEach(d => fingerprints.add(normalizeText(`draft_${d.category}_${d.titleBn}`)));
-    } else if (targetType === 'problem_solutions') {
-      const probs = await listCollectionDocs<ProblemSolutionItem>('problemSolutions', mirror.problemSolutions, db, useFs);
-      probs.forEach(p => fingerprints.add(normalizeText(`prob_${p.titleBn}_${p.scenarioBn.slice(0, 60)}`)));
+      for (const c of chapters) fingerprints.add(normalizeText(`ct_${c.sectionId}_${c.titleBn}_`));
+      for (const t of topics) fingerprints.add(normalizeText(`ct_${t.sectionId}_${chapMap.get(t.chapterId)?.titleBn || ''}_${t.titleBn}`));
+    } else if (targetType === 'dhara' || targetType === 'study_materials') {
+      (await listCollectionDocs<StudyMaterial>('studyMaterials', mirror.studyMaterials, db, useFs))
+        .filter(m => !m.isDeleted)
+        .forEach(m => fingerprints.add(normalizeText(`mat_${resolveEffectiveSubjectAndCategory(m).subjectId}_${m.titleBn}`)));
+    } else if (targetType === 'question_answer' || targetType === 'written_questions') {
+      (await listCollectionDocs<WrittenQuestion>('writtenQuestions', mirror.writtenQuestions, db, useFs))
+        .filter(w => !w.isDeleted)
+        .forEach(w => fingerprints.add(normalizeText(`written_${w.subjectId}_${w.titleBn}`)));
+    } else if (targetType === 'viva_questions') {
+      (await listCollectionDocs<VivaQuestion>('vivaQuestions', mirror.vivaQuestions, db, useFs))
+        .filter(v => !v.isDeleted)
+        .forEach(v => fingerprints.add(normalizeText(`viva_${v.subjectId}_${v.questionBn}`)));
+    } else if (targetType === 'drafting' || targetType === 'drafting_items') {
+      (await listCollectionDocs<DraftingItem>('draftingItems', mirror.draftingItems, db, useFs))
+        .filter(d => !d.isDeleted)
+        .forEach(d => fingerprints.add(normalizeText(`draft_${d.category}_${d.titleBn}`)));
+    } else if (targetType === 'problem_solution' || targetType === 'problem_solutions') {
+      (await listCollectionDocs<ProblemSolutionItem>('problemSolutions', mirror.problemSolutions, db, useFs))
+        .filter(p => !p.isDeleted)
+        .forEach(p => fingerprints.add(normalizeText(`prob_${p.titleBn}_${p.scenarioBn.slice(0, 60)}`)));
     } else if (targetType === 'general_questions') {
-      const qs = await getAllQuestionsAuthoritative(mirror, db, allowMemoryFallback, useFs, {
-        ttlMs: deps.questionBankCacheTtlMs
-      });
+      const qs = await getAllQuestionsAuthoritative(mirror, db, allowMemoryFallback, useFs, { ttlMs: deps.questionBankCacheTtlMs });
       qs.forEach(q => fingerprints.add(normalizeText(`general_questions_${q.subjectId}__${q.questionBn}`)));
     } else if (targetType === 'previous_year_questions') {
-      const pyqs = await listCollectionDocs<PreviousYearQuestion>(
-        'previousYearQuestions',
-        mirror.previousYearQuestions,
-        db,
-        useFs
-      );
-      pyqs.forEach(q =>
-        fingerprints.add(normalizeText(`previous_year_questions_${q.subjectId}_${q.examYear}_${q.questionBn}`))
-      );
+      const pyqs = await listCollectionDocs<PreviousYearQuestion>('previousYearQuestions', mirror.previousYearQuestions, db, useFs);
+      pyqs.forEach(q => fingerprints.add(normalizeText(`previous_year_questions_${q.subjectId}_${q.examYear}_${q.questionBn}`)));
     }
     return fingerprints;
   }
 
-  app.post(
-    '/api/admin/csv/preview',
-    express.json({ limit: '10mb' }),
-    requireFirebaseAuth,
-    requireOwnerAdmin,
-    async (req, res) => {
-      try {
-        const targetType = String(req.body?.targetType || '').trim() as CsvImportTargetType;
-        const sectionId = String(req.body?.sectionId || '').trim();
-        const csvText = String(req.body?.csvText || '');
-        if (!isContentSectionId(sectionId) || !csvText.trim()) {
-          return res.status(400).json({ error: 'INVALID_CSV_PREVIEW', message: 'Valid sectionId and csvText are required.' });
-        }
-        const existingFingerprints = await buildExistingFingerprintsForTarget(targetType, useFirestore());
-        const preview = previewMasterCsvImport({
-          csvText,
-          targetType,
-          sectionId,
-          existingFingerprints
-        });
-        return res.json({ preview });
-      } catch (err) {
-        return sendRouteError(res, 'POST /api/admin/csv/preview', err);
+  app.post('/api/admin/csv/preview', express.json({ limit: '10mb' }), requireFirebaseAuth, requireOwnerAdmin, async (req, res) => {
+    try {
+      const targetType = String(req.body?.targetType || '').trim() as CsvImportTargetType;
+      const sectionId = String(req.body?.sectionId || 'sub_cpc').trim();
+      const csvText = String(req.body?.csvText || '');
+      if (!isContentSectionId(sectionId) || !csvText.trim()) {
+        return res.status(400).json({ error: 'INVALID_CSV_PREVIEW', message: 'Valid sectionId and csvText are required.' });
       }
+      const existingFingerprints = await buildExistingFingerprintsForTarget(targetType, useFirestore());
+      const preview = previewMasterCsvImport({ csvText, targetType, sectionId, existingFingerprints });
+      return res.json({ preview });
+    } catch (err) {
+      return sendRouteError(res, 'POST /api/admin/csv/preview', err);
     }
-  );
+  });
 
-  app.post(
-    '/api/admin/csv/import',
-    express.json({ limit: '10mb' }),
-    requireFirebaseAuth,
-    requireOwnerAdmin,
-    async (req: AuthedReq, res) => {
-      try {
-        const useFs = useFirestore();
-        const targetType = String(req.body?.targetType || '').trim() as CsvImportTargetType;
-        const sectionId = String(req.body?.sectionId || '').trim();
-        const csvText = String(req.body?.csvText || '');
-        const fileName = String(req.body?.fileName || 'bulk_import.csv').trim().slice(0, 200);
+  app.post('/api/admin/csv/import', express.json({ limit: '10mb' }), requireFirebaseAuth, requireOwnerAdmin, async (req: AuthedReq, res) => {
+    try {
+      const useFs = useFirestore();
+      const targetType = String(req.body?.targetType || '').trim() as CsvImportTargetType;
+      const sectionId = String(req.body?.sectionId || 'sub_cpc').trim();
+      const csvText = String(req.body?.csvText || '');
+      const fileName = String(req.body?.fileName || 'bulk_import.csv').trim().slice(0, 200);
+      if (!isContentSectionId(sectionId) || !csvText.trim()) {
+        return res.status(400).json({ error: 'INVALID_CSV_IMPORT', message: 'Valid sectionId and csvText are required.' });
+      }
 
-        if (!isContentSectionId(sectionId) || !csvText.trim()) {
-          return res.status(400).json({ error: 'INVALID_CSV_IMPORT', message: 'Valid sectionId and csvText are required.' });
-        }
+      const existingFingerprints = await buildExistingFingerprintsForTarget(targetType, useFs);
+      const preview = previewMasterCsvImport({ csvText, targetType, sectionId, existingFingerprints });
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      let importedCount = 0;
+      const runtimeErrors: string[] = [];
 
-        const existingFingerprints = await buildExistingFingerprintsForTarget(targetType, useFs);
-        const preview = previewMasterCsvImport({
-          csvText,
-          targetType,
-          sectionId,
-          existingFingerprints
-        });
-
-        const nowMs = Date.now();
-        const nowIso = new Date(nowMs).toISOString();
-        let importedCount = 0;
-        const runtimeErrors: string[] = [];
-
-        const validItems = preview.rows.filter(r => r.status === 'valid' && r.record);
-        for (let idx = 0; idx < validItems.length; idx += 1) {
-          const item = validItems[idx];
-          const rec = item.record!;
-          try {
-            if (targetType === 'chapters_topics') {
-              const chapId = stableHashId(
-                'chap',
-                `${rec.sectionId}_${rec.chapterTitleBn}`,
-                nowMs + idx
-              );
-              const existingChapters = await listCollectionDocs<ContentChapter>(
-                'contentChapters',
-                mirror.contentChapters,
-                db,
-                useFs
-              );
-              let matchedChap = existingChapters.find(
-                c =>
-                  c.sectionId === rec.sectionId &&
-                  normalizeText(c.titleBn) === normalizeText(String(rec.chapterTitleBn))
-              );
-              if (!matchedChap) {
-                matchedChap = {
-                  id: chapId,
-                  sectionId: rec.sectionId as ContentSectionId,
-                  titleBn: String(rec.chapterTitleBn),
-                  titleEn: String(rec.chapterTitleEn),
-                  displayOrder: Number(rec.displayOrder || idx + 1),
-                  published: Boolean(rec.published),
-                  createdAt: nowIso,
-                  updatedAt: nowIso
-                };
-                await saveCollectionDoc('contentChapters', matchedChap, mirror.contentChapters, db, useFs);
-              }
-              if (rec.topicTitleBn) {
-                const topic: ContentTopic = {
-                  id: stableHashId('topic', `${matchedChap.id}_${rec.topicTitleBn}`, nowMs + idx),
-                  sectionId: rec.sectionId as ContentSectionId,
-                  chapterId: matchedChap.id,
-                  titleBn: String(rec.topicTitleBn),
-                  titleEn: String(rec.topicTitleEn || rec.topicTitleBn),
-                  displayOrder: Number(rec.displayOrder || idx + 1),
-                  published: Boolean(rec.published),
-                  createdAt: nowIso,
-                  updatedAt: nowIso
-                };
-                await saveCollectionDoc('contentTopics', topic, mirror.contentTopics, db, useFs);
-              }
-              importedCount += 1;
-            } else if (targetType === 'study_materials') {
-              const plain = String(rec.contentText || '');
-              const blocks = buildBlocksFromPlainTextLines(plain, 1, 'digital', 100);
-              const mat: StudyMaterial = {
-                id: stableHashId('mat', `${rec.sectionId}_${rec.titleBn}`, nowMs + idx),
-                sectionId: rec.sectionId as ContentSectionId,
-                titleBn: String(rec.titleBn),
-                titleEn: String(rec.titleEn),
-                summaryBn: String(rec.summaryBn || ''),
-                summaryEn: String(rec.summaryEn || ''),
-                contentHtml: renderStudyMaterialBlocksToHtml(blocks),
-                plainText: plain,
-                blocks,
-                pageCount: 1,
-                extractionMethod: 'csv',
-                averageConfidence: 100,
-                lowConfidencePages: [],
-                needsManualReview: false,
-                approvedByAdmin: Boolean(rec.published),
-                ...(rec.published ? { approvedAt: nowIso } : {}),
-                published: Boolean(rec.published),
-                createdAt: nowIso,
-                updatedAt: nowIso
-              };
-              await saveCollectionDoc('studyMaterials', mat, mirror.studyMaterials, db, useFs);
-              importedCount += 1;
-            } else if (targetType === 'drafting_items') {
-              const draft: DraftingItem = {
-                id: stableHashId('draft', `${rec.category}_${rec.titleBn}`, nowMs + idx),
-                sectionId: 'sec_drafting',
-                category: rec.category as DraftingItem['category'],
-                titleBn: String(rec.titleBn),
-                titleEn: String(rec.titleEn),
-                scenarioBn: rec.scenarioBn ? String(rec.scenarioBn) : undefined,
-                scenarioEn: rec.scenarioEn ? String(rec.scenarioEn) : undefined,
-                templateTextBn: String(rec.templateTextBn),
-                templateTextEn: String(rec.templateTextEn),
-                explanationBn: String(rec.explanationBn || ''),
-                explanationEn: String(rec.explanationEn || ''),
-                statutoryBasis: rec.statutoryBasis ? String(rec.statutoryBasis) : undefined,
-                published: Boolean(rec.published),
-                createdAt: nowIso,
-                updatedAt: nowIso
-              };
-              await saveCollectionDoc('draftingItems', draft, mirror.draftingItems, db, useFs);
-              importedCount += 1;
-            } else if (targetType === 'problem_solutions') {
-              const prob: ProblemSolutionItem = {
-                id: stableHashId('prob', `${rec.titleBn}_${idx}`, nowMs + idx),
-                sectionId: 'sec_problem_solution',
-                relatedSubjectId: rec.relatedSubjectId as ProblemSolutionItem['relatedSubjectId'],
-                titleBn: String(rec.titleBn),
-                titleEn: String(rec.titleEn),
-                scenarioBn: String(rec.scenarioBn),
-                scenarioEn: String(rec.scenarioEn),
-                applicableProvisions: String(rec.applicableProvisions || ''),
-                reasoningStepsBn: Array.isArray(rec.reasoningStepsBn) ? (rec.reasoningStepsBn as string[]) : [],
-                reasoningStepsEn: Array.isArray(rec.reasoningStepsEn) ? (rec.reasoningStepsEn as string[]) : [],
-                modelAnswerBn: String(rec.modelAnswerBn),
-                modelAnswerEn: String(rec.modelAnswerEn),
-                explanationBn: String(rec.explanationBn || ''),
-                explanationEn: String(rec.explanationEn || ''),
-                published: Boolean(rec.published),
-                createdAt: nowIso,
-                updatedAt: nowIso
-              };
-              await saveCollectionDoc('problemSolutions', prob, mirror.problemSolutions, db, useFs);
-              importedCount += 1;
-            } else if (targetType === 'general_questions') {
-              const qId = stableHashId('q_csv', `${rec.subjectId}_${rec.questionBn}`, nowMs + idx);
-              const fullQ: ServerQuestion = {
-                id: qId,
-                subjectId: String(rec.subjectId),
-                ...(rec.topicId ? { topicId: String(rec.topicId) } : {}),
-                questionBn: String(rec.questionBn),
-                questionEn: String(rec.questionEn),
-                optionsBn: rec.optionsBn as string[],
-                optionsEn: rec.optionsEn as string[],
-                correctOptionIndex: Number(rec.correctOptionIndex),
-                explanationBn: String(rec.explanationBn || ''),
-                explanationEn: String(rec.explanationEn || ''),
-                legalReference: String(rec.legalReference || ''),
-                difficulty: rec.difficulty as ServerQuestion['difficulty'],
-                status: rec.status as ServerQuestion['status'],
-                isDemoSample: false,
-                createdAt: nowIso,
-                updatedAt: nowIso,
-                createdBy: req.authUser!.email || 'Owner Admin'
-              };
-              if (useFs) {
-                const { correctOptionIndex, explanationBn, explanationEn, ...sanitized } = fullQ;
-                const batch = db.batch();
-                batch.set(db.collection('questions').doc(fullQ.id), sanitized);
-                batch.set(db.collection('questionKeys').doc(fullQ.id), {
-                  correctOptionIndex,
-                  explanationBn,
-                  explanationEn,
-                  legalReference: fullQ.legalReference || '',
-                  updatedAt: nowIso
-                });
-                await batch.commit();
-              } else {
-                mirror.questions.push(fullQ);
-              }
-              importedCount += 1;
-            } else if (targetType === 'previous_year_questions') {
-              const pyqId = stableHashId(
-                'pyq_csv',
-                `${rec.subjectId}_${rec.examYear}_${rec.questionBn}`,
-                nowMs + idx
-              );
-              const fullPyq: PreviousYearQuestion = {
-                id: pyqId,
-                examYear: Number(rec.examYear),
-                subjectId: String(rec.subjectId),
-                ...(rec.topicId ? { topicId: String(rec.topicId) } : {}),
-                questionBn: String(rec.questionBn),
-                questionEn: String(rec.questionEn),
-                optionsBn: rec.optionsBn as string[],
-                optionsEn: rec.optionsEn as string[],
-                correctOptionIndex: Number(rec.correctOptionIndex),
-                explanationBn: String(rec.explanationBn || ''),
-                explanationEn: String(rec.explanationEn || ''),
-                legalReference: String(rec.legalReference || ''),
-                difficulty: rec.difficulty as PreviousYearQuestion['difficulty'],
-                status: rec.status as PreviousYearQuestion['status'],
-                createdAt: nowIso,
-                updatedAt: nowIso,
-                createdBy: req.authUser!.email || 'Owner Admin'
-              };
-              if (useFs) {
-                const { correctOptionIndex, explanationBn, explanationEn, ...sanitizedPyq } = fullPyq;
-                const batch = db.batch();
-                batch.set(db.collection('previousYearQuestions').doc(fullPyq.id), sanitizedPyq);
-                batch.set(db.collection('previousYearQuestionKeys').doc(fullPyq.id), {
-                  examYear: fullPyq.examYear,
-                  subjectId: fullPyq.subjectId,
-                  correctOptionIndex: Number(correctOptionIndex ?? 0),
-                  explanationBn: explanationBn || '',
-                  explanationEn: explanationEn || '',
-                  legalReference: fullPyq.legalReference || '',
-                  updatedAt: nowIso
-                });
-                await batch.commit();
-              } else {
-                mirror.previousYearQuestions.push(fullPyq);
-              }
-              importedCount += 1;
-            }
-          } catch (rowErr) {
-            runtimeErrors.push(
-              `Row ${item.rowNumber}: ${rowErr instanceof Error ? rowErr.message : 'Write failed'}`
+      const validItems = preview.rows.filter(r => r.status === 'valid' && r.record);
+      for (let idx = 0; idx < validItems.length; idx += 1) {
+        const item = validItems[idx];
+        const rec = item.record!;
+        try {
+          if (targetType === 'chapters_topics') {
+            const chapId = stableHashId('chap', `${rec.sectionId}_${rec.chapterTitleBn}`, nowMs + idx);
+            const existingChapters = await listCollectionDocs<ContentChapter>('contentChapters', mirror.contentChapters, db, useFs);
+            let matchedChap = existingChapters.find(
+              c => c.sectionId === rec.sectionId && normalizeText(c.titleBn) === normalizeText(String(rec.chapterTitleBn))
             );
+            if (!matchedChap) {
+              matchedChap = {
+                id: chapId,
+                sectionId: rec.sectionId as ContentSectionId,
+                titleBn: String(rec.chapterTitleBn),
+                titleEn: String(rec.chapterTitleEn),
+                displayOrder: Number(rec.displayOrder || idx + 1),
+                published: Boolean(rec.published),
+                createdAt: nowIso,
+                updatedAt: nowIso
+              };
+              await saveCollectionDoc('contentChapters', matchedChap, mirror.contentChapters, db, useFs);
+            }
+            if (rec.topicTitleBn) {
+              const topic: ContentTopic = {
+                id: stableHashId('topic', `${matchedChap.id}_${rec.topicTitleBn}`, nowMs + idx),
+                sectionId: rec.sectionId as ContentSectionId,
+                chapterId: matchedChap.id,
+                titleBn: String(rec.topicTitleBn),
+                titleEn: String(rec.topicTitleEn || rec.topicTitleBn),
+                displayOrder: Number(rec.displayOrder || idx + 1),
+                published: Boolean(rec.published),
+                createdAt: nowIso,
+                updatedAt: nowIso
+              };
+              await saveCollectionDoc('contentTopics', topic, mirror.contentTopics, db, useFs);
+            }
+            importedCount += 1;
+          } else if (targetType === 'dhara' || targetType === 'study_materials') {
+            const plain = String(rec.contentText || '');
+            const blocks = buildBlocksFromPlainTextLines(plain, 1, 'digital', 100);
+            const effSub = (rec.subjectId as CanonicalSubjectId) || 'sub_cpc';
+            const mat: StudyMaterial = {
+              id: stableHashId('mat', `${effSub}_${rec.titleBn}`, nowMs + idx),
+              sectionId: effSub,
+              subjectId: effSub,
+              contentCategory: (rec.contentCategory as ContentCategoryKey) || 'dhara',
+              titleBn: String(rec.titleBn),
+              titleEn: String(rec.titleEn),
+              summaryBn: String(rec.summaryBn || ''),
+              summaryEn: String(rec.summaryEn || ''),
+              contentHtml: renderStudyMaterialBlocksToHtml(blocks),
+              plainText: plain,
+              blocks,
+              pageCount: 1,
+              extractionMethod: 'csv',
+              averageConfidence: 100,
+              lowConfidencePages: [],
+              needsManualReview: false,
+              approvedByAdmin: Boolean(rec.published),
+              ...(rec.published ? { approvedAt: nowIso } : {}),
+              published: Boolean(rec.published),
+              isDeleted: false,
+              deletedAt: null,
+              deletedBy: null,
+              createdAt: nowIso,
+              updatedAt: nowIso
+            };
+            await saveCollectionDoc('studyMaterials', mat, mirror.studyMaterials, db, useFs);
+            importedCount += 1;
+          } else if (targetType === 'question_answer' || targetType === 'written_questions') {
+            const wq: WrittenQuestion = {
+              id: stableHashId('wq_csv', `${rec.subjectId}_${rec.titleBn}`, nowMs + idx),
+              subjectId: rec.subjectId as CanonicalSubjectId,
+              contentCategory: (rec.contentCategory as ContentCategoryKey) || 'question_answer',
+              titleBn: String(rec.titleBn),
+              titleEn: String(rec.titleEn),
+              promptBn: String(rec.promptBn),
+              promptEn: String(rec.promptEn),
+              modelAnswerBn: String(rec.modelAnswerBn),
+              modelAnswerEn: String(rec.modelAnswerEn),
+              statutoryReference: String(rec.statutoryReference || ''),
+              maxMarks: Number(rec.maxMarks || 15),
+              published: Boolean(rec.published),
+              isDeleted: false,
+              deletedAt: null,
+              deletedBy: null,
+              createdBy: req.authUser!.email || req.authUser!.uid,
+              createdAt: nowIso,
+              updatedAt: nowIso
+            };
+            await saveCollectionDoc('writtenQuestions', wq, mirror.writtenQuestions, db, useFs);
+            importedCount += 1;
+          } else if (targetType === 'viva_questions') {
+            const vq: VivaQuestion = {
+              id: stableHashId('vq_csv', `${rec.subjectId}_${rec.questionBn}`, nowMs + idx),
+              subjectId: rec.subjectId as CanonicalSubjectId,
+              contentCategory: (rec.contentCategory as ContentCategoryKey) || 'question_answer',
+              relatedWrittenId: rec.relatedWrittenId ? String(rec.relatedWrittenId) : null,
+              questionBn: String(rec.questionBn),
+              questionEn: String(rec.questionEn),
+              modelAnswerBn: String(rec.modelAnswerBn),
+              modelAnswerEn: String(rec.modelAnswerEn),
+              statutoryReference: String(rec.statutoryReference || ''),
+              examinerTipBn: String(rec.examinerTipBn || ''),
+              examinerTipEn: String(rec.examinerTipEn || ''),
+              published: Boolean(rec.published),
+              isDeleted: false,
+              deletedAt: null,
+              deletedBy: null,
+              createdBy: req.authUser!.email || req.authUser!.uid,
+              createdAt: nowIso,
+              updatedAt: nowIso
+            };
+            await saveCollectionDoc('vivaQuestions', vq, mirror.vivaQuestions, db, useFs);
+            importedCount += 1;
+          } else if (targetType === 'drafting' || targetType === 'drafting_items') {
+            const effSub = (rec.subjectId as CanonicalSubjectId) || 'sub_cpc';
+            const draft: DraftingItem = {
+              id: stableHashId('draft', `${rec.category}_${rec.titleBn}`, nowMs + idx),
+              sectionId: (rec.sectionId as DraftingItem['sectionId']) || effSub,
+              subjectId: effSub,
+              contentCategory: 'drafting',
+              category: rec.category as DraftingItem['category'],
+              titleBn: String(rec.titleBn),
+              titleEn: String(rec.titleEn),
+              scenarioBn: rec.scenarioBn ? String(rec.scenarioBn) : undefined,
+              scenarioEn: rec.scenarioEn ? String(rec.scenarioEn) : undefined,
+              templateTextBn: String(rec.templateTextBn),
+              templateTextEn: String(rec.templateTextEn),
+              explanationBn: String(rec.explanationBn || ''),
+              explanationEn: String(rec.explanationEn || ''),
+              statutoryBasis: rec.statutoryBasis ? String(rec.statutoryBasis) : undefined,
+              published: Boolean(rec.published),
+              isDeleted: false,
+              deletedAt: null,
+              deletedBy: null,
+              createdAt: nowIso,
+              updatedAt: nowIso
+            };
+            await saveCollectionDoc('draftingItems', draft, mirror.draftingItems, db, useFs);
+            importedCount += 1;
+          } else if (targetType === 'problem_solution' || targetType === 'problem_solutions') {
+            const effSub = (rec.subjectId as CanonicalSubjectId) || (rec.relatedSubjectId as CanonicalSubjectId) || 'sub_cpc';
+            const prob: ProblemSolutionItem = {
+              id: stableHashId('prob', `${rec.titleBn}_${idx}`, nowMs + idx),
+              sectionId: (rec.sectionId as ProblemSolutionItem['sectionId']) || effSub,
+              subjectId: effSub,
+              contentCategory: 'problem_solution',
+              relatedSubjectId: effSub,
+              titleBn: String(rec.titleBn),
+              titleEn: String(rec.titleEn),
+              scenarioBn: String(rec.scenarioBn),
+              scenarioEn: String(rec.scenarioEn),
+              applicableProvisions: String(rec.applicableProvisions || ''),
+              reasoningStepsBn: Array.isArray(rec.reasoningStepsBn) ? (rec.reasoningStepsBn as string[]) : [],
+              reasoningStepsEn: Array.isArray(rec.reasoningStepsEn) ? (rec.reasoningStepsEn as string[]) : [],
+              modelAnswerBn: String(rec.modelAnswerBn),
+              modelAnswerEn: String(rec.modelAnswerEn),
+              explanationBn: String(rec.explanationBn || ''),
+              explanationEn: String(rec.explanationEn || ''),
+              published: Boolean(rec.published),
+              isDeleted: false,
+              deletedAt: null,
+              deletedBy: null,
+              createdAt: nowIso,
+              updatedAt: nowIso
+            };
+            await saveCollectionDoc('problemSolutions', prob, mirror.problemSolutions, db, useFs);
+            importedCount += 1;
+          } else if (targetType === 'general_questions') {
+            const qId = stableHashId('q_csv', `${rec.subjectId}_${rec.questionBn}`, nowMs + idx);
+            const fullQ: ServerQuestion = {
+              id: qId,
+              subjectId: String(rec.subjectId),
+              ...(rec.topicId ? { topicId: String(rec.topicId) } : {}),
+              questionBn: String(rec.questionBn),
+              questionEn: String(rec.questionEn),
+              optionsBn: rec.optionsBn as string[],
+              optionsEn: rec.optionsEn as string[],
+              correctOptionIndex: Number(rec.correctOptionIndex),
+              explanationBn: String(rec.explanationBn || ''),
+              explanationEn: String(rec.explanationEn || ''),
+              legalReference: String(rec.legalReference || ''),
+              difficulty: rec.difficulty as ServerQuestion['difficulty'],
+              status: rec.status as ServerQuestion['status'],
+              isDemoSample: false,
+              createdAt: nowIso,
+              updatedAt: nowIso,
+              createdBy: req.authUser!.email || 'Owner Admin'
+            };
+            if (useFs) {
+              const { correctOptionIndex, explanationBn, explanationEn, ...sanitized } = fullQ;
+              const batch = db.batch();
+              batch.set(db.collection('questions').doc(fullQ.id), sanitized);
+              batch.set(db.collection('questionKeys').doc(fullQ.id), {
+                correctOptionIndex,
+                explanationBn,
+                explanationEn,
+                legalReference: fullQ.legalReference || '',
+                updatedAt: nowIso
+              });
+              await batch.commit();
+            } else {
+              mirror.questions.push(fullQ);
+            }
+            importedCount += 1;
+          } else if (targetType === 'previous_year_questions') {
+            const pyqId = stableHashId('pyq_csv', `${rec.subjectId}_${rec.examYear}_${rec.questionBn}`, nowMs + idx);
+            const fullPyq: PreviousYearQuestion = {
+              id: pyqId,
+              examYear: Number(rec.examYear),
+              subjectId: String(rec.subjectId),
+              ...(rec.topicId ? { topicId: String(rec.topicId) } : {}),
+              questionBn: String(rec.questionBn),
+              questionEn: String(rec.questionEn),
+              optionsBn: rec.optionsBn as string[],
+              optionsEn: rec.optionsEn as string[],
+              correctOptionIndex: Number(rec.correctOptionIndex),
+              explanationBn: String(rec.explanationBn || ''),
+              explanationEn: String(rec.explanationEn || ''),
+              legalReference: String(rec.legalReference || ''),
+              difficulty: rec.difficulty as PreviousYearQuestion['difficulty'],
+              status: rec.status as PreviousYearQuestion['status'],
+              createdAt: nowIso,
+              updatedAt: nowIso,
+              createdBy: req.authUser!.email || 'Owner Admin'
+            };
+            if (useFs) {
+              const { correctOptionIndex, explanationBn, explanationEn, ...sanitizedPyq } = fullPyq;
+              const batch = db.batch();
+              batch.set(db.collection('previousYearQuestions').doc(fullPyq.id), sanitizedPyq);
+              batch.set(db.collection('previousYearQuestionKeys').doc(fullPyq.id), {
+                examYear: fullPyq.examYear,
+                subjectId: fullPyq.subjectId,
+                correctOptionIndex: Number(correctOptionIndex ?? 0),
+                explanationBn: explanationBn || '',
+                explanationEn: explanationEn || '',
+                legalReference: fullPyq.legalReference || '',
+                updatedAt: nowIso
+              });
+              await batch.commit();
+            } else {
+              mirror.previousYearQuestions.push(fullPyq);
+            }
+            importedCount += 1;
           }
+        } catch (rowErr) {
+          runtimeErrors.push(`Row ${item.rowNumber}: ${rowErr instanceof Error ? rowErr.message : 'Write failed'}`);
         }
-
-        if (targetType === 'general_questions' && importedCount > 0) {
-          invalidateQuestionBankCache(db);
-        }
-
-        const totalFailed = preview.invalidRows + runtimeErrors.length;
-        const status: CsvImportLog['status'] =
-          importedCount === 0 && totalFailed > 0
-            ? 'failed'
-            : totalFailed > 0 || preview.duplicateRows > 0
-            ? 'partial'
-            : 'completed';
-
-        const log: CsvImportLog = {
-          id: `csvlog_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
-          targetType,
-          sectionId,
-          fileName,
-          totalRows: preview.totalRows,
-          validRows: preview.validRows,
-          importedCount,
-          duplicateCount: preview.duplicateRows,
-          failedCount: totalFailed,
-          status,
-          ...(runtimeErrors.length > 0 ? { errorSummary: runtimeErrors.slice(0, 5).join('; ') } : {}),
-          createdBy: req.authUser!.email || req.authUser!.uid,
-          createdAt: nowIso
-        };
-
-        await Promise.all([
-          saveCollectionDoc('csvImportLogs', log, mirror.csvImportLogs, db, useFs),
-          appendAuditLog(
-            {
-              id: `log_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
-              userId: req.authUser!.uid,
-              userName: req.authUser!.email || 'Owner Admin',
-              action: 'CSV_BULK_IMPORT',
-              details: `CSV bulk import (${targetType} -> ${sectionId}): imported ${importedCount}, duplicates ${preview.duplicateRows}, failed ${totalFailed}`,
-              timestamp: nowIso
-            },
-            mirror,
-            db,
-            useFs
-          )
-        ]);
-
-        return res.json({
-          success: true,
-          log,
-          preview
-        });
-      } catch (err) {
-        return sendRouteError(res, 'POST /api/admin/csv/import', err);
       }
+
+      if (targetType === 'general_questions' && importedCount > 0) {
+        invalidateQuestionBankCache(db);
+      }
+
+      const totalFailed = preview.invalidRows + runtimeErrors.length;
+      const status: CsvImportLog['status'] =
+        importedCount === 0 && totalFailed > 0
+          ? 'failed'
+          : totalFailed > 0 || preview.duplicateRows > 0
+          ? 'partial'
+          : 'completed';
+
+      const log: CsvImportLog = {
+        id: `csvlog_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
+        targetType,
+        sectionId,
+        fileName,
+        totalRows: preview.totalRows,
+        validRows: preview.validRows,
+        importedCount,
+        duplicateCount: preview.duplicateRows,
+        failedCount: totalFailed,
+        status,
+        ...(runtimeErrors.length > 0 ? { errorSummary: runtimeErrors.slice(0, 5).join('; ') } : {}),
+        createdBy: req.authUser!.email || req.authUser!.uid,
+        createdAt: nowIso
+      };
+
+      await Promise.all([
+        saveCollectionDoc('csvImportLogs', log, mirror.csvImportLogs, db, useFs),
+        appendAuditLog(
+          {
+            id: `log_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
+            userId: req.authUser!.uid,
+            userName: req.authUser!.email || 'Owner Admin',
+            action: 'CSV_BULK_IMPORT',
+            details: `CSV bulk import (${targetType} -> ${sectionId}): imported ${importedCount}, duplicates ${preview.duplicateRows}, failed ${totalFailed}`,
+            timestamp: nowIso
+          },
+          mirror,
+          db,
+          useFs
+        )
+      ]);
+
+      return res.json({ success: true, log, preview });
+    } catch (err) {
+      return sendRouteError(res, 'POST /api/admin/csv/import', err);
     }
-  );
+  });
 }

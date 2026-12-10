@@ -184,4 +184,63 @@ describe('Sanad Prep BD — Production-Safe PWA Implementation Tests', () => {
     assert.ok(navbarSrc.includes('PWAInstallButton'));
     assert.ok(appSrc.includes('PWAStatusAndUpdateBanner'));
   });
+
+  test('5. PWA update flow sends single SKIP_WAITING without updateSW(true) race and prevents sticky banner / stuck spinner', async () => {
+    const { executeSafeServiceWorkerUpdate } = await import('../src/lib/pwaHelpers.ts');
+
+    const updateSwCalls: Array<boolean | undefined> = [];
+    const postedMessages: unknown[] = [];
+    let reloads = 0;
+
+    // When registration.waiting exists, SKIP_WAITING is posted once and updateSW(true) is NOT double-invoked
+    const resWithWaiting = await executeSafeServiceWorkerUpdate({
+      activeAttemptStatus: null,
+      isOffline: false,
+      registration: { waiting: { postMessage: m => postedMessages.push(m) } },
+      updateSW: async reloadPage => {
+        updateSwCalls.push(reloadPage);
+      },
+      hasTriggeredReload: () => reloads > 0,
+      triggerReload: () => {
+        reloads++;
+      },
+      scheduleTimer: cb => {
+        cb();
+        return setTimeout(() => undefined, 0);
+      }
+    });
+    assert.equal(resWithWaiting.started, true);
+    assert.deepEqual(postedMessages, [{ type: 'SKIP_WAITING' }]);
+    assert.deepEqual(updateSwCalls, []);
+    assert.equal(reloads, 1);
+
+    // When registration.waiting is absent, updateSW(false) is used so the hook owns single controllerchange reload
+    const updateSwNoWaitingCalls: Array<boolean | undefined> = [];
+    let reloads2 = 0;
+    const resWithoutWaiting = await executeSafeServiceWorkerUpdate({
+      activeAttemptStatus: null,
+      isOffline: false,
+      registration: { waiting: null },
+      updateSW: async reloadPage => {
+        updateSwNoWaitingCalls.push(reloadPage);
+      },
+      hasTriggeredReload: () => reloads2 > 0,
+      triggerReload: () => {
+        reloads2++;
+      },
+      scheduleTimer: cb => {
+        cb();
+        return setTimeout(() => undefined, 0);
+      }
+    });
+    assert.equal(resWithoutWaiting.started, true);
+    assert.deepEqual(updateSwNoWaitingCalls, [false]);
+    assert.equal(reloads2, 1);
+
+    const hookSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/hooks/usePWAUpdate.ts'), 'utf-8');
+    assert.ok(hookSrc.includes('dismissedWaitingKeyRef'));
+    assert.ok(hookSrc.includes('setNeedRefresh(false)'));
+    assert.ok(hookSrc.includes('reloadRecoveryTimerRef'));
+    assert.equal(hookSrc.includes('clearStaleStaticCachesOnly'), false);
+  });
 });

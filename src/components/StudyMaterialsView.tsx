@@ -11,6 +11,7 @@ import {
   FileText,
   List,
   Minus,
+  PenTool,
   Plus,
   Scale,
   Search,
@@ -21,22 +22,29 @@ import { useApp } from '../context/AppContext';
 import {
   ALL_TOP_LEVEL_SECTIONS,
   CANONICAL_LAW_SUBJECT_SECTIONS,
-  NON_SUBJECT_SECTIONS
+  CONTENT_CATEGORIES
 } from '../data/contentSections';
 import {
   apiBookmarkMaterial,
+  apiFetchDraftingItems,
   apiFetchMaterials,
   apiFetchMyMaterialBookmarks,
+  apiFetchProblemSolutions,
+  apiFetchWrittenQuestions,
   apiRemoveMaterialBookmark,
   apiSaveMaterialProgress
 } from '../lib/api';
 import type {
+  CanonicalSubjectId,
+  ContentCategoryKey,
   ContentChapter,
-  ContentSectionId,
   ContentTopic,
+  DraftingItem,
   MaterialBookmark,
   MaterialReadingProgress,
-  StudyMaterial
+  ProblemSolutionItem,
+  StudyMaterial,
+  WrittenQuestion
 } from '../types';
 
 type ReaderContrast = 'light' | 'sepia' | 'dark';
@@ -44,7 +52,8 @@ type ReaderContrast = 'light' | 'sepia' | 'dark';
 export const StudyMaterialsView: React.FC = () => {
   const { language, t, isLoggedIn, openAuthModal, resolvedTheme, setActiveScreen } = useApp();
 
-  const [selectedSectionId, setSelectedSectionId] = useState<ContentSectionId | 'all'>('all');
+  const [selectedSubjectId, setSelectedSubjectId] = useState<CanonicalSubjectId | 'all'>('all');
+  const [selectedCategory, setSelectedCategory] = useState<ContentCategoryKey>('dhara');
   const [selectedChapterId, setSelectedChapterId] = useState<string>('');
   const [selectedTopicId, setSelectedTopicId] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -52,6 +61,9 @@ export const StudyMaterialsView: React.FC = () => {
   const [chapters, setChapters] = useState<ContentChapter[]>([]);
   const [topics, setTopics] = useState<ContentTopic[]>([]);
   const [materials, setMaterials] = useState<StudyMaterial[]>([]);
+  const [writtenItems, setWrittenItems] = useState<WrittenQuestion[]>([]);
+  const [draftingItems, setDraftingItems] = useState<DraftingItem[]>([]);
+  const [problemItems, setProblemItems] = useState<ProblemSolutionItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -68,31 +80,72 @@ export const StudyMaterialsView: React.FC = () => {
   const [tocOpen, setTocOpen] = useState<boolean>(false);
   const [bookmarkBusy, setBookmarkBusy] = useState<boolean>(false);
 
-  const loadMaterials = useCallback(async () => {
+  const loadCategoryContent = useCallback(async () => {
     setLoading(true);
     setErrorMsg(null);
-    const res = await apiFetchMaterials({
-      sectionId: selectedSectionId,
-      chapterId: selectedChapterId || undefined,
-      topicId: selectedTopicId || undefined,
-      search: searchQuery.trim() || undefined
-    });
-    if (!res.ok || !res.data) {
-      setErrorMsg(
-        res.message || t('পাঠ্যসামগ্রী লোড করা যায়নি।', 'Failed to load study materials.')
-      );
+    const needle = searchQuery.trim() || undefined;
+
+    if (selectedCategory === 'dhara') {
+      const res = await apiFetchMaterials({
+        subjectId: selectedSubjectId,
+        contentCategory: 'dhara',
+        chapterId: selectedChapterId || undefined,
+        topicId: selectedTopicId || undefined,
+        search: needle
+      });
+      if (!res.ok || !res.data) {
+        setErrorMsg(res.message || t('পাঠ্যসামগ্রী লোড করা যায়নি।', 'Failed to load study materials.'));
+        setLoading(false);
+        return;
+      }
+      setChapters(res.data.chapters || []);
+      setTopics(res.data.topics || []);
+      setMaterials(res.data.materials || []);
       setLoading(false);
       return;
     }
-    setChapters(res.data.chapters || []);
-    setTopics(res.data.topics || []);
-    setMaterials(res.data.materials || []);
+
+    if (selectedCategory === 'question_answer') {
+      const res = await apiFetchWrittenQuestions({
+        subjectId: selectedSubjectId,
+        contentCategory: 'question_answer',
+        search: needle
+      });
+      if (!res.ok || !res.data) {
+        setErrorMsg(res.message || t('প্রশ্ন-উত্তর লোড করা যায়নি।', 'Failed to load Q&A items.'));
+        setLoading(false);
+        return;
+      }
+      setWrittenItems(res.data.items || []);
+      setLoading(false);
+      return;
+    }
+
+    if (selectedCategory === 'drafting') {
+      const res = await apiFetchDraftingItems('all', needle, selectedSubjectId);
+      if (!res.ok || !res.data) {
+        setErrorMsg(res.message || t('ড্রাফটিং লোড করা যায়নি।', 'Failed to load drafting templates.'));
+        setLoading(false);
+        return;
+      }
+      setDraftingItems(res.data.items || []);
+      setLoading(false);
+      return;
+    }
+
+    const res = await apiFetchProblemSolutions('all', needle, selectedSubjectId);
+    if (!res.ok || !res.data) {
+      setErrorMsg(res.message || t('প্রবলেম সল্যুশন লোড করা যায়নি।', 'Failed to load problem solutions.'));
+      setLoading(false);
+      return;
+    }
+    setProblemItems(res.data.items || []);
     setLoading(false);
-  }, [selectedSectionId, selectedChapterId, selectedTopicId, searchQuery, t]);
+  }, [selectedSubjectId, selectedCategory, selectedChapterId, selectedTopicId, searchQuery, t]);
 
   useEffect(() => {
-    void loadMaterials();
-  }, [loadMaterials]);
+    void loadCategoryContent();
+  }, [loadCategoryContent]);
 
   useEffect(() => {
     if (!isLoggedIn) {
@@ -207,9 +260,9 @@ export const StudyMaterialsView: React.FC = () => {
     }
   };
 
-  // Dedicated In-Browser HTML Study Reader View (Zero PDF downloads/URLs)
+  // Dedicated In-Browser HTML Study Reader View
   if (activeMaterial) {
-    const sec = sectionLookup.get(activeMaterial.sectionId);
+    const sec = sectionLookup.get(activeMaterial.subjectId || activeMaterial.sectionId);
     const isBookmarked = bookmarkedIds.has(activeMaterial.id);
     const prog = progressMap[activeMaterial.id];
     const prevMat = activeMaterialIndex > 0 ? materials[activeMaterialIndex - 1] : null;
@@ -235,8 +288,7 @@ export const StudyMaterialsView: React.FC = () => {
 
     return (
       <div className="max-w-6xl mx-auto pb-16 space-y-4">
-        {/* Top Reader Toolbar */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3 sm:p-4 shadow-xs flex flex-wrap items-center justify-between gap-3 sticky top-[4.6rem] z-30">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3 sticky top-[4.6rem] z-30">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -247,7 +299,7 @@ export const StudyMaterialsView: React.FC = () => {
               <span>{t('তালিকায় ফিরুন', 'Back')}</span>
             </button>
             <div className="min-w-0">
-              <p className="text-[11px] font-bold text-[#B38E22] dark:text-[#D4AF37] truncate">
+              <p className="text-[11px] font-bold text-[#B38E22] dark:text-[#D4AF37] truncate tabular-nums">
                 {sec ? (language === 'bn' ? sec.nameBn : sec.nameEn) : activeMaterial.sectionId}
                 {activeMaterial.pageCount ? ` · ${activeMaterial.pageCount} ${t('পৃষ্ঠা', 'pages')}` : ''}
               </p>
@@ -258,7 +310,6 @@ export const StudyMaterialsView: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            {/* TOC Toggle */}
             {tocItems.length > 0 && (
               <button
                 type="button"
@@ -270,18 +321,16 @@ export const StudyMaterialsView: React.FC = () => {
               </button>
             )}
 
-            {/* Font size A- / A+ */}
             <div className="flex items-center rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
               <button
                 type="button"
                 onClick={() => setReaderFontPx(px => Math.max(13, px - 2))}
                 className="px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer"
                 aria-label="Decrease font size"
-                title="A-"
               >
                 <Minus className="w-3.5 h-3.5" />
               </button>
-              <span className="px-2 text-[11px] font-mono font-bold text-slate-600 dark:text-slate-300">
+              <span className="px-2 text-[11px] font-mono font-bold text-slate-600 dark:text-slate-300 tabular-nums">
                 {readerFontPx}px
               </span>
               <button
@@ -289,13 +338,11 @@ export const StudyMaterialsView: React.FC = () => {
                 onClick={() => setReaderFontPx(px => Math.min(24, px + 2))}
                 className="px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer"
                 aria-label="Increase font size"
-                title="A+"
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>
             </div>
 
-            {/* Contrast Mode: Light / Sepia / Dark */}
             <div className="flex items-center rounded-xl border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-100 dark:bg-slate-800 text-[11px] font-bold">
               {(['light', 'sepia', 'dark'] as ReaderContrast[]).map(mode => (
                 <button
@@ -317,7 +364,6 @@ export const StudyMaterialsView: React.FC = () => {
               ))}
             </div>
 
-            {/* Bookmark */}
             <button
               type="button"
               disabled={bookmarkBusy}
@@ -349,7 +395,6 @@ export const StudyMaterialsView: React.FC = () => {
           </div>
         </div>
 
-        {/* In-Reader Search + TOC Drawer */}
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-5 items-start">
           {tocItems.length > 0 && (
             <aside
@@ -377,7 +422,7 @@ export const StudyMaterialsView: React.FC = () => {
                       onClick={() => handleJumpToBlock(block.id)}
                       className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium leading-snug cursor-pointer"
                     >
-                      <span className="font-mono text-[10px] text-slate-400 mr-1.5">
+                      <span className="font-mono text-[10px] text-slate-400 mr-1.5 tabular-nums">
                         P.{block.pageNumber}
                       </span>
                       <span>{block.text}</span>
@@ -388,9 +433,7 @@ export const StudyMaterialsView: React.FC = () => {
             </aside>
           )}
 
-          {/* Main Reader Paper */}
           <div className={tocItems.length > 0 ? 'lg:col-span-3 space-y-4' : 'lg:col-span-4 space-y-4'}>
-            {/* In-Reader Search Box */}
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 px-3.5 py-2.5 flex items-center gap-2.5">
               <Search className="w-4 h-4 text-slate-400 shrink-0" />
               <input
@@ -412,11 +455,11 @@ export const StudyMaterialsView: React.FC = () => {
             </div>
 
             <article
-              className={`rounded-3xl border p-6 sm:p-10 shadow-xs transition-colors ${readerThemeClasses}`}
+              className={`rounded-2xl border p-6 sm:p-10 transition-colors ${readerThemeClasses}`}
               style={{ fontSize: `${readerFontPx}px` }}
             >
               <header className="border-b border-slate-200/60 dark:border-slate-800 pb-5 mb-6 space-y-2">
-                <p className="text-xs font-bold opacity-75">
+                <p className="text-xs font-bold opacity-75 tabular-nums">
                   {sec ? (language === 'bn' ? sec.nameBn : sec.nameEn) : ''}
                   {prog ? ` · ${prog.progressPercentage}% ${t('পঠিত', 'read')}` : ''}
                 </p>
@@ -480,7 +523,6 @@ export const StudyMaterialsView: React.FC = () => {
               )}
             </article>
 
-            {/* Previous / Next Material Navigation */}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
               <button
                 type="button"
@@ -526,15 +568,15 @@ export const StudyMaterialsView: React.FC = () => {
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-bold uppercase tracking-wider text-[#B38E22] dark:text-[#D4AF37]">
-            Sanad Prep BD · {t('৯টি বিষয়ভিত্তিক ও বিশেষ পাঠ্য লাইব্রেরি', '9-Section Legal Study Library')}
+            Sanad Prep BD · {t('৭টি মূল আইন × ৪টি অধ্যায়ভিত্তিক লাইব্রেরি', '7 Law Subjects × 4 Structured Categories')}
           </p>
           <h1 className="text-2xl sm:text-3xl font-black text-[#102A43] dark:text-white tracking-tight mt-1">
-            {t('স্টাডি ম্যাটেরিয়ালস ও আইন পাঠাগার', 'Study Materials & Statutory Reader')}
+            {t('আইন পাঠাগার ও লিখিত/ভাইভা স্টাডি মডিউল', 'Statutory Study Library & Practice Hub')}
           </h1>
           <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
             {t(
-              '৭টি মূল আইন এবং ড্রাফটিং ও প্রবলেম সল্যুশনের অনুমোদিত পাঠ্য সরাসরি ওয়েব রিডারে পড়ুন।',
-              'Read approved verbatim legal texts across all 7 statutory laws plus Drafting and Problem Solution.'
+              '৭টি মূল আইনের প্রতিটি বিষয়ে ০১. ধারা, ০২. প্রশ্ন-উত্তর, ০৩. ড্রাফটিং এবং ০৪. প্রবলেম সল্যুশন পড়ুন।',
+              'Explore structured study notes across all 7 Bar Council laws: Dhara, Question & Answer, Drafting, and Problem Solutions.'
             )}
           </p>
         </div>
@@ -542,54 +584,53 @@ export const StudyMaterialsView: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setActiveScreen('drafting')}
-            className="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#102A43] dark:text-slate-100 hover:border-[#D4AF37] flex items-center gap-1.5 cursor-pointer"
+            onClick={() => setActiveScreen('written_mode')}
+            className="min-h-[38px] px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#102A43] dark:text-slate-100 hover:border-[#D4AF37] flex items-center gap-1.5 cursor-pointer"
           >
-            <FileText className="w-3.5 h-3.5 text-[#D4AF37]" />
-            <span>{t('ড্রাফটিং কর্নার', 'Drafting Corner')}</span>
+            <PenTool className="w-3.5 h-3.5 text-[#D4AF37]" />
+            <span>{t('লিখিত পরীক্ষা মোড', 'Written Mode')}</span>
           </button>
           <button
             type="button"
-            onClick={() => setActiveScreen('problem_solution')}
-            className="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#102A43] dark:text-slate-100 hover:border-[#D4AF37] flex items-center gap-1.5 cursor-pointer"
+            onClick={() => setActiveScreen('viva_mode')}
+            className="min-h-[38px] px-3.5 py-2 rounded-xl bg-[#102A43] text-[#D4AF37] border border-[#D4AF37]/60 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
           >
-            <Scale className="w-3.5 h-3.5 text-[#D4AF37]" />
-            <span>{t('প্রবলেম সল্যুশন', 'Problem Solution')}</span>
+            <Scale className="w-3.5 h-3.5" />
+            <span>{t('ভাইভা Q&A (Read-Only)', 'Read-Only Viva')}</span>
           </button>
         </div>
       </div>
 
-      {/* 9 Top-Level Content Sections Selector (Strict Isolation: 7 Law Subjects vs 2 Dedicated Sections) */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs space-y-3">
+      {/* 7 Canonical Subjects & 4 Nested Categories */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => {
-              setSelectedSectionId('all');
+              setSelectedSubjectId('all');
               setSelectedChapterId('');
               setSelectedTopicId('');
             }}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-              selectedSectionId === 'all'
+              selectedSubjectId === 'all'
                 ? 'bg-[#102A43] text-[#D4AF37]'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
           >
-            {t('সকল ৯টি সেকশন', 'All 9 Sections')}
+            {t('সকল ৭টি আইন', 'All 7 Subjects')}
           </button>
 
-          <span className="text-[11px] font-bold text-slate-400 px-1">|</span>
           {CANONICAL_LAW_SUBJECT_SECTIONS.map(sec => (
             <button
               key={sec.id}
               type="button"
               onClick={() => {
-                setSelectedSectionId(sec.id);
+                setSelectedSubjectId(sec.id as CanonicalSubjectId);
                 setSelectedChapterId('');
                 setSelectedTopicId('');
               }}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-                selectedSectionId === sec.id
+                selectedSubjectId === sec.id
                   ? 'bg-[#102A43] text-[#D4AF37]'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
               }`}
@@ -597,24 +638,22 @@ export const StudyMaterialsView: React.FC = () => {
               {sec.code}
             </button>
           ))}
+        </div>
 
-          <span className="text-[11px] font-bold text-slate-400 px-1">|</span>
-          {NON_SUBJECT_SECTIONS.map(sec => (
+        {/* 4 Nested Categories inside Selected Subject */}
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+          {CONTENT_CATEGORIES.map(cat => (
             <button
-              key={sec.id}
+              key={cat.id}
               type="button"
-              onClick={() => {
-                setSelectedSectionId(sec.id);
-                setSelectedChapterId('');
-                setSelectedTopicId('');
-              }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-                selectedSectionId === sec.id
-                  ? 'bg-[#D4AF37] text-[#102A43]'
-                  : 'bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-[#D4AF37] border border-amber-200 dark:border-[#D4AF37]/30'
+              onClick={() => setSelectedCategory(cat.id)}
+              className={`min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                selectedCategory === cat.id
+                  ? 'bg-[#0D9488] text-white'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
               }`}
             >
-              {language === 'bn' ? sec.nameBn : sec.nameEn}
+              {cat.order}. {language === 'bn' ? cat.labelBn : cat.labelEn}
             </button>
           ))}
         </div>
@@ -632,134 +671,247 @@ export const StudyMaterialsView: React.FC = () => {
             />
           </div>
 
-          <select
-            value={selectedChapterId}
-            onChange={e => {
-              setSelectedChapterId(e.target.value);
-              setSelectedTopicId('');
-            }}
-            className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-[#102A43] dark:text-slate-100 outline-none"
-          >
-            <option value="">{t('সকল অধ্যায় (All Chapters)', 'All Chapters')}</option>
-            {chapters.map(ch => (
-              <option key={ch.id} value={ch.id}>
-                {language === 'bn' ? ch.titleBn : ch.titleEn || ch.titleBn}
-              </option>
-            ))}
-          </select>
+          {selectedCategory === 'dhara' && (
+            <>
+              <select
+                value={selectedChapterId}
+                onChange={e => {
+                  setSelectedChapterId(e.target.value);
+                  setSelectedTopicId('');
+                }}
+                className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-[#102A43] dark:text-slate-100 outline-none"
+              >
+                <option value="">{t('সকল অধ্যায় (All Chapters)', 'All Chapters')}</option>
+                {chapters.map(ch => (
+                  <option key={ch.id} value={ch.id}>
+                    {language === 'bn' ? ch.titleBn : ch.titleEn || ch.titleBn}
+                  </option>
+                ))}
+              </select>
 
-          <select
-            value={selectedTopicId}
-            onChange={e => setSelectedTopicId(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-[#102A43] dark:text-slate-100 outline-none"
-          >
-            <option value="">{t('সকল টপিক (All Topics)', 'All Topics')}</option>
-            {topics.map(tp => (
-              <option key={tp.id} value={tp.id}>
-                {language === 'bn' ? tp.titleBn : tp.titleEn || tp.titleBn}
-              </option>
-            ))}
-          </select>
+              <select
+                value={selectedTopicId}
+                onChange={e => setSelectedTopicId(e.target.value)}
+                className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-[#102A43] dark:text-slate-100 outline-none"
+              >
+                <option value="">{t('সকল টপিক (All Topics)', 'All Topics')}</option>
+                {topics.map(tp => (
+                  <option key={tp.id} value={tp.id}>
+                    {language === 'bn' ? tp.titleBn : tp.titleEn || tp.titleBn}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
         </div>
       </div>
 
       {errorMsg && (
-        <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs font-semibold">
+        <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs font-semibold">
           {errorMsg}
         </div>
       )}
 
-      {/* Materials Grid */}
       {loading ? (
-        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-12 text-center text-sm text-slate-500 dark:text-slate-400">
-          {t('পাঠ্যসামগ্রী লোড হচ্ছে...', 'Loading study materials...')}
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-12 text-center text-sm text-slate-500 dark:text-slate-400">
+          {t('পাঠ্যসামগ্রী লোড হচ্ছে...', 'Loading content...')}
         </div>
-      ) : materials.length === 0 ? (
-        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-12 text-center space-y-3">
-          <BookMarked className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
-          <h3 className="text-base font-bold text-[#102A43] dark:text-white">
-            {t('এই বিভাগে এখনো কোনো অনুমোদিত পাঠ্যসামগ্রী যুক্ত হয়নি', 'No Approved Study Materials Found')}
-          </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-            {t(
-              'অ্যাডমিন অনুমোদিত নতুন আইনি নোট ও বেয়ার অ্যাক্ট পাঠ্য যুক্ত হলে এখানে প্রকাশিত হবে।',
-              'Approved statutory notes and study materials will appear here once published by the Admin.'
-            )}
-          </p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {materials.map(mat => {
-            const sec = sectionLookup.get(mat.sectionId);
-            const prog = progressMap[mat.id];
-            const isSaved = bookmarkedIds.has(mat.id);
+      ) : selectedCategory === 'dhara' ? (
+        materials.length === 0 ? (
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-12 text-center space-y-3">
+            <BookMarked className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
+            <h3 className="text-base font-bold text-[#102A43] dark:text-white">
+              {t('এই বিভাগে এখনো কোনো অনুমোদিত ধারা নোট যুক্ত হয়নি', 'No Published Dhara Notes Found')}
+            </h3>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {materials.map(mat => {
+              const sec = sectionLookup.get(mat.subjectId || mat.sectionId);
+              const prog = progressMap[mat.id];
+              const isSaved = bookmarkedIds.has(mat.id);
 
-            return (
-              <div
-                key={mat.id}
-                className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs hover:border-[#D4AF37] transition flex flex-col justify-between gap-4"
-              >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                    <span className="text-[#102A43] dark:text-[#D4AF37]">
-                      {sec?.code || mat.sectionId} · {mat.pageCount} {t('পৃষ্ঠা', 'pp')}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void handleToggleBookmark(mat.id)}
-                      className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-300 cursor-pointer"
-                      aria-label={t('বুকমার্ক টগল করুন', 'Toggle bookmark')}
-                    >
-                      {isSaved ? (
-                        <BookmarkCheck className="w-4 h-4 text-[#D4AF37]" />
-                      ) : (
-                        <Bookmark className="w-4 h-4" />
-                      )}
-                    </button>
+              return (
+                <div
+                  key={mat.id}
+                  className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 hover:border-[#D4AF37] transition flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
+                      <span className="text-[#102A43] dark:text-[#D4AF37]">
+                        {sec?.code || mat.subjectId || mat.sectionId} · {mat.pageCount} {t('পৃষ্ঠা', 'pp')}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleBookmark(mat.id)}
+                        className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-300 cursor-pointer"
+                        aria-label={t('বুকমার্ক টগল করুন', 'Toggle bookmark')}
+                      >
+                        {isSaved ? (
+                          <BookmarkCheck className="w-4 h-4 text-[#D4AF37]" />
+                        ) : (
+                          <Bookmark className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
+
+                    <h3 className="text-base font-black text-[#102A43] dark:text-white leading-snug line-clamp-2">
+                      {language === 'bn' ? mat.titleBn : mat.titleEn || mat.titleBn}
+                    </h3>
+
+                    {(mat.summaryBn || mat.summaryEn) && (
+                      <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-3 leading-relaxed">
+                        {language === 'bn' ? mat.summaryBn || mat.summaryEn : mat.summaryEn || mat.summaryBn}
+                      </p>
+                    )}
                   </div>
 
-                  <h3 className="text-base font-black text-[#102A43] dark:text-white leading-snug line-clamp-2">
-                    {language === 'bn' ? mat.titleBn : mat.titleEn || mat.titleBn}
+                  <div className="space-y-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
+                    {prog && (
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                          <span>{prog.completed ? t('সম্পন্ন', 'Completed') : t('অগ্রগতি', 'Progress')}</span>
+                          <span>{prog.progressPercentage}%</span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                          <div
+                            className="h-full bg-[#218838] rounded-full"
+                            style={{ width: `${prog.progressPercentage}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => handleOpenReader(mat)}
+                      className="w-full py-2.5 px-4 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37]/70 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>{t('ওয়েব রিডারে পড়ুন', 'Read in Web Reader')}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )
+      ) : selectedCategory === 'question_answer' ? (
+        writtenItems.length === 0 ? (
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-12 text-center space-y-3">
+            <PenTool className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
+            <h3 className="text-base font-bold text-[#102A43] dark:text-white">
+              {t('এই বিষয়ে এখনো কোনো প্রশ্ন-উত্তর যুক্ত হয়নি', 'No Published Question & Answers Yet')}
+            </h3>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {writtenItems.map(item => (
+              <div
+                key={item.id}
+                className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col justify-between gap-4"
+              >
+                <div className="space-y-2">
+                  <p className="text-[11px] font-mono text-[#0D9488] dark:text-teal-400 tabular-nums">
+                    {sectionLookup.get(item.subjectId)?.code || item.subjectId} · {item.maxMarks} {t('নম্বর', 'Marks')}
+                  </p>
+                  <h3 className="text-base font-black text-[#102A43] dark:text-white leading-snug">
+                    {language === 'bn' ? item.titleBn : item.titleEn || item.titleBn}
                   </h3>
-
-                  {(mat.summaryBn || mat.summaryEn) && (
-                    <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-3 leading-relaxed">
-                      {language === 'bn' ? mat.summaryBn || mat.summaryEn : mat.summaryEn || mat.summaryBn}
-                    </p>
-                  )}
+                  <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-3">
+                    {language === 'bn' ? item.promptBn : item.promptEn || item.promptBn}
+                  </p>
                 </div>
-
-                <div className="space-y-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
-                  {prog && (
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                        <span>{prog.completed ? t('সম্পন্ন', 'Completed') : t('অগ্রগতি', 'Progress')}</span>
-                        <span>{prog.progressPercentage}%</span>
-                      </div>
-                      <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                        <div
-                          className="h-full bg-[#218838] rounded-full"
-                          style={{ width: `${prog.progressPercentage}%` }}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => handleOpenReader(mat)}
-                    className="w-full py-2.5 px-4 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37]/70 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>{t('ওয়েব রিডারে পড়ুন', 'Read in Web Reader')}</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveScreen('written_mode')}
+                  className="w-full py-2.5 px-4 rounded-xl bg-[#102A43] text-[#D4AF37] border border-[#D4AF37]/70 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <PenTool className="w-3.5 h-3.5" />
+                  <span>{t('লিখিত অনুশীলন ও মডেল উত্তর দেখুন', 'Open in Written Mode')}</span>
+                </button>
               </div>
-            );
-          })}
+            ))}
+          </div>
+        )
+      ) : selectedCategory === 'drafting' ? (
+        draftingItems.length === 0 ? (
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-12 text-center space-y-3">
+            <FileText className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
+            <h3 className="text-base font-bold text-[#102A43] dark:text-white">
+              {t('এই বিষয়ে এখনো কোনো ড্রাফটিং টেমপ্লেট যুক্ত হয়নি', 'No Published Drafting Templates Yet')}
+            </h3>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {draftingItems.map(item => (
+              <div
+                key={item.id}
+                className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col justify-between gap-4"
+              >
+                <div className="space-y-2">
+                  <p className="text-[11px] font-mono text-[#B38E22] dark:text-[#D4AF37]">
+                    {sectionLookup.get(item.subjectId || 'sub_cpc')?.code || 'DRAFT'} · {item.category}
+                  </p>
+                  <h3 className="text-base font-black text-[#102A43] dark:text-white">
+                    {language === 'bn' ? item.titleBn : item.titleEn || item.titleBn}
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-3">
+                    {language === 'bn' ? item.templateTextBn : item.templateTextEn || item.templateTextBn}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveScreen('drafting')}
+                  className="w-full py-2.5 px-4 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#102A43] dark:text-slate-100 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5 text-[#D4AF37]" />
+                  <span>{t('সম্পূর্ণ ড্রাফট ও কপি করুন', 'Open Drafting Reader')}</span>
+                </button>
+              </div>
+            ))}
+          </div>
+        )
+      ) : problemItems.length === 0 ? (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-12 text-center space-y-3">
+          <Scale className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
+          <h3 className="text-base font-bold text-[#102A43] dark:text-white">
+            {t('এই বিষয়ে এখনো কোনো প্রবলেম সল্যুশন যুক্ত হয়নি', 'No Published Problem Solutions Yet')}
+          </h3>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {problemItems.map(item => (
+            <div
+              key={item.id}
+              className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col justify-between gap-4"
+            >
+              <div className="space-y-2">
+                <p className="text-[11px] font-mono text-[#0D9488] dark:text-teal-400">
+                  {sectionLookup.get(item.subjectId || item.relatedSubjectId || 'sub_cpc')?.code || 'PROB'} ·{' '}
+                  {item.applicableProvisions || t('প্রযোজ্য ধারা', 'Provisions')}
+                </p>
+                <h3 className="text-base font-black text-[#102A43] dark:text-white">
+                  {language === 'bn' ? item.titleBn : item.titleEn || item.titleBn}
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-3">
+                  {language === 'bn' ? item.scenarioBn : item.scenarioEn || item.scenarioBn}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveScreen('problem_solution')}
+                className="w-full py-2.5 px-4 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#102A43] dark:text-slate-100 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Scale className="w-3.5 h-3.5 text-[#D4AF37]" />
+                <span>{t('ধাপে ধাপে সমাধান পড়ুন', 'Open Problem Solution Reader')}</span>
+              </button>
+            </div>
+          ))}
         </div>
       )}
     </div>
   );
 };
+

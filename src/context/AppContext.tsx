@@ -11,6 +11,7 @@ import {
   ExamResult, 
   FavouriteQuestionItem,
   FreeTrialAccess,
+  ComplimentaryPackageAccess,
   OverallPracticeProgress,
   PaymentRequest, 
   AuditLog,
@@ -47,6 +48,7 @@ import { mergeSubjectQuestionPage } from '../lib/practiceQuestionHelpers';
 import { clearPersistedPracticePages } from '../lib/questionPagination';
 import { buildOfflineActionMessage, isBrowserOffline } from '../lib/pwaHelpers';
 import { MODEL_TESTS_30 } from '../data/initialExams';
+import { isDesignatedFixedModelTest } from '../lib/fullMockSelection';
 import {
   NavigationHistoryController,
   resolveScreenFromPath
@@ -229,6 +231,7 @@ interface AppContextType {
   updateExamDateConfig: (config: Partial<ExamDateConfig>) => Promise<{ success: boolean; error?: string }>;
   subscriptions: UserSubscription[];
   activeSubscription: UserSubscription | null;
+  complimentaryAccess: ComplimentaryPackageAccess | null;
   freeTrial: FreeTrialAccess | null;
   calculateDaysRemaining: (expiresAt?: string) => number;
   adminUpdateUser: (params: {
@@ -613,6 +616,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   // Subscriptions Ledger (Loaded strictly from Firestore for authenticated session)
   const [subscriptions, setSubscriptions] = useState<UserSubscription[]>([]);
+  const [complimentaryAccess, setComplimentaryAccess] = useState<ComplimentaryPackageAccess | null>(null);
   const [freeTrial, setFreeTrial] = useState<FreeTrialAccess | null>(null);
   const [trialNowMs, setTrialNowMs] = useState<number>(() => Date.now());
 
@@ -1404,6 +1408,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             session: StudentSession;
             sessionId: string;
             activeSubscription: UserSubscription | null;
+            complimentaryAccess?: ComplimentaryPackageAccess | null;
             freeTrial?: FreeTrialAccess | null;
           } | null = null;
           const storedSessionId = !opts?.forceNewSession ? readStoredActiveSession(uid) : null;
@@ -1416,12 +1421,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
                 sessionId: storedSessionId,
                 session: statusRes.data.session,
                 activeSubscription: statusRes.data.activeSubscription ?? null,
+                complimentaryAccess: statusRes.data.complimentaryAccess ?? null,
                 freeTrial: statusRes.data.freeTrial ?? null
               };
             } else if (statusRes.code === 'SESSION_REVOKED') {
               setApiSessionId(null);
               clearStoredActiveSession();
               setCurrentSession(null);
+              setComplimentaryAccess(null);
               setFreeTrial(null);
               setIsSessionRevoked(true);
               setSessionRevokedReason(
@@ -1442,6 +1449,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
                   sessionId: recreated.data.sessionId,
                   session: recreated.data.session,
                   activeSubscription: recreated.data.activeSubscription ?? null,
+                  complimentaryAccess: recreated.data.complimentaryAccess ?? null,
                   freeTrial: recreated.data.freeTrial ?? null
                 };
               }
@@ -1462,6 +1470,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
                 sessionId: sessionRes.data.sessionId,
                 session: sessionRes.data.session,
                 activeSubscription: sessionRes.data.activeSubscription ?? null,
+                complimentaryAccess: sessionRes.data.complimentaryAccess ?? null,
                 freeTrial: sessionRes.data.freeTrial ?? null
               };
             } else {
@@ -1481,6 +1490,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           setCurrentSession(activeSessData.session);
           setApiSessionId(activeSessData.sessionId);
           writeStoredActiveSession(uid, activeSessData.sessionId);
+          if (activeSessData.complimentaryAccess !== undefined) {
+            setComplimentaryAccess(activeSessData.complimentaryAccess ?? null);
+          }
           if (activeSessData.freeTrial !== undefined) {
             setFreeTrial(activeSessData.freeTrial ?? null);
             setTrialNowMs(Date.now());
@@ -1608,6 +1620,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             isOwner: isOwnerAdminSession,
             activeSubscription: activeSubForCap,
             hasActiveFallback: hasActiveSub,
+            complimentaryAccess: activeSessData.complimentaryAccess ?? null,
             freeTrial: activeSessData.freeTrial ?? null
           });
 
@@ -2018,6 +2031,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setAdminQuestionsState({ status: 'idle', questionCount: 0 });
     setQuestions([]);
     setSubscriptions([]);
+    setComplimentaryAccess(null);
     setFreeTrial(null);
     setPaymentRequests([]);
     setExamResults([]);
@@ -2198,6 +2212,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         });
         setQuestions([]);
         setSubscriptions([]);
+        setComplimentaryAccess(null);
         setFreeTrial(null);
         setPaymentRequests([]);
         setExamResults([]);
@@ -2451,11 +2466,41 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return () => window.clearTimeout(timer);
   }, [freeTrial]);
 
+  useEffect(() => {
+    if (!complimentaryAccess || complimentaryAccess.status !== 'active' || !complimentaryAccess.expiresAt) return;
+    const expiresMs = Date.parse(complimentaryAccess.expiresAt);
+    if (!Number.isFinite(expiresMs)) return;
+    const delayMs = expiresMs - Date.now();
+    if (delayMs <= 0) {
+      setTrialNowMs(Date.now());
+      setComplimentaryAccess(prev => (prev ? { ...prev, status: 'expired' } : prev));
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setTrialNowMs(Date.now());
+      setComplimentaryAccess(prev => (prev ? { ...prev, status: 'expired' } : prev));
+    }, Math.min(delayMs + 250, 2147483000));
+    return () => window.clearTimeout(timer);
+  }, [complimentaryAccess]);
+
   // Check if current user has active Pro access & explicit package capabilities
   const isOwnerAuthenticated = isLoggedIn && isVerifiedAdmin && isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth?.currentUser, verifiedSignInProvider));
   const activePackageObj = useMemo(
-    () => packages.find(p => p.id === (activeSubscription?.packageId || currentUser.activePackageId)) || null,
-    [activeSubscription?.packageId, currentUser.activePackageId, packages]
+    () =>
+      packages.find(
+        p =>
+          p.id ===
+          (activeSubscription?.packageId ||
+            (complimentaryAccess?.status === 'active' ? complimentaryAccess.packageId : undefined) ||
+            currentUser.activePackageId)
+      ) || null,
+    [
+      activeSubscription?.packageId,
+      complimentaryAccess?.packageId,
+      complimentaryAccess?.status,
+      currentUser.activePackageId,
+      packages
+    ]
   );
   const packageAccess: PackageAccessProfile = useMemo(
     () =>
@@ -2470,12 +2515,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           currentUser.subscriptionStatus === 'pro' &&
           !!currentUser.subscriptionExpiresAt &&
           new Date(currentUser.subscriptionExpiresAt).getTime() > trialNowMs,
+        complimentaryAccess,
         freeTrial,
         nowMs: trialNowMs
       }),
     [
       activePackageObj,
       activeSubscription,
+      complimentaryAccess,
       currentUser.activePackageId,
       currentUser.subscriptionExpiresAt,
       currentUser.subscriptionStatus,
@@ -2943,6 +2990,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     if (!auth?.currentUser) return null;
     const statusRes = await apiCheckSessionStatus();
     if (!statusRes.ok || !statusRes.data) return null;
+    if (statusRes.data.complimentaryAccess !== undefined) {
+      setComplimentaryAccess(statusRes.data.complimentaryAccess ?? null);
+    }
     if (statusRes.data.freeTrial !== undefined) {
       setFreeTrial(statusRes.data.freeTrial ?? null);
       setTrialNowMs(Date.now());
@@ -3012,6 +3062,18 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setExamLaunchError(msg);
         return { success: false, reason: msg };
       }
+      if (
+        isDesignatedFixedModelTest(exam) &&
+        !isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth.currentUser)) &&
+        examResults.some(r => r.examId === exam.id)
+      ) {
+        const msg =
+          language === 'bn'
+            ? 'এই নির্ধারিত মডেল টেস্টটি আপনি ইতিমধ্যে একবার দিয়েছেন। প্রতিটি নির্ধারিত মডেল টেস্টে সর্বোচ্চ ১ বার অংশগ্রহণ করা যায়।'
+            : 'You have already attempted this designated Model Test. Only 1 attempt is allowed per student.';
+        setExamLaunchError(msg);
+        return { success: false, reason: msg };
+      }
     }
 
     const res = await apiStartExam(examId, currentUser.name);
@@ -3021,6 +3083,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       } else if (res.code === 'SESSION_REVOKED') {
         setIsSessionRevoked(true);
         setSessionRevokedReason(res.message || 'Session revoked');
+      } else if (res.code === 'MODEL_TEST_ALREADY_ATTEMPTED') {
+        void apiFetchExamResults().then(r => {
+          if (r.ok && r.data?.results) {
+            setExamResults(r.data.results);
+          }
+        });
       } else if (res.status === 401) {
         setShowLoginModal(true);
       }
@@ -4378,6 +4446,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         updateExamDateConfig,
         subscriptions,
         activeSubscription,
+        complimentaryAccess,
         freeTrial,
         calculateDaysRemaining,
         adminUpdateUser,

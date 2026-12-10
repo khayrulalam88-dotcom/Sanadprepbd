@@ -226,6 +226,57 @@ export const SubjectsView: React.FC = () => {
         </div>
       </div>
 
+      {/* Three Exam Preparation Modes (MCQ, Written, Read-Only Viva) */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <button
+          type="button"
+          onClick={() => setActiveScreen('tests')}
+          className="text-left p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#D4AF37] transition cursor-pointer space-y-2"
+        >
+          <p className="text-[11px] font-mono uppercase font-bold text-[#B38E22] dark:text-[#D4AF37]">
+            {t('প্রস্তুতি মোড ০১ · এমসিকিউ', 'Mode 01 · MCQ Exam')}
+          </p>
+          <h3 className="text-base font-black text-[#102A43] dark:text-white">
+            {t('এমসিকিউ ও ৩টি মডেল টেস্ট', 'MCQ & 3 Fixed Model Tests')}
+          </h3>
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            {t('১০০ নম্বরের লাইভ এমসিকিউ পরীক্ষা, বিষয়ভিত্তিক অনুশীলন ও বিগত বছরের প্রশ্ন।', '100-mark live timed MCQs, subject practice, and PYQ bank.')}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveScreen('written_mode')}
+          className="text-left p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#D4AF37] transition cursor-pointer space-y-2"
+        >
+          <p className="text-[11px] font-mono uppercase font-bold text-[#0D9488] dark:text-teal-400">
+            {t('প্রস্তুতি মোড ০২ · লিখিত', 'Mode 02 · Written Exam')}
+          </p>
+          <h3 className="text-base font-black text-[#102A43] dark:text-white">
+            {t('লিখিত পরীক্ষা ও উত্তর মূল্যায়ন', 'Written Exam Practice')}
+          </h3>
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            {t('৭টি আইনে ধারা, প্রশ্ন-উত্তর, ড্রাফটিং ও প্রবলেম সল্যুশনের উত্তর লিখুন ও জমা দিন।', 'Write subjective answers across all 7 subjects, save drafts, and get feedback.')}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveScreen('viva_mode')}
+          className="text-left p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#D4AF37] transition cursor-pointer space-y-2"
+        >
+          <p className="text-[11px] font-mono uppercase font-bold text-slate-500 dark:text-slate-400">
+            {t('প্রস্তুতি মোড ০৩ · ভাইভা (Read-Only)', 'Mode 03 · Read-Only Viva')}
+          </p>
+          <h3 className="text-base font-black text-[#102A43] dark:text-white">
+            {t('ভাইভা প্রশ্ন ও মডেল উত্তর নির্দেশিকা', 'Viva Board Q&A Guide')}
+          </h3>
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            {t('মৌখিক পরীক্ষার সম্ভাব্য প্রশ্ন, নির্ভুল উত্তর ও বোর্ড টিপস পড়ুন। (Read-Only)', 'Read-only curated Viva board questions, crisp answers, and examiner tips.')}
+          </p>
+        </button>
+      </div>
+
       {/* Bar Council Marks Allocation Guide */}
       <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">

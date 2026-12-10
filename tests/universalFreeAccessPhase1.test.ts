@@ -440,7 +440,7 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
       nowMs: startMs + FREE_TRIAL_DURATION_MS + 10_000
     });
     assert.equal(paidAccess.hasActiveAccess, true);
-    assert.equal(paidAccess.isTrialAccess, undefined);
+    assert.equal(paidAccess.isTrialAccess, false);
     assert.equal(paidAccess.packageId, 'pkg_monthly');
   });
 
@@ -723,7 +723,7 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
     );
     assert.equal(accessAfterPaid.hasActiveAccess, true);
     assert.equal(accessAfterPaid.packageId, 'pkg_pro_mock');
-    assert.equal(accessAfterPaid.isTrialAccess, undefined);
+    assert.equal(accessAfterPaid.isTrialAccess, false);
   });
 
   test('4. Free Demo Exam is completely removed from INITIAL_EXAMS and UI, and Owner-only favourites cache sync stays strictly protected', () => {
