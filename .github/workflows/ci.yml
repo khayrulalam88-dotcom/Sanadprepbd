@@ -38,7 +38,7 @@ jobs:
 
       - name: Run Firestore Security Rules Emulator tests
         run: >-
-          npx --yes firebase-tools@latest emulators:exec
+          npx --yes firebase-tools@15.39.0 emulators:exec
           --only firestore
           --project demo-sanadprepbd-test
           "FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_PROJECT_ID=demo-sanadprepbd-test FIREBASE_DATABASE_ID='(default)' bun run test:firestore-rules"
