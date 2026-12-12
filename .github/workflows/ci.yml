@@ -19,6 +19,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Set up Java 21 for Firebase Emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
         with:
@@ -29,6 +35,13 @@ jobs:
 
       - name: Run automated tests
         run: bun run test
+
+      - name: Run Firestore Security Rules Emulator tests
+        run: >-
+          npx --yes firebase-tools@latest emulators:exec
+          --only firestore
+          --project demo-sanadprepbd-test
+          "FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_PROJECT_ID=demo-sanadprepbd-test FIREBASE_DATABASE_ID='(default)' bun run test:firestore-rules"
 
       - name: TypeScript typecheck
         run: bun run lint
