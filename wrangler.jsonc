@@ -2,6 +2,7 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "s--khayrul-alam",
   "compatibility_date": "2026-11-09",
+  "preview_urls": true,
   "assets": {
     "directory": "./dist",
     "not_found_handling": "single-page-application"
@@ -9,5 +10,16 @@
   "observability": {
     "enabled": true
   },
-  "previews": {}
+  "previews": {
+    "vars": {
+      "ENVIRONMENT": "staging"
+    },
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "sanad-prep-edge-db-preview",
+        "database_id": "8fe63909-4788-47a0-be4e-9a35877686cc"
+      }
+    ]
+  }
 }
