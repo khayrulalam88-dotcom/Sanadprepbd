@@ -417,5 +417,49 @@ describe(
         403
       );
     });
+    test('Legacy Verification collections remain inaccessible to anonymous users, students, and Owner Admin', async () => {
+      const legacyCollections = [
+        'verificationConfigs',
+        'verificationParticipants',
+        'verificationAttempts',
+        'verificationPromoGrants'
+      ] as const;
+
+      for (const collection of legacyCollections) {
+        const documentId = `legacy_denied_${collection}`;
+        await seedWithAdmin(collection, documentId, {
+          userId: { stringValue: 'emu_student_a' },
+          status: { stringValue: 'legacy_fixture' }
+        });
+
+        assert.equal((await fsRequest('GET', `/${collection}/${documentId}`)).status, 403);
+        assert.equal((await fsRequest('GET', `/${collection}/${documentId}`, studentAToken)).status, 403);
+        assert.equal((await fsRequest('GET', `/${collection}/${documentId}`, ownerToken)).status, 403);
+
+        const createBody = {
+          fields: {
+            userId: { stringValue: 'emu_student_a' },
+            status: { stringValue: 'forged' }
+          }
+        };
+        assert.equal(
+          (await fsRequest('POST', `/${collection}?documentId=forged_${collection}`, studentAToken, createBody)).status,
+          403
+        );
+        assert.equal(
+          (await fsRequest('POST', `/${collection}?documentId=owner_forged_${collection}`, ownerToken, createBody)).status,
+          403
+        );
+
+        assert.equal(
+          (await fsRequest('PATCH', `/${collection}/${documentId}?updateMask.fieldPaths=status`, ownerToken, {
+            fields: { status: { stringValue: 'modified' } }
+          })).status,
+          403
+        );
+        assert.equal((await fsRequest('DELETE', `/${collection}/${documentId}`, ownerToken)).status, 403);
+      }
+    });
+
   }
 );
