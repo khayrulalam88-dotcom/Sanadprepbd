@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
-  "name": "s--khayrul-alam-worker-staging",
+  "name": "s--khayr-alam-worker-staging",
   "main": "./index.ts",
   "compatibility_date": "2026-11-09",
   "assets": {
@@ -13,7 +13,7 @@
     {
       "binding": "DB",
       "database_name": "sanad-prep-edge-db-staging",
-      "database_id": "REPLACE_WITH_CREATED_D1_DATABASE_ID",
+      "database_id": "4348939c-e7f1-4969-ab2b-64e96a78d165",
       "migrations_dir": "./migrations"
     }
   ],
