@@ -268,7 +268,7 @@ service cloud.firestore {
 
     // ---------------------------------------------------------
     // 10. STUDY MATERIALS, PDF/OCR JOBS, 9-SECTION TAXONOMY,
-    //     DRAFTING, PROBLEM SOLUTION & VERIFICATION EXAM
+    //     DRAFTING & PROBLEM SOLUTION
     // ---------------------------------------------------------
     match /contentChapters/{chapterId} {
       allow read: if isOwnerAccount() || (resource != null && resource.data.published == true);
@@ -314,23 +314,21 @@ service cloud.firestore {
       allow write: if isOwnerAccount();
     }
 
+    // Permanently disabled legacy verification collections
     match /verificationConfigs/{configId} {
-      allow read, write: if isOwnerAccount();
+      allow read, write: if false;
     }
 
     match /verificationParticipants/{participantId} {
-      allow read: if isOwnerAccount() || (isAuthenticated() && resource != null && resource.data.userId == request.auth.uid);
-      allow create, update, delete: if isOwnerAccount();
+      allow read, write: if false;
     }
 
     match /verificationAttempts/{attemptId} {
-      allow read: if isOwnerAccount() || (isAuthenticated() && resource != null && resource.data.userId == request.auth.uid);
-      allow create, update, delete: if isOwnerAccount();
+      allow read, write: if false;
     }
 
     match /verificationPromoGrants/{grantId} {
-      allow read: if isOwnerAccount() || (isAuthenticated() && resource != null && resource.data.userId == request.auth.uid);
-      allow create, update, delete: if isOwnerAccount();
+      allow read, write: if false;
     }
 
     match /csvImportLogs/{logId} {

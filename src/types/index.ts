@@ -22,7 +22,6 @@ export type AppScreen =
   | 'problem_solution'
   | 'written_mode'
   | 'viva_mode'
-  | 'verification_exam'
   | 'profile';
 
 export type CanonicalSubjectId =
@@ -76,14 +75,13 @@ export interface UserSubscription {
   packageNameEn: string;
   pricePaid: number;
   paymentRequestId: string;
-  paymentMethod: 'bKash' | 'Nagad' | 'Promo';
+  paymentMethod: 'bKash' | 'Nagad';
   transactionId: string;
   activatedAt: string; // ISO string
   expiresAt: string; // ISO string
   validityType: 'days' | 'exam_date';
   status: 'active' | 'expired' | 'cancelled';
-  source?: 'payment' | 'admin_manual' | 'verification_promo';
-  promoGrantId?: string;
+  source?: 'payment' | 'admin_manual';
   targetExamDateSnapshot?: string;
   originalPrice?: number;
   discountAmount?: number;
@@ -123,14 +121,6 @@ export interface FreeTrialAccess {
   remainingMs: number;
   isExpired: boolean;
   denialReason?: string | null;
-}
-
-export interface PromoAccessSummary {
-  active: boolean;
-  grantNumber?: number;
-  grantedAt?: string;
-  expiresAt?: string;
-  attemptId?: string;
 }
 
 export const COMPLIMENTARY_CANONICAL_PACKAGE_IDS = [
@@ -219,7 +209,6 @@ export interface UserProfile {
   currentSubscription?: UserSubscription;
   complimentaryAccess?: ComplimentaryPackageAccess | null;
   freeTrial?: FreeTrialAccess | null;
-  promoAccess?: PromoAccessSummary | null;
   currentSessionId?: string;
   createdAt: string;
   avatarUrl?: string;
@@ -889,83 +878,6 @@ export interface ProblemSolutionItem {
   updatedAt: string;
 }
 
-export interface VerificationExamConfig {
-  id: string;
-  titleBn: string;
-  titleEn: string;
-  descriptionBn: string;
-  descriptionEn: string;
-  durationMinutes: number;
-  questionIds: string[];
-  promoGrantLimit: number;
-  requireConsent: boolean;
-  requireCompletedExam: boolean;
-  minAnsweredCount: number;
-  minScorePercentage: number | null;
-  allowDuplicateAttempt: boolean;
-  isActive: boolean;
-  updatedAt: string;
-  updatedBy?: string;
-}
-
-export interface VerificationParticipant {
-  id: string;
-  fullName: string;
-  mobile: string;
-  normalizedMobile: string;
-  email: string;
-  normalizedEmail: string;
-  institution?: string;
-  educationLevel?: string;
-  userId?: string;
-  consentAccepted: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface VerificationAttempt {
-  id: string;
-  participantId: string;
-  configId: string;
-  userId?: string;
-  fullName: string;
-  mobile: string;
-  email: string;
-  startTime: string;
-  deadlineTime: string;
-  submittedTime?: string;
-  status: 'in_progress' | 'submitted' | 'timed_out';
-  answers: Record<string, number>;
-  totalQuestions: number;
-  answeredCount: number;
-  correctCount?: number;
-  incorrectCount?: number;
-  unansweredCount?: number;
-  finalScore?: number;
-  percentage?: number;
-  eligibleForPromo?: boolean;
-  promoGranted?: boolean;
-  lastSavedAt: string;
-  questions?: Question[];
-}
-
-export interface VerificationPromoGrant {
-  id: string;
-  participantId: string;
-  attemptId: string;
-  userId?: string;
-  fullName: string;
-  mobile: string;
-  email: string;
-  grantNumber: number;
-  status: 'granted' | 'revoked';
-  durationDays: number;
-  grantedAt: string;
-  expiresAt: string;
-  grantedBy: string;
-  notes?: string;
-}
-
 export type CsvImportTargetType =
   | 'chapters_topics'
   | 'study_materials'
@@ -1058,6 +970,13 @@ export interface VivaQuestion {
   createdBy?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface VivaFavouriteRecord {
+  vivaQuestionId: string;
+  subjectId: CanonicalSubjectId;
+  createdAt: string;
+  question?: VivaQuestion;
 }
 
 export type TrashEntityType =

@@ -254,5 +254,22 @@ service cloud.firestore {
     match /pushTokens/{tokenId} {
       allow read, write: if false;
     }
+
+    // Permanently disabled legacy verification collections
+    match /verificationConfigs/{configId} {
+      allow read, write: if false;
+    }
+
+    match /verificationParticipants/{participantId} {
+      allow read, write: if false;
+    }
+
+    match /verificationAttempts/{attemptId} {
+      allow read, write: if false;
+    }
+
+    match /verificationPromoGrants/{grantId} {
+      allow read, write: if false;
+    }
   }
 }

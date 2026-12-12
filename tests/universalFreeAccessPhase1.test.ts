@@ -31,9 +31,11 @@ import {
   type UserSubscription
 } from '../src/types/index.ts';
 import {
+  FREE_TOUR_ALLOWED_SUBJECT_IDS,
   buildFreeTrialAccessSummary,
   evaluatePackageAccess,
-  isFreeTrialActive
+  isFreeTrialActive,
+  isSubjectAccessible
 } from '../src/utils/packageAccess.ts';
 import { INITIAL_EXAMS, SUBJECT_PRACTICE_TESTS } from '../src/data/initialExams.ts';
 import {
@@ -374,7 +376,7 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
     assert.equal(isFreeTrialActive(trial, startMs + FREE_TRIAL_DURATION_MS - 1), true);
     assert.equal(isFreeTrialActive(trial, startMs + FREE_TRIAL_DURATION_MS), false);
 
-    // During <72h trial, all 5 capabilities are unlocked
+    // During <72h tour, learning modules (QB, practice, PYQ, favourites) are unlocked, while fullMock stays false
     const trialAccess = evaluatePackageAccess({
       isOwner: false,
       freeTrial: trial,
@@ -392,8 +394,13 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
         pyqPractice: trialAccess.pyqPractice,
         favourites: trialAccess.favourites
       },
-      { fullMock: true, questionBank: true, subjectPractice: true, pyqPractice: true, favourites: true }
+      { fullMock: false, questionBank: true, subjectPractice: true, pyqPractice: true, favourites: true }
     );
+    assert.deepEqual(trialAccess.allowedSubjectIds, [...FREE_TOUR_ALLOWED_SUBJECT_IDS]);
+    assert.equal(isSubjectAccessible(trialAccess, 'sub_cpc'), true);
+    assert.equal(isSubjectAccessible(trialAccess, 'sub_sra'), true);
+    assert.equal(isSubjectAccessible(trialAccess, 'sub_crpc'), false);
+    assert.equal(isSubjectAccessible(trialAccess, 'sub_penal'), false);
 
     // At exactly 72h, auto-expires cleanly -> all 5 disabled
     const expiredAccess = evaluatePackageAccess({
@@ -442,6 +449,9 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
     assert.equal(paidAccess.hasActiveAccess, true);
     assert.equal(paidAccess.isTrialAccess, false);
     assert.equal(paidAccess.packageId, 'pkg_monthly');
+    assert.equal(paidAccess.allowedSubjectIds, null);
+    assert.equal(isSubjectAccessible(paidAccess, 'sub_crpc'), true);
+    assert.equal(isSubjectAccessible(paidAccess, 'sub_penal'), true);
   });
 
   test('2. Worker auto-grants 72h trial on new signup, unlocks 5 features, blocks tampering & duplicate emails, and expires after 72h', async () => {
@@ -532,7 +542,7 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
     // Expiry strictly anchored to server timestamp, ignoring 2099 body fields
     assert.equal(Date.parse(sessJson.freeTrial.expiresAt!), Date.parse(nowIso) + FREE_TRIAL_DURATION_MS);
 
-    // While active (<72h), student can access protected practice queue & favourites
+    // While active (<72h), student can access sub_cpc & sub_sra, while non-tour subjects return 403 SUBJECT_LOCKED_IN_FREE_TOUR
     const queueRes = await handler(
       new Request('https://api.sanadprepbd.com/api/practice/queue?subjectId=sub_cpc&limit=25', {
         headers: {
@@ -543,6 +553,67 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
       env
     );
     assert.equal(queueRes.status, 200);
+
+    const sraQueueRes = await handler(
+      new Request('https://api.sanadprepbd.com/api/practice/queue?subjectId=sub_sra&limit=25', {
+        headers: {
+          Authorization: `Bearer ${token1}`,
+          'X-Session-Id': sessJson.sessionId
+        }
+      }),
+      env
+    );
+    assert.equal(sraQueueRes.status, 200);
+
+    const lockedCrpcRes = await handler(
+      new Request('https://api.sanadprepbd.com/api/practice/queue?subjectId=sub_crpc&limit=25', {
+        headers: {
+          Authorization: `Bearer ${token1}`,
+          'X-Session-Id': sessJson.sessionId
+        }
+      }),
+      env
+    );
+    assert.equal(lockedCrpcRes.status, 403);
+    const lockedCrpcJson = (await lockedCrpcRes.json()) as { error: string };
+    assert.equal(lockedCrpcJson.error, 'SUBJECT_LOCKED_IN_FREE_TOUR');
+
+    const lockedPyqPenalRes = await handler(
+      new Request('https://api.sanadprepbd.com/api/previous-year-practice/questions?subjectId=sub_penal', {
+        headers: {
+          Authorization: `Bearer ${token1}`,
+          'X-Session-Id': sessJson.sessionId
+        }
+      }),
+      env
+    );
+    assert.equal(lockedPyqPenalRes.status, 403);
+    const lockedPyqPenalJson = (await lockedPyqPenalRes.json()) as { error: string };
+    assert.equal(lockedPyqPenalJson.error, 'SUBJECT_LOCKED_IN_FREE_TOUR');
+
+    const favAllowedCpcRes = await handler(
+      new Request('https://api.sanadprepbd.com/api/favourites?subjectId=sub_cpc', {
+        headers: {
+          Authorization: `Bearer ${token1}`,
+          'X-Session-Id': sessJson.sessionId
+        }
+      }),
+      env
+    );
+    assert.equal(favAllowedCpcRes.status, 200);
+
+    const favLockedCrpcRes = await handler(
+      new Request('https://api.sanadprepbd.com/api/favourites?subjectId=sub_crpc', {
+        headers: {
+          Authorization: `Bearer ${token1}`,
+          'X-Session-Id': sessJson.sessionId
+        }
+      }),
+      env
+    );
+    assert.equal(favLockedCrpcRes.status, 403);
+    const favLockedCrpcJson = (await favLockedCrpcRes.json()) as { error: string };
+    assert.equal(favLockedCrpcJson.error, 'SUBJECT_LOCKED_IN_FREE_TOUR');
 
     // Repeat signup with SAME normalized email under a different UID must NOT grant a second free trial
     const REPEAT_UID = 'repeat_uid_2';
@@ -754,5 +825,263 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
     const qSyncIdx = favSlice.indexOf('ensureSanitizedQuestionsSyncedD1');
     const pyqSyncIdx = favSlice.indexOf('ensurePreviousYearBankSyncedD1');
     assert.ok(isOwnerIdx >= 0 && qSyncIdx > isOwnerIdx && pyqSyncIdx > isOwnerIdx);
+  });
+
+  test('5. 72h App Tour starts on first successful login (even days after registration), never resets on re-login, blocks all mock/timed exams, and Verification Exam + Free Demo Exam are completely removed', async () => {
+    const db = await createAllMigratedTestD1();
+    const fsStub = createTrialFirestoreStub();
+    const regMs = virtualNowMs;
+    const regIso = new Date(regMs).toISOString();
+
+    await db
+      .prepare(
+        `INSERT INTO question_bank_meta (id, version, version_token, synced_at, question_count)
+         VALUES ('questionBankVersion', 1, 'v_tour_strict', ?1, 2)`
+      )
+      .bind(regIso)
+      .run();
+    for (const [qid, subId] of [
+      ['q_tour_cpc_1', 'sub_cpc'],
+      ['q_tour_crpc_1', 'sub_crpc']
+    ]) {
+      await db
+        .prepare(
+          `INSERT INTO question_bank_cache (
+             id, subject_id, topic_id, question_bn, question_en, options_bn_json, options_en_json,
+             legal_reference, difficulty, status, is_demo_sample, created_at, updated_at, synced_version
+           ) VALUES (?1, ?2, '', 'প্রশ্ন', 'Question', '["ক","খ","গ","ঘ"]', '["A","B","C","D"]', 'Ref', 'easy', 'published', 1, ?3, ?3, 'v_tour_strict')`
+        )
+        .bind(qid, subId, regIso)
+        .run();
+    }
+
+    fsStub.setDoc('exams', 'exam_mock_paid', {
+      id: 'exam_mock_paid',
+      titleBn: 'মডেল টেস্ট',
+      titleEn: 'Model Test',
+      type: 'full_mock',
+      isPaid: false,
+      isActive: true,
+      published: true,
+      durationMinutes: 60,
+      totalMarks: 2,
+      questionIds: ['q_tour_cpc_1']
+    });
+    fsStub.setDoc('exams', 'exam_sub_cpc_timed', {
+      id: 'exam_sub_cpc_timed',
+      titleBn: 'CPC Timed',
+      titleEn: 'CPC Timed',
+      type: 'subject_test',
+      subjectId: 'sub_cpc',
+      isPaid: false,
+      isActive: true,
+      published: true,
+      durationMinutes: 20,
+      totalMarks: 1,
+      questionIds: ['q_tour_cpc_1']
+    });
+    fsStub.setDoc('exams', 'exam_legacy_demo', {
+      id: 'exam_legacy_demo',
+      titleBn: 'পুরোনো ফ্রি ডেমো',
+      titleEn: 'Legacy Free Demo',
+      type: 'free_demo',
+      isPaid: false,
+      isActive: true,
+      published: true,
+      durationMinutes: 10,
+      totalMarks: 1,
+      questionIds: ['q_tour_cpc_1']
+    });
+
+    const DELAYED_UID = 'delayed_login_uid_1';
+    fsStub.setDoc('users', DELAYED_UID, {
+      uid: DELAYED_UID,
+      email: 'delayed.tour@example.com',
+      role: 'student',
+      createdAt: regIso,
+      __createTime: regIso
+    });
+
+    const env: WorkerEnv = {
+      DB: db,
+      FIREBASE_PROJECT_ID: EXPECTED_FIREBASE_PROJECT_ID,
+      FIREBASE_DATABASE_ID: EXPECTED_FIREBASE_DATABASE_ID,
+      ENVIRONMENT: 'production'
+    };
+
+    const handler = createWorkerHandler({
+      fetchImpl: fsStub.fetchImpl,
+      jwksFetcher: async () => ({ keys: [keyPair.jwk], maxAgeSeconds: 300 }),
+      nowMsFn: () => virtualNowMs
+    });
+
+    // Advance 5 days BEFORE first login
+    const FIRST_LOGIN_OFFSET_MS = 5 * 24 * 3600 * 1000;
+    virtualNowMs = regMs + FIRST_LOGIN_OFFSET_MS;
+    const firstLoginMs = virtualNowMs;
+
+    const studentToken = await issueToken({
+      sub: DELAYED_UID,
+      email: 'delayed.tour@example.com',
+      name: 'Delayed Login Student'
+    });
+    const loginRes = await handler(
+      new Request('https://api.sanadprepbd.com/api/auth/session', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${studentToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      }),
+      env
+    );
+    assert.equal(loginRes.status, 200);
+    const loginJson = (await loginRes.json()) as { sessionId: string; freeTrial: FreeTrialAccess };
+    assert.equal(loginJson.freeTrial.status, 'active');
+    assert.equal(loginJson.freeTrial.trialGranted, true);
+    assert.equal(Date.parse(loginJson.freeTrial.registeredAt!), regMs);
+    assert.equal(Date.parse(loginJson.freeTrial.activatedAt!), firstLoginMs);
+    assert.equal(Date.parse(loginJson.freeTrial.expiresAt!), firstLoginMs + FREE_TRIAL_DURATION_MS);
+
+    // Re-login 10 hours later MUST preserve exact original activatedAt & expiresAt (never reset/extend)
+    virtualNowMs = firstLoginMs + 10 * 3600 * 1000;
+    const reloginToken = await issueToken({
+      sub: DELAYED_UID,
+      email: 'delayed.tour@example.com',
+      name: 'Delayed Login Student'
+    });
+    const reloginRes = await handler(
+      new Request('https://api.sanadprepbd.com/api/auth/session', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${reloginToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isNewRegistration: true })
+      }),
+      env
+    );
+    assert.equal(reloginRes.status, 200);
+    const reloginJson = (await reloginRes.json()) as { sessionId: string; freeTrial: FreeTrialAccess };
+    assert.equal(Date.parse(reloginJson.freeTrial.activatedAt!), firstLoginMs);
+    assert.equal(Date.parse(reloginJson.freeTrial.expiresAt!), firstLoginMs + FREE_TRIAL_DURATION_MS);
+
+    // During 72h tour: /api/exams omits free_demo and marks all exams isPaid=true
+    const examsRes = await handler(new Request('https://api.sanadprepbd.com/api/exams'), env);
+    assert.equal(examsRes.status, 200);
+    const examsJson = (await examsRes.json()) as { exams: Array<{ id: string; type: string; isPaid: boolean }> };
+    assert.equal(examsJson.exams.some(e => e.type === 'free_demo' || e.id === 'exam_legacy_demo'), false);
+    assert.ok(examsJson.exams.every(e => e.isPaid === true));
+
+    // During 72h tour: full_mock AND subject_test timed exams MUST be blocked (403 SUBSCRIPTION_REQUIRED)
+    for (const blockedExamId of ['exam_mock_paid', 'exam_sub_cpc_timed']) {
+      const startBlocked = await handler(
+        new Request('https://api.sanadprepbd.com/api/exams/start', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${reloginToken}`,
+            'X-Session-Id': reloginJson.sessionId,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ examId: blockedExamId })
+        }),
+        env
+      );
+      assert.equal(startBlocked.status, 403, `Expected 403 on ${blockedExamId} during 72h tour`);
+      assert.equal(((await startBlocked.json()) as { error: string }).error, 'SUBSCRIPTION_REQUIRED');
+
+      const getQBlocked = await handler(
+        new Request(`https://api.sanadprepbd.com/api/questions?examId=${blockedExamId}`, {
+          headers: {
+            Authorization: `Bearer ${reloginToken}`,
+            'X-Session-Id': reloginJson.sessionId
+          }
+        }),
+        env
+      );
+      assert.equal(getQBlocked.status, 403);
+    }
+
+    // Legacy free_demo exam returns 404
+    const demo404 = await handler(
+      new Request('https://api.sanadprepbd.com/api/exams/start', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${reloginToken}`,
+          'X-Session-Id': reloginJson.sessionId,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ examId: 'exam_legacy_demo' })
+      }),
+      env
+    );
+    assert.equal(demo404.status, 404);
+
+    // Verification Exam endpoints are completely removed (404)
+    for (const [method, pathUrl] of [
+      ['GET', '/api/verification-exam/status'],
+      ['POST', '/api/verification-exam/start'],
+      ['POST', '/api/verification-exam/submit']
+    ] as const) {
+      const verRes = await handler(
+        new Request(`https://api.sanadprepbd.com${pathUrl}`, {
+          method,
+          headers: {
+            Authorization: `Bearer ${reloginToken}`,
+            'X-Session-Id': reloginJson.sessionId,
+            'Content-Type': 'application/json'
+          },
+          ...(method === 'POST' ? { body: JSON.stringify({}) } : {})
+        }),
+        env
+      );
+      assert.equal(verRes.status, 404, `Verification Exam endpoint ${pathUrl} must be removed`);
+    }
+
+    // Owner /api/admin/exams/save rejects free_demo and forces isPaid=true
+    const ownerToken = await issueToken({
+      sub: OWNER_ADMIN_UID,
+      email: 'khayrulalam88@gmail.com',
+      firebase: { sign_in_provider: 'google.com' }
+    });
+    const saveFreeDemo = await handler(
+      new Request('https://api.sanadprepbd.com/api/admin/exams/save', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${ownerToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: 'exam_bad_demo',
+          titleBn: 'টেস্ট',
+          titleEn: 'Test',
+          type: 'free_demo',
+          isPaid: false
+        })
+      }),
+      env
+    );
+    assert.equal(saveFreeDemo.status, 400);
+
+    const saveForcedPaid = await handler(
+      new Request('https://api.sanadprepbd.com/api/admin/exams/save', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${ownerToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: 'exam_forced_paid',
+          titleBn: 'পেইড মডেল টেস্ট',
+          titleEn: 'Forced Paid Test',
+          type: 'full_mock',
+          isPaid: false,
+          isActive: true,
+          durationMinutes: 60,
+          totalMarks: 100
+        })
+      }),
+      env
+    );
+    assert.equal(saveForcedPaid.status, 200);
+    const savedExamJson = (await saveForcedPaid.json()) as { exam: { isPaid: boolean } };
+    assert.equal(savedExamJson.exam.isPaid, true);
+
+    // Codebase hygiene check: Firebase Email Verification preserved while Verification Exam removed
+    const loginModalSrc = fs.readFileSync(path.resolve('src/components/LoginModal.tsx'), 'utf-8');
+    assert.ok(loginModalSrc.includes('resendVerificationEmail') && loginModalSrc.includes('refreshVerificationStatus'));
+    for (const file of ['src/App.tsx', 'src/components/Dashboard.tsx', 'src/components/Navbar.tsx', 'src/lib/api.ts', 'worker/index.ts', 'server.ts']) {
+      const content = fs.readFileSync(path.resolve(file), 'utf-8');
+      assert.equal(/verification[_-]?exam/i.test(content), false, `${file} must not reference Verification Exam`);
+    }
   });
 });

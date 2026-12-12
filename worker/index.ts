@@ -45,7 +45,6 @@ import { handlePreviousYearBankRoutes } from './previousYearBank.ts';
 import { handleUnifiedBankRoutes } from './unifiedBank.ts';
 import { handlePyqPracticeAndNoticeRoutes } from './pyqPracticeAndNotices.ts';
 import { handleContentAndMaterialsRoutes } from './contentAndMaterials.ts';
-import { handleVerificationExamRoutes } from './verificationExam.ts';
 import { handleWrittenAndVivaRoutes } from './writtenAndViva.ts';
 
 export { assertOwnerAdmin, isOwnerUser };
@@ -862,46 +861,6 @@ export function createWorkerHandler(deps?: WorkerDependencies) {
           jsonResponse(writtenVivaResult.status, writtenVivaResult.payload, {
             ...rateLimitHeaders,
             ...(writtenVivaResult.headers || {})
-          }),
-          request,
-          pathname,
-          isProduction,
-          corsOrigin
-        );
-      }
-
-      const verifResult = await handleVerificationExamRoutes({
-        request,
-        url,
-        pathname,
-        method,
-        env,
-        projectId,
-        nowMs,
-        firestoreClient,
-        jwksFetcher: deps?.jwksFetcher,
-        tokenVerifier: deps?.tokenVerifier
-      });
-      if (verifResult) {
-        if (verifResult.rawTextBody !== undefined) {
-          return withStandardHeaders(
-            new Response(verifResult.rawTextBody, {
-              status: verifResult.status,
-              headers: {
-                ...rateLimitHeaders,
-                ...(verifResult.headers || {})
-              }
-            }),
-            request,
-            pathname,
-            isProduction,
-            corsOrigin
-          );
-        }
-        return withStandardHeaders(
-          jsonResponse(verifResult.status, verifResult.payload, {
-            ...rateLimitHeaders,
-            ...(verifResult.headers || {})
           }),
           request,
           pathname,

@@ -193,8 +193,7 @@ export const Navbar: React.FC = () => {
               onClick={() => setActiveScreen('tests')}
               className={`px-3 py-2 rounded-xl text-xs lg:text-sm font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                 activeScreen === 'tests' ||
-                activeScreen === 'exam' ||
-                activeScreen === 'verification_exam'
+                activeScreen === 'exam'
                   ? 'bg-[#102A43] dark:bg-slate-800 text-white dark:text-[#D4AF37] shadow-xs'
                   : 'text-slate-700 dark:text-slate-200 hover:text-[#102A43] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}

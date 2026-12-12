@@ -4,8 +4,11 @@ import { mergeDefaultSubjectTimedExams } from '../src/lib/subjectTimedExams.ts';
 import { INITIAL_EXAM_DATE_CONFIG, INITIAL_PACKAGES } from '../src/data/initialPackages.ts';
 import { getQuestionsForExam } from '../src/utils/modelTestGenerator.ts';
 import {
+  FREE_TOUR_ALLOWED_SUBJECT_IDS,
   getPackageAccessDenialMessage,
-  hasPackageCapability
+  getSubjectAccessDenialMessage,
+  hasPackageCapability,
+  isSubjectAccessible
 } from '../src/utils/packageAccess.ts';
 import type { Exam, Question, SubscriptionPackage } from '../src/types/index.ts';
 import {
@@ -19,6 +22,7 @@ import { FirestoreRestClient } from './firestoreRest.ts';
 import {
   addFavouriteQuestionD1,
   consumeRateLimitD1,
+  getActiveSubscriptionD1,
   getExamFromCacheD1,
   getSubjectPracticeProgressSummaryD1,
   getSubjectPracticeQueueD1,
@@ -153,7 +157,8 @@ function normalizeExamRecord(d: Record<string, unknown> & { id: string }): Exam 
   return {
     ...(d as unknown as Omit<Exam, 'id'>),
     id: d.id,
-    isActive: d.isActive !== undefined ? Boolean(d.isActive) : !d.isPaid,
+    isPaid: true,
+    isActive: d.isActive !== undefined ? Boolean(d.isActive) : Boolean(d.published !== false && d.type !== 'full_mock'),
     scheduledDate: typeof d.scheduledDate === 'string' && d.scheduledDate ? d.scheduledDate : undefined
   };
 }
@@ -489,30 +494,15 @@ export async function handlePhase2Routes(
     const cachedExams = await listExamsFromCacheD1(db);
 
     let liveExamDocs: Array<Record<string, unknown> & { id: string }> = [];
-    let fetchedFull = false;
-    let firestoreQuotaExhausted = false;
     try {
       liveExamDocs = await readerClient.listDocuments<Record<string, unknown>>('exams', {
         pageSize: 200,
         maxPages: 5
       });
-      fetchedFull = true;
     } catch (err) {
       if (!isTransientFirestoreReadError(err)) {
         throw err;
       }
-      if (err instanceof WorkerHttpError && (err.status === 429 || err.code === 'RESOURCE_EXHAUSTED')) {
-        firestoreQuotaExhausted = true;
-      }
-    }
-
-    if (!fetchedFull && !firestoreQuotaExhausted) {
-      liveExamDocs = await readerClient
-        .runQuery<Record<string, unknown>>({
-          collection: 'exams',
-          where: [{ field: 'isPaid', op: 'EQUAL', value: false }]
-        })
-        .catch(() => []);
     }
 
     const mergedMap = new Map<string, Exam>();
@@ -541,7 +531,9 @@ export async function handlePhase2Routes(
     const withDefaultSubjects = preFilterList.some(e => e.type === 'subject_test')
       ? mergeDefaultSubjectTimedExams(preFilterList, SUBJECT_PRACTICE_TESTS)
       : preFilterList;
-    const examList = withDefaultSubjects.filter(e => !e.isDeleted);
+    const examList = withDefaultSubjects
+      .filter(e => !e.isDeleted && (e.type as string) !== 'free_demo')
+      .map(e => ({ ...e, isPaid: true }));
     return { status: 200, payload: { exams: examList } };
   }
 
@@ -594,7 +586,6 @@ export async function handlePhase2Routes(
     const topicId = url.searchParams.get('topicId')?.trim() || undefined;
     const examId = url.searchParams.get('examId')?.trim() || undefined;
     const search = url.searchParams.get('search')?.trim() || undefined;
-    const demoOnly = url.searchParams.get('demoOnly') === 'true' || url.searchParams.get('demoOnly') === '1';
     const rawDifficulty = url.searchParams.get('difficulty')?.trim();
     if (rawDifficulty && rawDifficulty !== 'easy' && rawDifficulty !== 'medium' && rawDifficulty !== 'hard') {
       throw new WorkerHttpError(400, 'INVALID_REQUEST', 'Invalid difficulty filter.');
@@ -609,7 +600,7 @@ export async function handlePhase2Routes(
 
     if (examId) {
       const targetExam = await resolveExamByIdKeyless(db, userClient, examId);
-      if (!targetExam || targetExam.isDeleted) {
+      if (!targetExam || targetExam.isDeleted || (targetExam.type as string) === 'free_demo') {
         throw new WorkerHttpError(404, 'EXAM_NOT_FOUND', 'Exam not found.');
       }
       const pendingConversion =
@@ -621,7 +612,7 @@ export async function handlePhase2Routes(
           'Exam is currently undergoing maintenance conversion. Please retry shortly.'
         );
       }
-      if (targetExam.isPaid && !isOwner) {
+      if (!isOwner) {
         const { access, subCheck } = await resolveUserPackageAccessKeyless(
           db,
           userClient,
@@ -634,6 +625,13 @@ export async function handlePhase2Routes(
             403,
             'SUBSCRIPTION_REQUIRED',
             getPackageAccessDenialMessage('fullMock', 'bn', subCheck.active)
+          );
+        }
+        if (targetExam.type === 'subject_test' && targetExam.subjectId && !isSubjectAccessible(access, targetExam.subjectId)) {
+          throw new WorkerHttpError(
+            403,
+            'SUBJECT_LOCKED_IN_FREE_TOUR',
+            getSubjectAccessDenialMessage(targetExam.subjectId, 'bn', Boolean(access.isTrialAccess))
           );
         }
       }
@@ -677,8 +675,7 @@ export async function handlePhase2Routes(
           subjectId,
           topicId,
           difficulty,
-          search,
-          demoOnly
+          search
         });
         examQuestions = getQuestionsForExam(targetExam, allMatching as unknown as Question[])
           .map(q => sanitizeQuestion(q as unknown as SanitizedQuestion));
@@ -701,8 +698,8 @@ export async function handlePhase2Routes(
       return { status: 200, payload: { questions: examQuestions, total } };
     }
 
-    const paidOnly = url.searchParams.get('paidOnly') === 'true' || url.searchParams.get('paidOnly') === '1';
-    if (paidOnly && !isOwner) {
+    let allowedSubjectIdsFilter: string[] | undefined;
+    if (!isOwner) {
       const { access, subCheck } = await resolveUserPackageAccessKeyless(
         db,
         userClient,
@@ -717,6 +714,18 @@ export async function handlePhase2Routes(
           getPackageAccessDenialMessage('questionBank', 'bn', subCheck.active)
         );
       }
+      if (access.isTrialAccess) {
+        if (subjectId && !isSubjectAccessible(access, subjectId)) {
+          throw new WorkerHttpError(
+            403,
+            'SUBJECT_LOCKED_IN_FREE_TOUR',
+            getSubjectAccessDenialMessage(subjectId, 'bn', true)
+          );
+        }
+        if (!subjectId) {
+          allowedSubjectIdsFilter = [...FREE_TOUR_ALLOWED_SUBJECT_IDS];
+        }
+      }
     }
 
     await ensureSanitizedQuestionsSyncedD1(db, userClient, {
@@ -727,10 +736,10 @@ export async function handlePhase2Routes(
 
     const { questions, total } = await querySanitizedQuestionsFromD1(db, {
       subjectId,
+      ...(allowedSubjectIdsFilter ? { subjectIds: allowedSubjectIdsFilter } : {}),
       topicId,
       difficulty,
       search,
-      demoOnly,
       limit: safeLimit,
       offset: safeOffset
     });
@@ -781,7 +790,6 @@ export async function handlePhase2Routes(
     }
     const difficulty = rawDifficulty as 'easy' | 'medium' | 'hard' | undefined;
 
-    const paidOnly = url.searchParams.get('paidOnly') === 'true' || url.searchParams.get('paidOnly') === '1';
     const requestedLimit = parseOptionalIntParam(url.searchParams.get('limit'), 'limit', 1, 200) ?? 25;
     const safeOffset = parseOptionalIntParam(url.searchParams.get('offset'), 'offset', 0) ?? 0;
 
@@ -796,12 +804,26 @@ export async function handlePhase2Routes(
     );
 
     const hasSubjectPractice = hasPackageCapability(access, 'subjectPractice');
-    if (!hasSubjectPractice && paidOnly) {
+    if (!hasSubjectPractice) {
       throw new WorkerHttpError(
         403,
         'SUBSCRIPTION_REQUIRED',
         getPackageAccessDenialMessage('subjectPractice', 'bn', subCheck.active)
       );
+    }
+
+    let practiceAllowedSubjectIds: string[] | undefined;
+    if (access.isTrialAccess) {
+      if (subjectId && !isSubjectAccessible(access, subjectId)) {
+        throw new WorkerHttpError(
+          403,
+          'SUBJECT_LOCKED_IN_FREE_TOUR',
+          getSubjectAccessDenialMessage(subjectId, 'bn', true)
+        );
+      }
+      if (!subjectId) {
+        practiceAllowedSubjectIds = [...FREE_TOUR_ALLOWED_SUBJECT_IDS];
+      }
     }
 
     await ensureSanitizedQuestionsSyncedD1(db, userClient, {
@@ -810,13 +832,12 @@ export async function handlePhase2Routes(
       isOwner,
     });
 
-    const demoOnlyApplied = !hasSubjectPractice;
     const { questions, total } = await querySanitizedQuestionsFromD1(db, {
       subjectId,
+      ...(practiceAllowedSubjectIds ? { subjectIds: practiceAllowedSubjectIds } : {}),
       topicId,
       difficulty,
       search,
-      demoOnly: demoOnlyApplied,
       limit: requestedLimit,
       offset: safeOffset
     });
@@ -832,7 +853,7 @@ export async function handlePhase2Routes(
         offset: safeOffset,
         hasMore: safeOffset + sanitized.length < total,
         subscriptionActive: hasSubjectPractice,
-        demoOnlyApplied
+        demoOnlyApplied: false
       }
     };
   }
@@ -906,6 +927,13 @@ export async function handlePhase2Routes(
         getPackageAccessDenialMessage('subjectPractice', 'bn', subCheck.active)
       );
     }
+    if (!isSubjectAccessible(access, subjectId)) {
+      throw new WorkerHttpError(
+        403,
+        'SUBJECT_LOCKED_IN_FREE_TOUR',
+        getSubjectAccessDenialMessage(subjectId, 'bn', Boolean(access.isTrialAccess))
+      );
+    }
 
     await ensureSanitizedQuestionsSyncedD1(db, userClient, {
       ttlMs,
@@ -955,6 +983,13 @@ export async function handlePhase2Routes(
         403,
         'SUBSCRIPTION_REQUIRED',
         getPackageAccessDenialMessage('subjectPractice', 'bn', subCheck.active)
+      );
+    }
+    if (!isSubjectAccessible(access, subjectId)) {
+      throw new WorkerHttpError(
+        403,
+        'SUBJECT_LOCKED_IN_FREE_TOUR',
+        getSubjectAccessDenialMessage(subjectId, 'bn', Boolean(access.isTrialAccess))
       );
     }
 
@@ -1050,11 +1085,18 @@ export async function handlePhase2Routes(
       env,
       nowMs
     );
-    if (!hasPackageCapability(access, 'subjectPractice') && !qMeta.isDemoSample) {
+    if (!hasPackageCapability(access, 'subjectPractice')) {
       throw new WorkerHttpError(
         403,
         'SUBSCRIPTION_REQUIRED',
         getPackageAccessDenialMessage('subjectPractice', 'bn', subCheck.active)
+      );
+    }
+    if (!isSubjectAccessible(access, qMeta.subjectId)) {
+      throw new WorkerHttpError(
+        403,
+        'SUBJECT_LOCKED_IN_FREE_TOUR',
+        getSubjectAccessDenialMessage(qMeta.subjectId, 'bn', Boolean(access.isTrialAccess))
       );
     }
 
@@ -1147,7 +1189,17 @@ export async function handlePhase2Routes(
     }
 
     const subjectId = url.searchParams.get('subjectId')?.trim() || undefined;
-    const favourites = await listFavouriteQuestionsD1(db, authUser.uid, subjectId);
+    if (subjectId && subjectId !== 'all' && !isSubjectAccessible(access, subjectId)) {
+      throw new WorkerHttpError(
+        403,
+        'SUBJECT_LOCKED_IN_FREE_TOUR',
+        getSubjectAccessDenialMessage(subjectId, 'bn', Boolean(access.isTrialAccess))
+      );
+    }
+    const rawFavourites = await listFavouriteQuestionsD1(db, authUser.uid, subjectId);
+    const favourites = access.isTrialAccess
+      ? rawFavourites.filter(item => isSubjectAccessible(access, item.subjectId))
+      : rawFavourites;
     return {
       status: 200,
       payload: {
@@ -1235,6 +1287,13 @@ export async function handlePhase2Routes(
 
     if (!resolvedMeta || resolvedMeta.status !== 'published') {
       throw new WorkerHttpError(404, 'QUESTION_NOT_FOUND', 'Question not found.');
+    }
+    if (resolvedMeta.subjectId && !isSubjectAccessible(access, resolvedMeta.subjectId)) {
+      throw new WorkerHttpError(
+        403,
+        'SUBJECT_LOCKED_IN_FREE_TOUR',
+        getSubjectAccessDenialMessage(resolvedMeta.subjectId, 'bn', Boolean(access.isTrialAccess))
+      );
     }
 
     await addFavouriteQuestionD1(db, {

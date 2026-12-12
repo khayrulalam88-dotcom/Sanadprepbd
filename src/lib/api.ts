@@ -55,10 +55,7 @@ import type {
   UserProfile,
   UserRole,
   UserSubscription,
-  VerificationAttempt,
-  VerificationExamConfig,
-  VerificationParticipant,
-  VerificationPromoGrant,
+  VivaFavouriteRecord,
   VivaQuestion,
   WrittenQuestion,
   WrittenSubmission
@@ -1721,6 +1718,7 @@ export async function apiAdminReviewWrittenSubmission(
 export async function apiFetchVivaQuestions(params?: {
   subjectId?: CanonicalSubjectId | 'all';
   contentCategory?: ContentCategoryKey | 'all';
+  topicId?: string;
   search?: string;
 }) {
   const sp = new URLSearchParams();
@@ -1728,9 +1726,32 @@ export async function apiFetchVivaQuestions(params?: {
   if (params?.contentCategory && params.contentCategory !== 'all') {
     sp.set('contentCategory', params.contentCategory);
   }
+  if (params?.topicId && params.topicId !== 'all') sp.set('topicId', params.topicId);
   if (params?.search) sp.set('search', params.search);
   const qs = sp.toString() ? `?${sp.toString()}` : '';
-  return apiRequest<{ items: VivaQuestion[]; readOnly: true }>(`/api/viva/questions${qs}`);
+  return apiRequest<{ items: VivaQuestion[]; topics?: string[]; readOnly: true }>(`/api/viva/questions${qs}`);
+}
+
+export async function apiFetchVivaFavourites(subjectId?: CanonicalSubjectId | 'all') {
+  const qs = subjectId && subjectId !== 'all' ? `?subjectId=${encodeURIComponent(subjectId)}` : '';
+  return apiRequest<{ favourites: VivaFavouriteRecord[]; readOnly: true }>(`/api/viva/favourites${qs}`, {
+    requireAuth: true
+  });
+}
+
+export async function apiAddVivaFavourite(vivaQuestionId: string) {
+  return apiRequest<{ success: boolean; favourite: VivaFavouriteRecord; readOnly: true }>('/api/viva/favourites', {
+    method: 'POST',
+    body: { vivaQuestionId },
+    requireAuth: true
+  });
+}
+
+export async function apiRemoveVivaFavourite(vivaQuestionId: string) {
+  return apiRequest<{ success: boolean; deleted: boolean; vivaQuestionId: string }>(
+    `/api/viva/favourites/${encodeURIComponent(vivaQuestionId)}`,
+    { method: 'DELETE', requireAuth: true }
+  );
 }
 
 export async function apiAdminFetchVivaQuestions(params?: {
@@ -1842,164 +1863,3 @@ export async function apiAdminPermanentDeleteContent(
     }
   );
 }
-
-// =========================================================================
-// 60-MINUTE ONLINE VERIFICATION EXAM & ATOMIC 20-GRANT PROMO API
-// =========================================================================
-export interface VerificationExamOverviewResponse {
-  config: VerificationExamConfig & { questionCount: number };
-  activeGrantsCount: number;
-  remainingPromoSlots: number;
-  myAttempt: VerificationAttempt | null;
-  myGrant: VerificationPromoGrant | null;
-}
-
-export interface VerificationAdminCandidateRow {
-  participant: VerificationParticipant;
-  attempt: VerificationAttempt | null;
-  grant: VerificationPromoGrant | null;
-}
-
-export async function apiFetchVerificationOverview() {
-  return apiRequest<VerificationExamOverviewResponse>('/api/verification-exam/overview');
-}
-
-export async function apiStartVerificationExam(payload: {
-  fullName: string;
-  mobile: string;
-  email: string;
-  institution?: string;
-  educationLevel?: string;
-  consentAccepted: boolean;
-}) {
-  return apiRequest<{
-    success: boolean;
-    resumed: boolean;
-    participant: VerificationParticipant;
-    attempt: VerificationAttempt;
-    questions: Question[];
-    durationMinutes: number;
-    deadlineTime: string;
-  }>('/api/verification-exam/start', {
-    method: 'POST',
-    body: payload
-  });
-}
-
-export async function apiSaveVerificationAnswer(attemptId: string, answers: Record<string, number>) {
-  return apiRequest<{ success: boolean; answeredCount: number; lastSavedAt: string }>(
-    '/api/verification-exam/answer',
-    {
-      method: 'POST',
-      body: { attemptId, answers }
-    }
-  );
-}
-
-export async function apiSubmitVerificationExam(
-  attemptId: string,
-  answers: Record<string, number>,
-  isAutoTimeout = false
-) {
-  return apiRequest<{
-    success: boolean;
-    alreadySubmitted?: boolean;
-    attempt: VerificationAttempt;
-    eligibility?: { eligible: boolean; reasonBn: string; reasonEn: string };
-    promoResult: {
-      granted: boolean;
-      alreadyGranted?: boolean;
-      grant?: VerificationPromoGrant | null;
-      reasonBn?: string;
-      reasonEn?: string;
-      remainingPromoSlots: number;
-    };
-  }>('/api/verification-exam/submit', {
-    method: 'POST',
-    body: { attemptId, answers, isAutoTimeout }
-  });
-}
-
-export async function apiAdminFetchVerificationOverview() {
-  return apiRequest<{
-    config: VerificationExamConfig;
-    candidates: VerificationAdminCandidateRow[];
-    grants: VerificationPromoGrant[];
-    stats: {
-      totalParticipants: number;
-      completedAttempts: number;
-      activeGrantsCount: number;
-      promoGrantLimit: number;
-      remainingPromoSlots: number;
-    };
-  }>('/api/admin/verification-exam', { requireAuth: true });
-}
-
-export async function apiAdminSaveVerificationConfig(payload: Partial<VerificationExamConfig>) {
-  return apiRequest<{ success: boolean; config: VerificationExamConfig }>(
-    '/api/admin/verification-exam/config',
-    {
-      method: 'POST',
-      body: payload,
-      requireAuth: true
-    }
-  );
-}
-
-export async function apiAdminUpdateVerificationGrant(
-  attemptId: string,
-  action: 'grant' | 'revoke' = 'grant'
-) {
-  return apiRequest<{
-    success: boolean;
-    granted: boolean;
-    alreadyGranted?: boolean;
-    grant?: VerificationPromoGrant;
-    reasonBn?: string;
-    reasonEn?: string;
-    remainingPromoSlots?: number;
-  }>(`/api/admin/verification-exam/grants/${encodeURIComponent(attemptId)}`, {
-    method: 'POST',
-    body: { action },
-    requireAuth: true
-  });
-}
-
-export async function apiAdminDownloadVerificationCsv(): Promise<{ ok: boolean; error?: string }> {
-  if (isBrowserOffline()) {
-    return { ok: false, error: buildOfflineActionMessage('general') };
-  }
-  const token = await getBearerToken();
-  if (!token) {
-    return { ok: false, error: 'অনুগ্রহ করে প্রথমে অ্যাডমিন হিসেবে সাইন ইন করুন।' };
-  }
-  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
-  if (activeSessionIdForHeader) {
-    headers['X-Session-Id'] = activeSessionIdForHeader;
-  }
-  try {
-    const res = await fetch(resolveApiRequestUrl('/api/admin/verification-exam/export'), {
-      method: 'GET',
-      headers
-    });
-    if (!res.ok) {
-      return { ok: false, error: `CSV এক্সপোর্ট ব্যর্থ হয়েছে (HTTP ${res.status})` };
-    }
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'sanadprep-verification-candidates.csv';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    return { ok: true };
-  } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : 'CSV ডাউনলোড ব্যর্থ হয়েছে।'
-    };
-  }
-}
-

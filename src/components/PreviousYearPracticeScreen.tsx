@@ -47,6 +47,8 @@ export const PreviousYearPracticeScreen: React.FC = () => {
     setActiveScreen,
     isLoggedIn,
     hasCapability,
+    isSubjectUnlocked,
+    packageAccess,
     isProSubscribed,
     openAuthModal,
     openSubscriptionModal,
@@ -116,6 +118,12 @@ export const PreviousYearPracticeScreen: React.FC = () => {
   const loadQuestions = useCallback(
     async (opts?: { offset?: number; append?: boolean }) => {
       if (!isLoggedIn || !canAccessPyq) return;
+      if (subjectId !== 'all' && !isSubjectUnlocked(subjectId)) {
+        setQuestions([]);
+        setTotalMatching(0);
+        setHasMore(false);
+        return;
+      }
       const offset = opts?.offset ?? 0;
       const append = opts?.append ?? false;
       setQuestionsLoading(true);
@@ -155,7 +163,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
       }
       setQuestionsLoading(false);
     },
-    [isLoggedIn, canAccessPyq, subjectId, yearMode, selectedYears, difficulty, t]
+    [isLoggedIn, canAccessPyq, isSubjectUnlocked, subjectId, yearMode, selectedYears, difficulty, t]
   );
 
   const loadHistory = useCallback(async () => {
@@ -475,17 +483,27 @@ export const PreviousYearPracticeScreen: React.FC = () => {
                 </label>
                 <select
                   value={subjectId}
-                  onChange={e => setSubjectId(e.target.value)}
+                  onChange={e => {
+                    const nextVal = e.target.value;
+                    if (nextVal !== 'all' && !isSubjectUnlocked(nextVal)) {
+                      openSubscriptionModal(packages.find(p => p.id === 'pkg_monthly')?.id || packages[0]?.id);
+                      return;
+                    }
+                    setSubjectId(nextVal);
+                  }}
                   className="w-full min-h-[42px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-[#102A43] dark:focus:ring-[#D4AF37]"
                 >
                   <option value="all">
-                    {t('সকল ৭টি আইন বিষয়', 'All 7 Statutory Subjects')} ({meta?.totalPublished ?? 0})
+                    {packageAccess.isTrialAccess
+                      ? t('ফ্রি ট্যুর বিষয়সমূহ (CPC ও SRA)', 'Free Tour Subjects (CPC & SRA)')
+                      : `${t('সকল ৭টি আইন বিষয়', 'All 7 Statutory Subjects')} (${meta?.totalPublished ?? 0})`}
                   </option>
                   {subjects.map(sub => {
                     const count = meta?.subjectCounts?.[sub.id] ?? 0;
+                    const unlocked = isSubjectUnlocked(sub.id);
                     return (
                       <option key={sub.id} value={sub.id}>
-                        {language === 'bn' ? sub.nameBn : sub.nameEn} ({count})
+                        {!unlocked ? '🔒 ' : ''}{language === 'bn' ? sub.nameBn : sub.nameEn} ({count}){!unlocked ? ` — ${t('পেইড লক', 'Locked')}` : ''}
                       </option>
                     );
                   })}

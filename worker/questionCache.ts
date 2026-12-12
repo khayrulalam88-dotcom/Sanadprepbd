@@ -631,6 +631,7 @@ export async function ensureSanitizedQuestionsSyncedD1(
 
 export interface SanitizedQuestionFilter {
   subjectId?: string;
+  subjectIds?: string[];
   topicId?: string;
   difficulty?: 'easy' | 'medium' | 'hard';
   search?: string;
@@ -664,6 +665,12 @@ export async function querySanitizedQuestionsFromD1(
   if (filter.subjectId) {
     params.push(filter.subjectId);
     conditions.push(`subject_id = ?${params.length}`);
+  } else if (Array.isArray(filter.subjectIds) && filter.subjectIds.length > 0) {
+    const placeholders = filter.subjectIds.map(sid => {
+      params.push(sid);
+      return `?${params.length}`;
+    });
+    conditions.push(`subject_id IN (${placeholders.join(', ')})`);
   }
   if (filter.topicId) {
     params.push(filter.topicId);

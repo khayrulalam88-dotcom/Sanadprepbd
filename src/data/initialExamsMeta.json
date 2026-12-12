@@ -4517,7 +4517,7 @@
         "q_bank_2849",
         "q_bank_2850"
       ],
-      "isPaid": false,
+      "isPaid": true,
       "isActive": true,
       "published": true,
       "releaseExplanationsImmediately": true,
@@ -5738,7 +5738,7 @@
         "q_bank_1799",
         "q_bank_1800"
       ],
-      "isPaid": false,
+      "isPaid": true,
       "isActive": true,
       "published": true,
       "releaseExplanationsImmediately": true,
@@ -5769,7 +5769,7 @@
         "q_bank_2259",
         "q_bank_2260"
       ],
-      "isPaid": false,
+      "isPaid": true,
       "isActive": true,
       "published": true,
       "releaseExplanationsImmediately": true,
@@ -5810,7 +5810,7 @@
         "q_bank_1219",
         "q_bank_1220"
       ],
-      "isPaid": false,
+      "isPaid": true,
       "isActive": true,
       "published": true,
       "releaseExplanationsImmediately": true,
@@ -5846,7 +5846,7 @@
         "q_bank_1814",
         "q_bank_1815"
       ],
-      "isPaid": false,
+      "isPaid": true,
       "isActive": true,
       "published": true,
       "releaseExplanationsImmediately": true,
@@ -5877,7 +5877,7 @@
         "q_bank_2559",
         "q_bank_2560"
       ],
-      "isPaid": false,
+      "isPaid": true,
       "isActive": true,
       "published": true,
       "releaseExplanationsImmediately": true,
@@ -5903,7 +5903,7 @@
         "q_bank_2854",
         "q_bank_2855"
       ],
-      "isPaid": false,
+      "isPaid": true,
       "isActive": true,
       "published": true,
       "releaseExplanationsImmediately": true,

@@ -29,8 +29,10 @@ import type {
   AppScreen,
   Exam,
   Question,
-  ServerQuestion
+  ServerQuestion,
+  UserSubscription
 } from '../src/types/index.ts';
+import { upsertSubscriptionD1 } from '../worker/d1Store.ts';
 import { clearFirebaseJwksCacheForTests } from '../worker/firebaseAuth.ts';
 import { createWorkerHandler } from '../worker/index.ts';
 import {
@@ -331,7 +333,11 @@ async function createMigratedD1(): Promise<InMemoryD1> {
     '0002_question_bank_cache.sql',
     '0003_keyless_edge_collections.sql',
     '0004_previous_year_question_bank.sql',
-    '0005_features_pyq_notices_discounts_packages.sql'
+    '0005_features_pyq_notices_discounts_packages.sql',
+    '0006_phase2_practice_favourites_soft_delete.sql',
+    '0007_unified_qb_and_favourites_support.sql',
+    '0008_master_platform_features.sql',
+    '0009_universal_free_trial.sql'
   ]) {
     await db.exec(
       fs.readFileSync(path.resolve(process.cwd(), 'worker/migrations', file), 'utf-8')
@@ -361,10 +367,36 @@ function toFirestoreFields(obj: Record<string, unknown>): Record<string, unknown
 
 function createFakeFirestoreRest(seedSubs: Record<string, unknown> = {}) {
   return {
-    stubFetch: (async (input: string | URL) => {
+    stubFetch: (async (input: string | URL, init?: RequestInit) => {
       const urlStr = typeof input === 'string' ? input : input.toString();
       if (urlStr.includes(':runQuery')) {
-        const match = Object.entries(seedSubs);
+        let targetCol = 'subscriptions';
+        let filterField: string | undefined;
+        let filterValue: string | undefined;
+        try {
+          const parsed = JSON.parse(String(init?.body || '{}')) as {
+            structuredQuery?: {
+              from?: Array<{ collectionId?: string }>;
+              where?: { fieldFilter?: { field?: { fieldPath?: string }; value?: { stringValue?: string } } };
+            };
+          };
+          targetCol = parsed.structuredQuery?.from?.[0]?.collectionId || 'subscriptions';
+          filterField = parsed.structuredQuery?.where?.fieldFilter?.field?.fieldPath;
+          filterValue = parsed.structuredQuery?.where?.fieldFilter?.value?.stringValue;
+        } catch {
+          // ignore
+        }
+        if (targetCol !== 'subscriptions') {
+          return new Response(JSON.stringify([]), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' }
+          });
+        }
+        const match = Object.entries(seedSubs).filter(([uid, data]) => {
+          if (!filterField || filterValue === undefined) return true;
+          const record = data as Record<string, unknown>;
+          return String(record[filterField] ?? uid) === filterValue;
+        });
         return new Response(
           JSON.stringify(
             match.map(([uid, data]) => ({
@@ -506,7 +538,7 @@ describe('Mobile UI, Notification Bell, Back Navigation & 7-Subject Timed Exam R
       assert.ok(timed, `Missing subject_test Timed Exam for ${sub.id}`);
       assert.equal(timed.type, 'subject_test');
       assert.equal(timed.subjectId, sub.id);
-      assert.equal(timed.isPaid, false);
+      assert.equal(timed.isPaid, true);
       assert.equal(timed.isActive, true);
       assert.equal(timed.published, true);
       assert.equal(timed.positiveMarkRatio, 1);
@@ -549,7 +581,7 @@ describe('Mobile UI, Notification Bell, Back Navigation & 7-Subject Timed Exam R
     assert.equal(landingPageSrc.includes('findSubjectTimedExam'), false);
     assert.equal(landingPageSrc.includes('টাইমড পরীক্ষা'), false);
 
-    // Existing PracticeScreen (with DEMO badge) and ExamScreen security invariants remain untouched
+    // PracticeScreen (with DEMO badge removed) and ExamScreen security invariants
     const practiceScreenSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/PracticeScreen.tsx'),
       'utf-8'
@@ -558,7 +590,8 @@ describe('Mobile UI, Notification Bell, Back Navigation & 7-Subject Timed Exam R
       path.resolve(process.cwd(), 'src/components/ExamScreen.tsx'),
       'utf-8'
     );
-    assert.ok(practiceScreenSrc.includes('DEMO'));
+    assert.equal(practiceScreenSrc.includes('DEMO'), false);
+    assert.equal(examScreenSrc.includes('DEMO'), false);
     assert.equal(examScreenSrc.includes('answeredQuestions'), false);
     assert.equal(examScreenSrc.includes('correctOptionIndex'), false);
     assert.equal(examScreenSrc.includes('explanationBn'), false);
@@ -660,8 +693,43 @@ describe('Mobile UI, Notification Bell, Back Navigation & 7-Subject Timed Exam R
       .run();
     fakeFs.rawSet('config/questionBankVersion', { version: 1, versionToken: 'v_7timed_exp' });
 
-    const STUDENT_UID = 'free_timed_student_7';
-    const firestoreStub = createFakeFirestoreRest();
+    const STUDENT_UID = 'paid_timed_student_7';
+    const TOUR_UID = 'tour_timed_student_7';
+    const activeSubDoc: UserSubscription = {
+      id: 'sub_timed_all7',
+      userId: STUDENT_UID,
+      studentName: 'Worker Student',
+      studentPhone: '',
+      packageId: 'pkg_monthly',
+      packageNameBn: 'মান্থলি',
+      packageNameEn: 'Monthly Pass',
+      pricePaid: 300,
+      paymentRequestId: 'pr_timed_all7',
+      paymentMethod: 'bKash',
+      transactionId: 'TRX_T7',
+      validityType: 'days',
+      status: 'active',
+      activatedAt: new Date(fixedNowMs - 86_400_000).toISOString(),
+      expiresAt: new Date(fixedNowMs + 30 * 86_400_000).toISOString(),
+      createdAt: new Date(fixedNowMs - 86_400_000).toISOString()
+    };
+    const firestoreStub = createFakeFirestoreRest({ [STUDENT_UID]: activeSubDoc });
+    fakeFs.rawSet(`subscriptions/${STUDENT_UID}`, activeSubDoc as unknown as Record<string, unknown>);
+    await upsertSubscriptionD1(db, activeSubDoc, true);
+
+    // Seed an active 72h tour student to verify Subject Timed Exams are blocked during tour
+    const tourRowIso = new Date(fixedNowMs).toISOString();
+    const tourExpIso = new Date(fixedNowMs + 72 * 3600_000).toISOString();
+    await db
+      .prepare(
+        `INSERT INTO edge_free_trials (
+           uid, normalized_email, registered_at, activated_at, expires_at,
+           status, trial_granted, denial_reason, synced_to_firestore, created_at, updated_at
+         ) VALUES (?1, 'tour7@test.com', ?2, ?2, ?3, 'active', 1, NULL, 1, ?2, ?2)`
+      )
+      .bind(TOUR_UID, tourRowIso, tourExpIso)
+      .run();
+
     const env: WorkerEnv = {
       DB: db,
       FIREBASE_PROJECT_ID: EXPECTED_FIREBASE_PROJECT_ID,
@@ -669,7 +737,8 @@ describe('Mobile UI, Notification Bell, Back Navigation & 7-Subject Timed Exam R
       ENVIRONMENT: 'production'
     };
     const tokens: Record<string, WorkerDecodedAuthUser> = {
-      tok_w: { uid: STUDENT_UID, email: 'w@test.com', emailVerified: true, name: 'Worker Student' }
+      tok_w: { uid: STUDENT_UID, email: 'w@test.com', emailVerified: true, name: 'Worker Student' },
+      tok_tour_w: { uid: TOUR_UID, email: 'tour7@test.com', emailVerified: true, name: 'Tour Student' }
     };
 
     const workerHandler = createWorkerHandler({
@@ -692,12 +761,39 @@ describe('Mobile UI, Notification Bell, Back Navigation & 7-Subject Timed Exam R
     );
     const { sessionId: wSessionId } = (await wSessRes.json()) as { sessionId: string };
 
+    const tourSessRes = await workerHandler(
+      new Request('https://api.example.com/api/auth/session', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer tok_tour_w', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceInfo: 'TimedTourW' })
+      }),
+      env
+    );
+    const { sessionId: tourSessionId } = (await tourSessRes.json()) as { sessionId: string };
+
+    // Verify 72h tour student is strictly blocked (403 SUBSCRIPTION_REQUIRED) from CPC Subject Timed Exam
+    const tourBlockedTimedRes = await workerHandler(
+      new Request('https://api.example.com/api/exams/start', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer tok_tour_w',
+          'X-Session-Id': tourSessionId,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ examId: 'exam_sub_cpc', studentName: 'Tour Student' })
+      }),
+      env
+    );
+    assert.equal(tourBlockedTimedRes.status, 403);
+    assert.equal(((await tourBlockedTimedRes.json()) as { error: string }).error, 'SUBSCRIPTION_REQUIRED');
+
     const wExamsRes = await workerHandler(new Request('https://api.example.com/api/exams'), env);
     assert.equal(wExamsRes.status, 200);
     const wExamsJson = (await wExamsRes.json()) as { exams: Exam[] };
     for (const sub of INITIAL_SUBJECTS) {
       const found = findSubjectTimedExam(wExamsJson.exams, sub.id);
       assert.ok(found, `Worker GET /api/exams missing ${sub.id}`);
+      assert.equal(found.isPaid, true);
 
       const startRes = await workerHandler(
         new Request('https://api.example.com/api/exams/start', {

@@ -29,13 +29,16 @@ export const SubjectsView: React.FC = () => {
     answeredQuestions,
     openSubscriptionModal,
     isProSubscribed,
+    packageAccess,
     hasCapability,
+    isSubjectUnlocked,
     packages,
     setActiveScreen
   } = useApp();
 
   const canPracticeSubjects = hasCapability('subjectPractice');
   const canPracticePyq = hasCapability('pyqPractice');
+  const isTrialTour = Boolean(packageAccess.isTrialAccess);
 
   const fallbackTotalAll = Math.max(questions.length, totalQuestionCount);
   const answeredQuestionIds = Object.keys(answeredQuestions);
@@ -114,6 +117,37 @@ export const SubjectsView: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* 2-Subject Free App Tour Notice Banner */}
+      {isTrialTour && (
+        <div className="bg-gradient-to-r from-[#102A43]/5 via-amber-500/10 to-transparent dark:from-slate-900 dark:via-amber-950/30 dark:to-slate-900 rounded-3xl p-5 sm:p-6 border border-[#D4AF37]/70 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <p className="text-xs font-extrabold text-[#B38E22] dark:text-[#D4AF37] uppercase tracking-wider">
+              {t('৩ দিনের ফ্রি অ্যাপ ট্যুর (৭২ ঘণ্টা)', '3-Day Free App Tour (72 Hours)')}
+            </p>
+            <h3 className="text-base sm:text-lg font-black text-[#102A43] dark:text-white">
+              {t(
+                'দেওয়ানি কার্যবিধি (CPC) ও সুনির্দিষ্ট প্রতিকার আইন (SRA) আনলক রয়েছে',
+                'CPC & Specific Relief Act (SRA) are Unlocked for Your Tour'
+              )}
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+              {t(
+                'ফ্রি ট্যুরে আপনি ২টি মূল আইনের পূর্ণ অনুশীলন করতে পারবেন। বাকি ৫টি আইন ও সম্পূর্ণ ৭টি বিষয়ের অনুশীলন আনলক করতে যেকোনো পেইড প্যাকেজ বেছে নিন।',
+                'You can explore 2 core subjects (CPC & SRA) during your 3-day Free App Tour. Upgrade to any paid package to unlock all 7 statutory subjects.'
+              )}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => openSubscriptionModal(packages.find(p => p.id === 'pkg_monthly')?.id || packages[0]?.id)}
+            className="px-5 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#b89528] text-[#102A43] font-black text-xs shrink-0 transition flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+          >
+            <Sparkles className="w-4 h-4 text-[#102A43]" />
+            <span>{t('সব ৭টি বিষয় আনলক করুন', 'Unlock All 7 Subjects')}</span>
+          </button>
+        </div>
+      )}
 
       {/* Paid Subscription Requirement Banner when Subject Practice is locked */}
       {!canPracticeSubjects && (
@@ -310,6 +344,7 @@ export const SubjectsView: React.FC = () => {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {subjects.map(sub => {
           const progress = getSubjectProgress(sub.id);
+          const subjectAllowed = canPracticeSubjects && isSubjectUnlocked(sub.id);
 
           return (
             <div
@@ -326,12 +361,12 @@ export const SubjectsView: React.FC = () => {
                     <span className="text-slate-700 dark:text-slate-200 tabular-nums">
                       {sub.marksWeight} {t('নম্বর', 'Marks')}
                     </span>
-                    {!canPracticeSubjects && (
+                    {!subjectAllowed && (
                       <>
                         <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
                         <span className="text-amber-700 dark:text-amber-400 inline-flex items-center gap-1">
                           <Lock className="w-3 h-3" />
-                          <span>Pro</span>
+                          <span>{isTrialTour ? t('পেইড লক', 'Locked') : 'Pro'}</span>
                         </span>
                       </>
                     )}
@@ -433,14 +468,22 @@ export const SubjectsView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => startSubjectPractice(sub.id)}
-                  className="w-full py-2.5 px-4 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] font-bold text-xs transition flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                  className={`w-full py-2.5 px-4 rounded-xl font-bold text-xs transition flex items-center justify-center gap-2 cursor-pointer shadow-xs ${
+                    subjectAllowed
+                      ? 'bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37]'
+                      : 'bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700'
+                  }`}
                 >
-                  {!canPracticeSubjects ? (
-                    <Lock className="w-3.5 h-3.5 text-[#D4AF37]" />
+                  {!subjectAllowed ? (
+                    <Lock className="w-3.5 h-3.5" />
                   ) : (
                     <BookOpen className="w-3.5 h-3.5" />
                   )}
-                  <span>{t('বিষয়ভিত্তিক অনুশীলন শুরু করুন', 'Start Subject Practice')}</span>
+                  <span>
+                    {subjectAllowed
+                      ? t('বিষয়ভিত্তিক অনুশীলন শুরু করুন', 'Start Subject Practice')
+                      : t('পেইড প্যাকেজে আনলক করুন', 'Unlock with Paid Plan')}
+                  </span>
                 </button>
 
                 <button
@@ -448,7 +491,9 @@ export const SubjectsView: React.FC = () => {
                   onClick={() => startPreviousYearPractice(sub.id)}
                   className="w-full py-2.5 px-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-950/50 text-[#102A43] dark:text-[#D4AF37] border border-[#D4AF37]/60 font-bold text-xs transition flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  {!canPracticePyq && <Lock className="w-3.5 h-3.5 text-[#102A43] dark:text-[#D4AF37]" />}
+                  {(!canPracticePyq || !isSubjectUnlocked(sub.id)) && (
+                    <Lock className="w-3.5 h-3.5 text-[#102A43] dark:text-[#D4AF37]" />
+                  )}
                   <History className="w-3.5 h-3.5 text-[#102A43] dark:text-[#D4AF37]" />
                   <span>
                     {t(

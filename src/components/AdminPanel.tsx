@@ -323,7 +323,7 @@ export const AdminPanel: React.FC = () => {
   const [subscriberSearch, setSubscriberSearch] = useState<string>('');
 
   // Exam Management filters & scheduled date state
-  const [examFilter, setExamFilter] = useState<'all' | 'active' | 'inactive' | 'free' | 'paid'>('all');
+  const [examFilter, setExamFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [examSearch, setExamSearch] = useState<string>('');
   const [editingExamDateId, setEditingExamDateId] = useState<string | null>(null);
   const [scheduledDateInput, setScheduledDateInput] = useState<string>('');
@@ -761,7 +761,7 @@ export const AdminPanel: React.FC = () => {
             <Lock className="w-8 h-8" />
           </div>
           <p className="text-[11px] font-bold tracking-wider uppercase tabular-nums text-rose-700 dark:text-rose-400">
-            403 · Access Restricted
+            403 • Access Restricted
           </p>
           <h2 className="text-xl font-black text-slate-900 dark:text-slate-100 mt-2">
             {t('অননুমোদিত প্রবেশাধিকার', 'Access Restricted')}
@@ -2811,7 +2811,7 @@ export const AdminPanel: React.FC = () => {
           </div>
 
           {/* Stats Bar */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">{t('মোট মডেল টেস্ট', 'Total Model Tests')}</span>
               <p className="text-2xl font-black text-[#102A43] dark:text-slate-100 mt-1 tabular-nums">{exams.filter(e => !e.isDeleted && e.type === 'full_mock').length} {t('টি', '')}</p>
@@ -2832,13 +2832,6 @@ export const AdminPanel: React.FC = () => {
                 {exams.filter(e => !e.isDeleted && e.type === 'full_mock' && !e.isActive).length} {t('টি', '')}
               </p>
             </div>
-
-            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-amber-200 dark:border-amber-800/60 shadow-xs bg-amber-50/30 dark:bg-amber-950/20">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300 block">{t('সবার জন্য ফ্রি', 'Free For All')}</span>
-              <p className="text-2xl font-black text-[#102A43] dark:text-[#D4AF37] mt-1 tabular-nums">
-                {exams.filter(e => !e.isDeleted && e.type === 'full_mock' && !e.isPaid).length} {t('টি', '')}
-              </p>
-            </div>
           </div>
 
           {/* Policy Guide Banner */}
@@ -2849,7 +2842,7 @@ export const AdminPanel: React.FC = () => {
                 {t('পরীক্ষা চালু ও প্রদর্শন বিধি (Exam Visibility & Launching Rules):', 'Exam Visibility & Launching Rules:')}
               </p>
               <ul className="list-disc list-inside space-y-0.5 text-xs text-amber-800 dark:text-amber-300">
-                <li>{t('সক্রিয় করা মডেল টেস্টগুলো প্রো সাবস্ক্রাইবার এবং সক্রিয় ৩-দিনের ফ্রি ট্রায়াল শিক্ষার্থীদের জন্য উন্মুক্ত হবে।', 'Activated model tests are accessible to active subscribers and students within their 3-day free trial.')}</li>
+                <li>{t('সকল মডেল টেস্ট ও বিষয়ভিত্তিক সময়বদ্ধ পরীক্ষা শুধুমাত্র সক্রিয় পেইড সাবস্ক্রাইবার ও কমপ্লিমেন্টারি এক্সেসপ্রাপ্ত শিক্ষার্থীদের জন্য উন্মুক্ত।', 'All Model Tests and subject timed exams require an active paid subscription or Owner complimentary access (not included in the 72-hour Free App Tour).')}</li>
                 <li>{t('কোনো মডেল টেস্ট Delete করলে তা তালিকা থেকে সরে যাবে, তবে পূর্ববর্তী পরীক্ষার্থীদের ইতিহাস ও লিডারবোর্ড সংরক্ষিত থাকবে।', 'Soft-deleting a model test hides it from active lists while preserving existing candidate exam history and leaderboard entries.')}</li>
               </ul>
             </div>
@@ -2858,17 +2851,13 @@ export const AdminPanel: React.FC = () => {
           {/* Search & Filters */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
             <div className="flex flex-wrap items-center gap-1.5">
-              {(['all', 'active', 'inactive', 'free', 'paid'] as const).map(f => {
+              {(['all', 'active', 'inactive'] as const).map(f => {
                 const activeNonDeleted = exams.filter(e => !e.isDeleted);
                 const count = f === 'all' 
                   ? activeNonDeleted.length 
                   : f === 'active' 
                     ? activeNonDeleted.filter(e => e.isActive).length
-                    : f === 'inactive'
-                      ? activeNonDeleted.filter(e => !e.isActive).length
-                      : f === 'free'
-                        ? activeNonDeleted.filter(e => !e.isPaid).length
-                        : activeNonDeleted.filter(e => e.isPaid).length;
+                    : activeNonDeleted.filter(e => !e.isActive).length;
 
                 return (
                   <button
@@ -2885,8 +2874,6 @@ export const AdminPanel: React.FC = () => {
                       {f === 'all' && t('সকল পরীক্ষা', 'All')}
                       {f === 'active' && t('চালু আছে', 'Active')}
                       {f === 'inactive' && t('বন্ধ আছে', 'Inactive')}
-                      {f === 'free' && t('ফ্রি', 'Free')}
-                      {f === 'paid' && t('পেইড', 'Paid')}
                     </span>
                     <span className="text-[11px] font-mono tabular-nums opacity-80">
                       ({count})
@@ -2915,8 +2902,6 @@ export const AdminPanel: React.FC = () => {
               .filter(ex => {
                 if (examFilter === 'active') return ex.isActive;
                 if (examFilter === 'inactive') return !ex.isActive;
-                if (examFilter === 'free') return !ex.isPaid;
-                if (examFilter === 'paid') return ex.isPaid;
                 return true;
               })
               .filter(ex => {
@@ -2945,8 +2930,8 @@ export const AdminPanel: React.FC = () => {
                             {isLive ? t('পরীক্ষা চালু আছে (LIVE)', 'ACTIVE / LIVE') : t('পরীক্ষা বন্ধ (INACTIVE)', 'INACTIVE')}
                           </span>
                           <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
-                          <span className={ex.isPaid ? 'text-amber-800 dark:text-amber-300' : 'text-blue-700 dark:text-blue-300'}>
-                            {ex.isPaid ? 'PRO ONLY (পেইড)' : 'FREE (ফ্রি)'}
+                          <span className="text-amber-800 dark:text-amber-300">
+                            PRO ONLY (পেইড)
                           </span>
                         </div>
 
@@ -3070,23 +3055,6 @@ export const AdminPanel: React.FC = () => {
                         >
                           <Calendar className="w-3.5 h-3.5" />
                           <span>{t('তারিখ', 'Date')}</span>
-                        </button>
-
-                        {/* Free / Paid Toggle */}
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            setAdminActionError('');
-                            const updatedExam: Exam = { ...ex, isPaid: !ex.isPaid };
-                            const res = await updateExam(updatedExam);
-                            if (!res.success) {
-                              setAdminActionError(res.error || t('পরীক্ষার এক্সেস আপডেট ব্যর্থ হয়েছে।', 'Failed to update exam tier.'));
-                            }
-                          }}
-                          className="min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-[#102A43] hover:text-[#D4AF37] border border-slate-300 dark:border-slate-700 transition cursor-pointer"
-                          title={ex.isPaid ? t('ফ্রি করে দিন', 'Make Free') : t('পেইড করে দিন', 'Make Paid')}
-                        >
-                          {ex.isPaid ? t('ফ্রি করুন', 'Make Free') : t('পেইড করুন', 'Make Paid')}
                         </button>
 
                         {/* Soft Delete Exam (disabled for the 3 fixed designated Model Tests) */}

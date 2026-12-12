@@ -26,6 +26,11 @@ import type {
   VivaQuestion,
   WrittenQuestion
 } from '../src/types/index.ts';
+import {
+  getSubjectAccessDenialMessage,
+  isSubjectAccessible,
+  type PackageAccessProfile
+} from '../src/utils/packageAccess.ts';
 import { normalizeText } from '../src/utils/csvParser.ts';
 import {
   buildCsvExport,
@@ -36,9 +41,12 @@ import {
   buildBlocksFromPlainTextLines,
   renderStudyMaterialBlocksToHtml
 } from '../src/utils/studyMaterialFormatter.ts';
+import { resolveUserPackageAccessKeyless } from './d1Store.ts';
 import {
   assertOwnerAdmin,
   authenticateFirebaseRequest,
+  extractBearerToken,
+  isOwnerUser,
   type JwksFetcher
 } from './firebaseAuth.ts';
 import type { FirestoreRestClient } from './firestoreRest.ts';
@@ -77,6 +85,35 @@ export interface ContentWorkerResult {
   status: number;
   payload: unknown;
   headers?: Record<string, string>;
+}
+
+async function resolveOptionalContentAccess(
+  ctx: ContentWorkerContext
+): Promise<PackageAccessProfile | null> {
+  if (!extractBearerToken(ctx.request)) return null;
+  const db = ctx.env.DB;
+  if (!db) return null;
+  try {
+    const authUser = await authenticateFirebaseRequest(ctx.request, {
+      projectId: ctx.projectId,
+      environment: ctx.env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs: ctx.nowMs
+    });
+    if (isOwnerUser(authUser, ctx.env)) return null;
+    const userClient = ctx.firestoreClient.withToken(authUser.idToken);
+    const { access } = await resolveUserPackageAccessKeyless(
+      db,
+      userClient,
+      authUser,
+      ctx.env,
+      ctx.nowMs
+    );
+    return access;
+  } catch {
+    return null;
+  }
 }
 
 function stableHashId(prefix: string, raw: string, nowMs: number): string {
@@ -834,6 +871,23 @@ export async function handleContentAndMaterialsRoutes(
       return { status: 400, payload: { error: 'INVALID_CATEGORY', message: 'Invalid contentCategory.' } };
     }
 
+    const optionalAccess = await resolveOptionalContentAccess(ctx);
+    const targetSub =
+      subjectId && subjectId !== 'all'
+        ? subjectId
+        : sectionId && isCanonicalLawSubjectId(sectionId)
+        ? sectionId
+        : '';
+    if (optionalAccess?.isTrialAccess && targetSub && !isSubjectAccessible(optionalAccess, targetSub)) {
+      return {
+        status: 403,
+        payload: {
+          error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
+          message: getSubjectAccessDenialMessage(targetSub, 'bn', true)
+        }
+      };
+    }
+
     const [allChapters, allTopics, allMaterials] = await Promise.all([
       listChaptersD1(db),
       listTopicsD1(db),
@@ -852,6 +906,11 @@ export async function handleContentAndMaterialsRoutes(
         (!chapterId || t.chapterId === chapterId)
     );
     let materials = allMaterials.filter(m => !m.isDeleted && m.published && m.approvedByAdmin);
+    if (optionalAccess?.isTrialAccess) {
+      materials = materials.filter(m =>
+        isSubjectAccessible(optionalAccess, resolveEffectiveSubjectAndCategory(m).subjectId)
+      );
+    }
     if (sectionId && sectionId !== 'all') {
       materials = materials.filter(m => m.sectionId === sectionId || m.subjectId === sectionId);
     }
@@ -934,6 +993,19 @@ export async function handleContentAndMaterialsRoutes(
       const item = mats.find(m => m.id === materialId && !m.isDeleted && m.published && m.approvedByAdmin);
       if (!item) {
         return { status: 404, payload: { error: 'MATERIAL_NOT_FOUND', message: 'Study material not found.' } };
+      }
+      const optionalAccess = await resolveOptionalContentAccess(ctx);
+      if (optionalAccess?.isTrialAccess) {
+        const effSub = resolveEffectiveSubjectAndCategory(item).subjectId;
+        if (!isSubjectAccessible(optionalAccess, effSub)) {
+          return {
+            status: 403,
+            payload: {
+              error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
+              message: getSubjectAccessDenialMessage(effSub, 'bn', true)
+            }
+          };
+        }
       }
       return { status: 200, payload: { material: sanitizeStudyMaterialForStudentWorker(item) } };
     }
@@ -1026,7 +1098,20 @@ export async function handleContentAndMaterialsRoutes(
     const category = (url.searchParams.get('category') || '').trim();
     const subjectId = (url.searchParams.get('subjectId') || '').trim();
     const search = (url.searchParams.get('search') || '').trim().toLowerCase();
+    const optionalAccess = await resolveOptionalContentAccess(ctx);
+    if (optionalAccess?.isTrialAccess && subjectId && subjectId !== 'all' && !isSubjectAccessible(optionalAccess, subjectId)) {
+      return {
+        status: 403,
+        payload: {
+          error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
+          message: getSubjectAccessDenialMessage(subjectId, 'bn', true)
+        }
+      };
+    }
     let items = (await listDraftingD1(db)).filter(d => !d.isDeleted && d.published);
+    if (optionalAccess?.isTrialAccess) {
+      items = items.filter(d => isSubjectAccessible(optionalAccess, resolveEffectiveSubjectAndCategory(d).subjectId));
+    }
     if (subjectId && subjectId !== 'all') {
       items = items.filter(d => resolveEffectiveSubjectAndCategory(d).subjectId === subjectId);
     }
@@ -1045,7 +1130,20 @@ export async function handleContentAndMaterialsRoutes(
   if (pathname === '/api/problem-solutions' && method === 'GET') {
     const related = (url.searchParams.get('relatedSubjectId') || url.searchParams.get('subjectId') || '').trim();
     const search = (url.searchParams.get('search') || '').trim().toLowerCase();
+    const optionalAccess = await resolveOptionalContentAccess(ctx);
+    if (optionalAccess?.isTrialAccess && related && related !== 'all' && !isSubjectAccessible(optionalAccess, related)) {
+      return {
+        status: 403,
+        payload: {
+          error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
+          message: getSubjectAccessDenialMessage(related, 'bn', true)
+        }
+      };
+    }
     let items = (await listProblemSolutionsD1(db)).filter(p => !p.isDeleted && p.published);
+    if (optionalAccess?.isTrialAccess) {
+      items = items.filter(p => isSubjectAccessible(optionalAccess, p.relatedSubjectId || resolveEffectiveSubjectAndCategory(p).subjectId));
+    }
     if (related && related !== 'all') {
       items = items.filter(
         p => p.relatedSubjectId === related || resolveEffectiveSubjectAndCategory(p).subjectId === related

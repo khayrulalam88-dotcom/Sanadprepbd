@@ -241,6 +241,19 @@ describe('Sanad Prep BD — Production-Safe PWA Implementation Tests', () => {
     assert.ok(hookSrc.includes('dismissedWaitingKeyRef'));
     assert.ok(hookSrc.includes('setNeedRefresh(false)'));
     assert.ok(hookSrc.includes('reloadRecoveryTimerRef'));
+    assert.ok(hookSrc.includes('swActivatedRef'));
+    assert.ok(hookSrc.includes('reloadOnlyAfterActivation'));
     assert.equal(hookSrc.includes('clearStaleStaticCachesOnly'), false);
+
+    // Ensure safeReloadOnce never hides the banner before reload actually replaces the page
+    const safeReloadStart = hookSrc.indexOf('const safeReloadOnce = useCallback');
+    const safeReloadEnd = hookSrc.indexOf('window.location.reload()', safeReloadStart);
+    assert.ok(safeReloadStart >= 0 && safeReloadEnd > safeReloadStart);
+    const beforeReloadSlice = hookSrc.slice(safeReloadStart, safeReloadEnd);
+    assert.equal(
+      beforeReloadSlice.includes('setNeedRefresh(false)'),
+      false,
+      'safeReloadOnce must NOT clear needRefresh before window.location.reload() succeeds'
+    );
   });
 });

@@ -501,11 +501,6 @@ export const ExamScreen: React.FC = () => {
                         · {t(`বার কাউন্সিল ${q.examYear}`, `Bar Council ${q.examYear}`)}
                       </span>
                     )}
-                    {q.isDemoSample && (
-                      <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
-                        · DEMO
-                      </span>
-                    )}
                   </div>
 
                   {/* Action Buttons: Mark for Review & Clear */}

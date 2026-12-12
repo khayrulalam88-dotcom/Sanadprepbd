@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Award,
   BookOpen,
   Clock,
   Crown,
@@ -48,9 +47,6 @@ export const ProfileView: React.FC = () => {
 
   const [trialNowMs, setTrialNowMs] = useState<number>(() => Date.now());
   const daysRemaining = activeSubscription ? calculateDaysRemaining(activeSubscription.expiresAt) : 0;
-  const isPromoSub =
-    activeSubscription?.source === 'verification_promo' ||
-    activeSubscription?.packageId === 'pkg_verification_promo';
   const hasPaidSubscription = Boolean(activeSubscription && daysRemaining > 0) || Boolean(
     isProSubscribed && !packageAccess.isTrialAccess && !packageAccess.isComplimentaryAccess
   );
@@ -133,9 +129,7 @@ export const ProfileView: React.FC = () => {
               <Crown className="w-4 h-4" />
               <span>
                 {hasPaidSubscription
-                  ? isPromoSub
-                    ? t('ভেরিফিকেশন প্রোমো প্রো অ্যাক্সেস সক্রিয়', 'Verification Promo Pro Active')
-                    : t('প্রো সাবস্ক্রিপশন সক্রিয়', 'Pro Subscription Active')
+                  ? t('প্রো সাবস্ক্রিপশন সক্রিয়', 'Pro Subscription Active')
                   : isComplimentaryActive
                     ? t('কমপ্লিমেন্টারি এক্সেস সক্রিয় (Admin Granted)', 'Complimentary Access (Owner Granted)')
                     : isTrialActive
@@ -244,7 +238,7 @@ export const ProfileView: React.FC = () => {
       </div>
 
       {/* Quick Navigation Shortcuts */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <button
           type="button"
           onClick={() => setActiveScreen('written_mode')}
@@ -305,22 +299,6 @@ export const ProfileView: React.FC = () => {
             </span>
             <span className="text-[11px] text-slate-500 dark:text-slate-400">
               {t('ফলাফল ও বিশ্লেষণ', 'Past scores & review')}
-            </span>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveScreen('verification_exam')}
-          className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#D4AF37] text-left flex items-center gap-3 cursor-pointer"
-        >
-          <Award className="w-5 h-5 text-[#D4AF37] shrink-0" />
-          <div>
-            <span className="text-sm font-bold text-[#102A43] dark:text-white block">
-              {t('ভেরিফিকেশন পরীক্ষা', 'Verification Exam')}
-            </span>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">
-              {t('প্রথম ২০ জন ফ্রি প্রোমো', 'First 20 promo slots')}
             </span>
           </div>
         </button>

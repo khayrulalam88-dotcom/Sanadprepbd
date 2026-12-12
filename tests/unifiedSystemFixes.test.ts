@@ -857,6 +857,24 @@ describe('Sanad Prep BD — Phases 2–5 Unified Fixes Regression Suite', () => 
       activePackageId: 'pkg_monthly',
       createdAt: '2026-12-01T00:00:00.000Z'
     };
+    mirror.subscriptions.push({
+      id: 'sub_unified_stu1',
+      userId: 'stu_1',
+      studentName: 'Student One',
+      studentPhone: '',
+      packageId: 'pkg_monthly',
+      packageNameBn: 'মান্থলি',
+      packageNameEn: 'Monthly Pass',
+      pricePaid: 300,
+      paymentRequestId: 'pr_u_1',
+      paymentMethod: 'bKash',
+      transactionId: 'TXU1',
+      activatedAt: new Date(Date.now() - 86_400_000).toISOString(),
+      expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+      validityType: 'days',
+      status: 'active',
+      createdAt: '2026-12-01T00:00:00.000Z'
+    });
 
     const expressUsers: Record<string, ExpressDecodedUser> = {
       owner: { uid: OWNER_ADMIN_UID, email: OWNER_ADMIN_EMAIL, emailVerified: true, signInProvider: 'google.com', name: 'Owner' },
@@ -899,6 +917,7 @@ describe('Sanad Prep BD — Phases 2–5 Unified Fixes Regression Suite', () => 
       assert.equal(cRes.status, 200);
       const cJson = (await cRes.json()) as { exam: Exam; selectedCount: number };
       assert.equal(cJson.selectedCount, 2);
+      assert.equal(cJson.exam.isPaid, true);
       assert.equal(cJson.exam.questionSource, 'unified_snapshot');
 
       const sessRes = await fetch(`${base}/api/auth/session`, {

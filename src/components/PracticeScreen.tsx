@@ -7,7 +7,10 @@ import {
   readPersistedPracticePage,
   writePersistedPracticePage
 } from '../lib/questionPagination';
-import { getPackageAccessDenialMessage } from '../utils/packageAccess';
+import {
+  getPackageAccessDenialMessage,
+  getSubjectAccessDenialMessage
+} from '../utils/packageAccess';
 import type { Question, SubjectPracticeQueueResponse } from '../types';
 import {
   ArrowLeft,
@@ -47,7 +50,9 @@ export const PracticeScreen: React.FC = () => {
     setActiveScreen,
     isLoggedIn,
     isProSubscribed,
+    packageAccess,
     hasCapability,
+    isSubjectUnlocked,
     openAuthModal,
     openSubscriptionModal,
     packages,
@@ -87,10 +92,11 @@ export const PracticeScreen: React.FC = () => {
     subjects.find(s => s.id === activeSubjectId) || subjects[0];
 
   const canPracticeSubjects = hasCapability('subjectPractice');
+  const activeSubjectUnlocked = activeSubject ? isSubjectUnlocked(activeSubject.id) : false;
 
   const loadSubjectQueue = useCallback(
     async (subjectId: string, options?: { preserveChecked?: boolean; resetPage?: boolean }) => {
-      if (!isLoggedIn || !canPracticeSubjects) {
+      if (!isLoggedIn || !canPracticeSubjects || !isSubjectUnlocked(subjectId)) {
         setQueueData(null);
         setLoadingQueue(false);
         return;
@@ -120,7 +126,7 @@ export const PracticeScreen: React.FC = () => {
       }
       setLoadingQueue(false);
     },
-    [canPracticeSubjects, isLoggedIn]
+    [canPracticeSubjects, isLoggedIn, isSubjectUnlocked]
   );
 
   useEffect(() => {
@@ -369,23 +375,65 @@ export const PracticeScreen: React.FC = () => {
         <div className="flex items-center gap-1.5 min-w-max">
           {subjects.map(sub => {
             const isActive = sub.id === activeSubject?.id;
+            const unlocked = isSubjectUnlocked(sub.id);
             return (
               <button
                 key={sub.id}
                 type="button"
-                onClick={() => setActiveSubjectId(sub.id)}
-                className={`px-3 py-2 min-h-[40px] rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                onClick={() => {
+                  if (!unlocked && packageAccess.isTrialAccess) {
+                    setActiveSubjectId(sub.id);
+                    openSubscriptionModal(packages.find(p => p.id === 'pkg_monthly')?.id || packages[0]?.id);
+                    return;
+                  }
+                  setActiveSubjectId(sub.id);
+                }}
+                className={`px-3 py-2 min-h-[40px] rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 ${
                   isActive
                     ? 'bg-[#102A43] text-[#D4AF37] shadow-xs border border-[#D4AF37]/40'
-                    : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+                    : unlocked
+                    ? 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+                    : 'bg-amber-50/70 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60'
                 }`}
               >
-                {sub.code} • {language === 'bn' ? sub.nameBn : sub.nameEn}
+                {!unlocked && <Lock className="w-3 h-3 shrink-0" />}
+                <span>{sub.code} • {language === 'bn' ? sub.nameBn : sub.nameEn}</span>
               </button>
             );
           })}
         </div>
       </div>
+
+      {canPracticeSubjects && activeSubject && !activeSubjectUnlocked && (
+        <div className="bg-white dark:bg-slate-900 rounded-3xl border-2 border-[#D4AF37] p-6 sm:p-8 text-center space-y-4 shadow-sm">
+          <div className="w-12 h-12 rounded-2xl bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 flex items-center justify-center mx-auto">
+            <Lock className="w-6 h-6" />
+          </div>
+          <h3 className="text-lg font-black text-[#102A43] dark:text-white">
+            {t('ফ্রি অ্যাপ ট্যুরে এই বিষয়টি লক করা আছে', 'This Subject is Locked in Free App Tour')}
+          </h3>
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 max-w-xl mx-auto">
+            {getSubjectAccessDenialMessage(activeSubject.id, language, Boolean(packageAccess.isTrialAccess))}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+            <button
+              type="button"
+              onClick={() => openSubscriptionModal(packages.find(p => p.id === 'pkg_monthly')?.id || packages[0]?.id)}
+              className="px-5 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#b89528] text-[#102A43] font-black text-xs inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Crown className="w-4 h-4" />
+              <span>{t('সব ৭টি বিষয় আনলক করুন', 'Unlock All 7 Subjects')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSubjectId('sub_cpc')}
+              className="px-4 py-2.5 rounded-xl bg-[#102A43] text-white font-bold text-xs cursor-pointer"
+            >
+              {t('CPC অনুশীলনে যান', 'Practice CPC')}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Active Subject Header & Persistent Progress Card */}
       {activeSubject && (
@@ -606,11 +654,6 @@ export const PracticeScreen: React.FC = () => {
                 <span className="px-3 py-1 rounded-lg bg-[#102A43] text-[#D4AF37] text-xs font-mono font-bold">
                   {activeSubject?.code}
                 </span>
-                {currentQuestion.isDemoSample && (
-                  <span className="px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700/60 text-[11px] font-bold">
-                    DEMO
-                  </span>
-                )}
               </div>
 
               <button

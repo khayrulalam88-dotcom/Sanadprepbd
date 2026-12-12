@@ -752,10 +752,10 @@ export async function upsertSubscriptionD1(
     .bind(
       sub.id,
       sub.userId,
-      sub.transactionId,
+      sub.transactionId || `sub_${sub.id}`,
       sub.status,
       sub.expiresAt,
-      sub.createdAt,
+      sub.createdAt || sub.activatedAt || new Date().toISOString(),
       JSON.stringify(sub),
       syncedToFirestore ? 1 : 0
     )
@@ -2659,8 +2659,9 @@ export async function provisionOrGetFreeTrialKeyless(
   }
 
   const registeredAtIso = new Date(registeredAtMs).toISOString();
-  const activatedAtIso = registeredAtIso;
-  const expiresAtMs = registeredAtMs + FREE_TRIAL_DURATION_MS;
+  const activatedAtMs = nowMs;
+  const activatedAtIso = new Date(activatedAtMs).toISOString();
+  const expiresAtMs = activatedAtMs + FREE_TRIAL_DURATION_MS;
   const expiresAtIso = new Date(expiresAtMs).toISOString();
   const isActive = expiresAtMs > nowMs;
 

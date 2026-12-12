@@ -25,6 +25,7 @@ import {
   Calendar,
   Check,
   X,
+  Lock,
   ShieldAlert
 } from 'lucide-react';
 import { Question } from '../types';
@@ -42,6 +43,10 @@ export const QuestionBankView: React.FC = () => {
     examResults, 
     startExam, 
     createAndStartCustomExam,
+    packageAccess,
+    isSubjectUnlocked,
+    openSubscriptionModal,
+    packages,
     setActiveScreen 
   } = useApp();
 
@@ -389,19 +394,27 @@ export const QuestionBankView: React.FC = () => {
                 {subjects.map(s => {
                   const isSelected = selectedSubjectId === s.id;
                   const count = questions.filter(q => q.subjectId === s.id).length;
+                  const lockedInTour = Boolean(packageAccess.isTrialAccess && !isSubjectUnlocked(s.id));
                   return (
                     <button
                       key={s.id}
                       onClick={() => {
+                        if (lockedInTour) {
+                          openSubscriptionModal(packages.find(p => p.id === 'pkg_monthly')?.id || packages[0]?.id);
+                          return;
+                        }
                         setSelectedSubjectId(s.id);
                         setCurrentPage(1);
                       }}
                       className={`min-h-[36px] px-3 py-1.5 rounded-xl font-bold transition whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
                         isSelected
                           ? 'bg-[#102A43] text-[#D4AF37] border border-[#D4AF37] shadow-xs'
+                          : lockedInTour
+                          ? 'bg-amber-50/70 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60'
                           : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
                       }`}
                     >
+                      {lockedInTour && <Lock className="w-3 h-3 shrink-0" />}
                       <span>{s.nameBn}</span>
                       <span className="text-[10px] opacity-75 tabular-nums">({count})</span>
                     </button>

@@ -433,52 +433,6 @@
       },
       "required": ["sectionId", "titleBn", "titleEn", "published"]
     },
-    "VerificationExamConfig": {
-      "title": "VerificationExamConfig",
-      "description": "Admin-configurable 60-minute Online Verification Exam & promotional limit settings",
-      "type": "object",
-      "properties": {
-        "durationMinutes": { "type": "number" },
-        "promoGrantLimit": { "type": "number" },
-        "isActive": { "type": "boolean" }
-      },
-      "required": ["durationMinutes", "promoGrantLimit", "isActive"]
-    },
-    "VerificationParticipant": {
-      "title": "VerificationParticipant",
-      "description": "Protected verification exam participant intake record",
-      "type": "object",
-      "properties": {
-        "fullName": { "type": "string", "maxLength": 120 },
-        "normalizedMobile": { "type": "string", "maxLength": 32 },
-        "normalizedEmail": { "type": "string", "maxLength": 150 },
-        "consentAccepted": { "type": "boolean" }
-      },
-      "required": ["fullName", "normalizedMobile", "normalizedEmail", "consentAccepted"]
-    },
-    "VerificationAttempt": {
-      "title": "VerificationAttempt",
-      "description": "Server-timed 60-minute Verification Exam attempt",
-      "type": "object",
-      "properties": {
-        "participantId": { "type": "string", "maxLength": 128 },
-        "status": { "type": "string", "enum": ["in_progress", "submitted", "timed_out"] },
-        "deadlineTime": { "type": "string" }
-      },
-      "required": ["participantId", "status", "deadlineTime"]
-    },
-    "VerificationPromoGrant": {
-      "title": "VerificationPromoGrant",
-      "description": "Auditable 1-month promotional access allocation (hard-capped at 20 grants)",
-      "type": "object",
-      "properties": {
-        "participantId": { "type": "string", "maxLength": 128 },
-        "grantNumber": { "type": "number" },
-        "status": { "type": "string", "enum": ["granted", "revoked"] },
-        "expiresAt": { "type": "string" }
-      },
-      "required": ["participantId", "grantNumber", "status", "expiresAt"]
-    },
     "CsvImportLog": {
       "title": "CsvImportLog",
       "description": "Audit log of Admin CSV bulk import batches",
@@ -599,22 +553,6 @@
     "/problemSolutions/{itemId}": {
       "schema": { "$ref": "#/entities/ProblemSolutionItem" },
       "description": "Dedicated Problem Solution legal scenarios and model answers"
-    },
-    "/verificationConfigs/{configId}": {
-      "schema": { "$ref": "#/entities/VerificationExamConfig" },
-      "description": "60-minute Online Verification Exam configuration"
-    },
-    "/verificationParticipants/{participantId}": {
-      "schema": { "$ref": "#/entities/VerificationParticipant" },
-      "description": "Protected verification exam participant intake records"
-    },
-    "/verificationAttempts/{attemptId}": {
-      "schema": { "$ref": "#/entities/VerificationAttempt" },
-      "description": "Server-timed 60-minute Verification Exam attempts"
-    },
-    "/verificationPromoGrants/{grantId}": {
-      "schema": { "$ref": "#/entities/VerificationPromoGrant" },
-      "description": "Atomic 20-grant 1-month promotional access ledger"
     },
     "/csvImportLogs/{logId}": {
       "schema": { "$ref": "#/entities/CsvImportLog" },

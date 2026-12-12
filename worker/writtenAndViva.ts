@@ -6,14 +6,26 @@ import type {
   CanonicalSubjectId,
   ContentCategoryKey,
   ContentTrashAuditEntry,
+  VivaFavouriteRecord,
   VivaQuestion,
   WrittenQuestion,
   WrittenSubmission
 } from '../src/types/index.ts';
-import { validateAndTouchSessionD1 } from './d1Store.ts';
+import {
+  getSubjectAccessDenialMessage,
+  hasPackageCapability,
+  isSubjectAccessible,
+  type PackageAccessProfile
+} from '../src/utils/packageAccess.ts';
+import {
+  resolveUserPackageAccessKeyless,
+  validateAndTouchSessionD1
+} from './d1Store.ts';
 import {
   assertOwnerAdmin,
   authenticateFirebaseRequest,
+  extractBearerToken,
+  isOwnerUser,
   type JwksFetcher
 } from './firebaseAuth.ts';
 import type { FirestoreRestClient } from './firestoreRest.ts';
@@ -120,12 +132,49 @@ export async function ensureWrittenVivaTablesD1(db: D1Database): Promise<void> {
       actor_email TEXT NOT NULL DEFAULT '',
       reason TEXT,
       timestamp TEXT NOT NULL
-    )`
+    )`,
+    `CREATE TABLE IF NOT EXISTS edge_viva_favourites (
+      user_id TEXT NOT NULL,
+      viva_question_id TEXT NOT NULL,
+      subject_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, viva_question_id)
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_edge_viva_favourites_user ON edge_viva_favourites(user_id, created_at DESC)`
   ];
   for (const sql of statements) {
     await db.prepare(sql).run().catch(() => undefined);
   }
   ensuredWrittenVivaTables.add(db);
+}
+
+async function resolveOptionalWrittenVivaAccess(
+  ctx: WrittenVivaWorkerContext
+): Promise<PackageAccessProfile | null> {
+  if (!extractBearerToken(ctx.request)) return null;
+  const db = ctx.env.DB;
+  if (!db) return null;
+  try {
+    const authUser = await authenticateFirebaseRequest(ctx.request, {
+      projectId: ctx.projectId,
+      environment: ctx.env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs: ctx.nowMs
+    });
+    if (isOwnerUser(authUser, ctx.env)) return null;
+    const userClient = ctx.firestoreClient.withToken(authUser.idToken);
+    const { access } = await resolveUserPackageAccessKeyless(
+      db,
+      userClient,
+      authUser,
+      ctx.env,
+      ctx.nowMs
+    );
+    return access;
+  } catch {
+    return null;
+  }
 }
 
 async function parseBody(request: Request, maxBytes = 1_048_576): Promise<Record<string, unknown>> {
@@ -378,6 +427,8 @@ export async function handleWrittenAndVivaRoutes(
     pathname === '/api/written/submissions/my' ||
     pathname === '/api/written/submissions' ||
     pathname === '/api/viva/questions' ||
+    pathname === '/api/viva/favourites' ||
+    pathname.startsWith('/api/viva/favourites/') ||
     pathname === '/api/admin/written/questions' ||
     pathname.startsWith('/api/admin/written/questions/') ||
     pathname === '/api/admin/written/submissions' ||
@@ -402,7 +453,21 @@ export async function handleWrittenAndVivaRoutes(
       return { status: 400, payload: { error: 'INVALID_CATEGORY', message: 'Invalid contentCategory.' } };
     }
 
+    const optionalAccess = await resolveOptionalWrittenVivaAccess(ctx);
+    if (optionalAccess?.isTrialAccess && subjectId && subjectId !== 'all' && !isSubjectAccessible(optionalAccess, subjectId)) {
+      return {
+        status: 403,
+        payload: {
+          error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
+          message: getSubjectAccessDenialMessage(subjectId, 'bn', true)
+        }
+      };
+    }
+
     let items = (await listWrittenQuestionsD1(db)).filter(q => q.published && !q.isDeleted);
+    if (optionalAccess?.isTrialAccess) {
+      items = items.filter(q => isSubjectAccessible(optionalAccess, q.subjectId));
+    }
     if (subjectId && subjectId !== 'all') {
       items = items.filter(q => q.subjectId === subjectId);
     }
@@ -484,6 +549,20 @@ export async function handleWrittenAndVivaRoutes(
       return { status: 404, payload: { error: 'WRITTEN_QUESTION_NOT_FOUND', message: 'Written question not found.' } };
     }
 
+    const userClient = firestoreClient.withToken(authUser.idToken);
+    if (!isOwnerUser(authUser, env)) {
+      const { access } = await resolveUserPackageAccessKeyless(db, userClient, authUser, env, nowMs);
+      if (access.isTrialAccess && !isSubjectAccessible(access, question.subjectId)) {
+        return {
+          status: 403,
+          payload: {
+            error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
+            message: getSubjectAccessDenialMessage(question.subjectId, 'bn', true)
+          }
+        };
+      }
+    }
+
     const nowIso = new Date(nowMs).toISOString();
     const subId = `wsub_${authUser.uid}_${writtenQuestionId}`;
     const existingRes = await db
@@ -543,7 +622,6 @@ export async function handleWrittenAndVivaRoutes(
       )
       .run();
 
-    const userClient = firestoreClient.withToken(authUser.idToken);
     await userClient
       .setDocument('writtenSubmissions', submission.id, submission as unknown as Record<string, unknown>)
       .catch(() => undefined);
@@ -552,12 +630,13 @@ export async function handleWrittenAndVivaRoutes(
   }
 
   // -------------------------------------------------------
-  // STRICTLY READ-ONLY VIVA MODE PUBLIC/STUDENT READ
+  // STRICTLY READ-ONLY VIVA MODE PUBLIC/STUDENT READ & FAVOURITES
   // (ZERO audio/recording/submission endpoints)
   // -------------------------------------------------------
   if (pathname === '/api/viva/questions' && method === 'GET') {
     const subjectId = (url.searchParams.get('subjectId') || '').trim();
     const contentCategory = (url.searchParams.get('contentCategory') || '').trim();
+    const topicId = (url.searchParams.get('topicId') || '').trim();
     const search = (url.searchParams.get('search') || '').trim().toLowerCase();
 
     if (subjectId && subjectId !== 'all' && !isCanonicalLawSubjectId(subjectId)) {
@@ -567,12 +646,34 @@ export async function handleWrittenAndVivaRoutes(
       return { status: 400, payload: { error: 'INVALID_CATEGORY', message: 'Invalid contentCategory.' } };
     }
 
+    const optionalAccess = await resolveOptionalWrittenVivaAccess(ctx);
+    if (optionalAccess?.isTrialAccess && subjectId && subjectId !== 'all' && !isSubjectAccessible(optionalAccess, subjectId)) {
+      return {
+        status: 403,
+        payload: {
+          error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
+          message: getSubjectAccessDenialMessage(subjectId, 'bn', true)
+        }
+      };
+    }
+
     let items = (await listVivaQuestionsD1(db)).filter(v => v.published && !v.isDeleted);
+    if (optionalAccess?.isTrialAccess) {
+      items = items.filter(v => isSubjectAccessible(optionalAccess, v.subjectId));
+    }
     if (subjectId && subjectId !== 'all') {
       items = items.filter(v => v.subjectId === subjectId);
     }
     if (contentCategory && contentCategory !== 'all') {
       items = items.filter(v => v.contentCategory === contentCategory);
+    }
+
+    const topics = Array.from(
+      new Set(items.map(v => (v.topicId || '').trim()).filter(Boolean))
+    ).sort((a, b) => a.localeCompare(b));
+
+    if (topicId && topicId !== 'all') {
+      items = items.filter(v => (v.topicId || '').trim() === topicId);
     }
     if (search) {
       items = items.filter(
@@ -580,10 +681,218 @@ export async function handleWrittenAndVivaRoutes(
           v.questionBn.toLowerCase().includes(search) ||
           v.questionEn.toLowerCase().includes(search) ||
           v.modelAnswerBn.toLowerCase().includes(search) ||
-          (v.statutoryReference || '').toLowerCase().includes(search)
+          (v.statutoryReference || '').toLowerCase().includes(search) ||
+          (v.topicId || '').toLowerCase().includes(search)
       );
     }
-    return { status: 200, payload: { items, readOnly: true } };
+    return { status: 200, payload: { items, topics, readOnly: true } };
+  }
+
+  if (pathname === '/api/viva/favourites' && method === 'GET') {
+    const authUser = await authenticateFirebaseRequest(request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    await validateAndTouchSessionD1(db, {
+      sessionId: request.headers.get('x-session-id') || '',
+      uid: authUser.uid,
+      nowIso: new Date(nowMs).toISOString()
+    });
+    const userClient = firestoreClient.withToken(authUser.idToken);
+    const { access } = await resolveUserPackageAccessKeyless(db, userClient, authUser, env, nowMs);
+    if (!hasPackageCapability(access, 'favourites')) {
+      return {
+        status: 403,
+        payload: {
+          error: 'SUBSCRIPTION_REQUIRED',
+          message: 'Active subscription or Free App Tour is required for Viva favourites.'
+        }
+      };
+    }
+
+    const subjectId = (url.searchParams.get('subjectId') || '').trim();
+    if (subjectId && subjectId !== 'all' && !isCanonicalLawSubjectId(subjectId)) {
+      return { status: 400, payload: { error: 'INVALID_SUBJECT_ID', message: 'Invalid subjectId.' } };
+    }
+    if (access.isTrialAccess && subjectId && subjectId !== 'all' && !isSubjectAccessible(access, subjectId)) {
+      return {
+        status: 403,
+        payload: {
+          error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
+          message: getSubjectAccessDenialMessage(subjectId, 'bn', true)
+        }
+      };
+    }
+
+    await ensureWrittenVivaTablesD1(db);
+    const favRows = await db
+      .prepare(
+        `SELECT viva_question_id, subject_id, created_at
+         FROM edge_viva_favourites
+         WHERE user_id = ?1
+         ORDER BY created_at DESC`
+      )
+      .bind(authUser.uid)
+      .all<Record<string, unknown>>();
+
+    const vivaMap = new Map(
+      (await listVivaQuestionsD1(db))
+        .filter(v => v.published && !v.isDeleted)
+        .map(v => [v.id, v])
+    );
+
+    const favourites: VivaFavouriteRecord[] = [];
+    for (const row of favRows.results) {
+      const qid = String(row.viva_question_id);
+      const q = vivaMap.get(qid);
+      if (!q) continue;
+      const effSubject = q.subjectId;
+      if (subjectId && subjectId !== 'all' && effSubject !== subjectId) continue;
+      if (access.isTrialAccess && !isSubjectAccessible(access, effSubject)) continue;
+      favourites.push({
+        vivaQuestionId: qid,
+        subjectId: effSubject,
+        createdAt: String(row.created_at),
+        question: q
+      });
+    }
+
+    return { status: 200, payload: { favourites, readOnly: true } };
+  }
+
+  if (pathname === '/api/viva/favourites' && method === 'POST') {
+    const authUser = await authenticateFirebaseRequest(request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    await validateAndTouchSessionD1(db, {
+      sessionId: request.headers.get('x-session-id') || '',
+      uid: authUser.uid,
+      nowIso: new Date(nowMs).toISOString()
+    });
+    const userClient = firestoreClient.withToken(authUser.idToken);
+    const { access } = await resolveUserPackageAccessKeyless(db, userClient, authUser, env, nowMs);
+    if (!hasPackageCapability(access, 'favourites')) {
+      return {
+        status: 403,
+        payload: {
+          error: 'SUBSCRIPTION_REQUIRED',
+          message: 'Active subscription or Free App Tour is required for Viva favourites.'
+        }
+      };
+    }
+
+    const body = await parseBody(request);
+    const vivaQuestionId = String(body.vivaQuestionId || '').trim();
+    if (!vivaQuestionId) {
+      return {
+        status: 400,
+        payload: { error: 'INVALID_VIVA_ID', message: 'vivaQuestionId is required.' }
+      };
+    }
+
+    const item = (await listVivaQuestionsD1(db)).find(
+      v => v.id === vivaQuestionId && v.published && !v.isDeleted
+    );
+    if (!item) {
+      return { status: 404, payload: { error: 'VIVA_QUESTION_NOT_FOUND', message: 'Viva question not found.' } };
+    }
+    if (!isSubjectAccessible(access, item.subjectId)) {
+      return {
+        status: 403,
+        payload: {
+          error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
+          message: getSubjectAccessDenialMessage(item.subjectId, 'bn', access.isTrialAccess)
+        }
+      };
+    }
+
+    const nowIso = new Date(nowMs).toISOString();
+    await ensureWrittenVivaTablesD1(db);
+    await db
+      .prepare(
+        `INSERT OR REPLACE INTO edge_viva_favourites (user_id, viva_question_id, subject_id, created_at)
+         VALUES (?1, ?2, ?3, ?4)`
+      )
+      .bind(authUser.uid, item.id, item.subjectId, nowIso)
+      .run();
+
+    await userClient
+      .setDocument('vivaFavourites', `${authUser.uid}_${item.id}`, {
+        userId: authUser.uid,
+        vivaQuestionId: item.id,
+        subjectId: item.subjectId,
+        createdAt: nowIso
+      })
+      .catch(() => undefined);
+
+    return {
+      status: 200,
+      payload: {
+        success: true,
+        favourite: {
+          vivaQuestionId: item.id,
+          subjectId: item.subjectId,
+          createdAt: nowIso,
+          question: item
+        },
+        readOnly: true
+      }
+    };
+  }
+
+  if (pathname.startsWith('/api/viva/favourites/') && method === 'DELETE') {
+    const authUser = await authenticateFirebaseRequest(request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    await validateAndTouchSessionD1(db, {
+      sessionId: request.headers.get('x-session-id') || '',
+      uid: authUser.uid,
+      nowIso: new Date(nowMs).toISOString()
+    });
+    const userClient = firestoreClient.withToken(authUser.idToken);
+    const { access } = await resolveUserPackageAccessKeyless(db, userClient, authUser, env, nowMs);
+    if (!hasPackageCapability(access, 'favourites')) {
+      return {
+        status: 403,
+        payload: {
+          error: 'SUBSCRIPTION_REQUIRED',
+          message: 'Active subscription or Free App Tour is required for Viva favourites.'
+        }
+      };
+    }
+
+    const vivaQuestionId = decodeURIComponent(
+      pathname.slice('/api/viva/favourites/'.length)
+    ).trim();
+    if (!vivaQuestionId) {
+      return {
+        status: 400,
+        payload: { error: 'INVALID_VIVA_ID', message: 'vivaQuestionId is required.' }
+      };
+    }
+
+    await ensureWrittenVivaTablesD1(db);
+    await db
+      .prepare(`DELETE FROM edge_viva_favourites WHERE user_id = ?1 AND viva_question_id = ?2`)
+      .bind(authUser.uid, vivaQuestionId)
+      .run();
+
+    await userClient
+      .deleteDocument('vivaFavourites', `${authUser.uid}_${vivaQuestionId}`)
+      .catch(() => undefined);
+
+    return { status: 200, payload: { success: true, deleted: true, vivaQuestionId } };
   }
 
   // -------------------------------------------------------

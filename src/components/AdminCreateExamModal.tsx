@@ -8,7 +8,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  Gift,
   History,
   Layers,
   Lock,
@@ -133,7 +132,6 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
   // Exam Settings
   const [durationMinutes, setDurationMinutes] = useState<number>(60);
   const [negativeMarkRatio, setNegativeMarkRatio] = useState<number>(0.25);
-  const [isPaid, setIsPaid] = useState<boolean>(true);
   const [launchStatus, setLaunchStatus] = useState<'live_now' | 'scheduled'>('live_now');
   const [scheduledDate, setScheduledDate] = useState<string>(
     new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 16)
@@ -318,7 +316,7 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
         negativeMarkRatio,
         positiveMarkRatio: 1.0,
         passThresholdPercentage: 50,
-        isPaid,
+        isPaid: true,
         isActive: launchStatus === 'live_now',
         scheduledDate:
           launchStatus === 'scheduled' && scheduledDate
@@ -1005,29 +1003,12 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-2">
-                <div
-                  onClick={() => setIsPaid(true)}
-                  className={`p-3 rounded-xl border flex items-center justify-between cursor-pointer transition ${
-                    isPaid ? 'bg-amber-50 dark:bg-amber-950/30 border-[#D4AF37]' : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700'
-                  }`}
-                >
+                <div className="p-3 rounded-xl border bg-amber-50 dark:bg-amber-950/30 border-[#D4AF37] flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Lock className="w-4 h-4 text-[#102A43] dark:text-[#D4AF37]" />
-                    <span className="font-bold text-xs text-slate-900 dark:text-slate-100">{t('পেইড মডেল টেস্ট (Pro)', 'Paid Pro Test')}</span>
+                    <span className="font-bold text-xs text-slate-900 dark:text-slate-100">{t('পেইড মডেল টেস্ট (Pro Only)', 'Paid Pro Model Test')}</span>
                   </div>
-                  <input type="radio" checked={isPaid} onChange={() => {}} className="accent-[#102A43] dark:accent-[#D4AF37]" />
-                </div>
-                <div
-                  onClick={() => setIsPaid(false)}
-                  className={`p-3 rounded-xl border flex items-center justify-between cursor-pointer transition ${
-                    !isPaid ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-500' : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700'
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <Gift className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
-                    <span className="font-bold text-xs text-slate-900 dark:text-slate-100">{t('ফ্রি সবার জন্য', 'Free for All')}</span>
-                  </div>
-                  <input type="radio" checked={!isPaid} onChange={() => {}} className="accent-[#102A43] dark:accent-[#D4AF37]" />
+                  <span className="text-[11px] font-bold text-amber-800 dark:text-amber-300">{t('সক্রিয়', 'Enforced')}</span>
                 </div>
               </div>
 

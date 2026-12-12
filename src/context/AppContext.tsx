@@ -39,7 +39,9 @@ import {
 import {
   evaluatePackageAccess,
   getPackageAccessDenialMessage,
+  getSubjectAccessDenialMessage,
   hasPackageCapability,
+  isSubjectAccessible,
   type PackageAccessProfile,
   type PackageCapabilityKey
 } from '../utils/packageAccess';
@@ -266,8 +268,6 @@ interface AppContextType {
 
   // Exams & Custom Model Test
   activeAttempt: ExamAttempt | null;
-  activeVerificationAttemptStatus: 'in_progress' | 'submitted' | 'timed_out' | null;
-  setActiveVerificationAttemptStatus: (status: 'in_progress' | 'submitted' | 'timed_out' | null) => void;
   refreshSessionSubscription: () => Promise<UserSubscription | null>;
   currentExamForAttempt: Exam | null;
   startExam: (examId: string) => Promise<{ success: boolean; reason?: string }>;
@@ -296,6 +296,7 @@ interface AppContextType {
   isProSubscribed: boolean;
   packageAccess: PackageAccessProfile;
   hasCapability: (capability: PackageCapabilityKey) => boolean;
+  isSubjectUnlocked: (subjectId?: string | null) => boolean;
   
   // Practice & Progress Tracking
   selectedSubjectForPractice: Subject | null;
@@ -791,9 +792,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     } catch (e) {}
     return null;
   });
-  const [activeVerificationAttemptStatus, setActiveVerificationAttemptStatus] = useState<
-    'in_progress' | 'submitted' | 'timed_out' | null
-  >(null);
 
   useEffect(() => {
     const applyResolved = () => {
@@ -2537,6 +2535,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     (capability: PackageCapabilityKey): boolean => hasPackageCapability(packageAccess, capability),
     [packageAccess]
   );
+  const isSubjectUnlocked = useCallback(
+    (subjectId?: string | null): boolean => isSubjectAccessible(packageAccess, subjectId),
+    [packageAccess]
+  );
   const isProSubscribed = packageAccess.hasActiveAccess;
 
   const openAuthGateModal = useCallback((message?: string) => {
@@ -3040,16 +3042,23 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     const exam = exams.find(e => e.id === examId);
     if (exam) {
-      if (exam.isDeleted) {
+      if (exam.isDeleted || (exam.type as string) === 'free_demo') {
         const msg = 'এই মডেল টেস্টটি আর উপলব্ধ নেই।';
         setExamLaunchError(msg);
         return { success: false, reason: msg };
       }
-      if (exam.isPaid && !hasCapability('fullMock')) {
+      if (!hasCapability('fullMock')) {
         openSubscriptionModal(packages[0]?.id);
         return {
           success: false,
           reason: getPackageAccessDenialMessage('fullMock', language, isProSubscribed)
+        };
+      }
+      if (exam.type === 'subject_test' && exam.subjectId && !isSubjectUnlocked(exam.subjectId)) {
+        openSubscriptionModal(packages[0]?.id);
+        return {
+          success: false,
+          reason: getSubjectAccessDenialMessage(exam.subjectId, language, Boolean(packageAccess.isTrialAccess))
         };
       }
       if (exam.isActive === false && !isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth.currentUser))) {
@@ -3078,7 +3087,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     const res = await apiStartExam(examId, currentUser.name);
     if (!res.ok || !res.data?.success) {
-      if (res.code === 'SUBSCRIPTION_REQUIRED') {
+      if (res.code === 'SUBSCRIPTION_REQUIRED' || res.code === 'SUBJECT_LOCKED_IN_FREE_TOUR') {
         openSubscriptionModal(packages[0]?.id);
       } else if (res.code === 'SESSION_REVOKED') {
         setIsSessionRevoked(true);
@@ -3183,7 +3192,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       totalMarks: config.questionIds.length,
       passThresholdPercentage: 50,
       questionIds: config.questionIds,
-      isPaid: false,
+      isPaid: true,
       isActive: true,
       published: true,
       releaseExplanationsImmediately: true,
@@ -3452,6 +3461,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       };
     }
 
+    if (!isSubjectUnlocked(subjectId)) {
+      const targetPkg = packages.find(p => p.id === 'pkg_monthly') || packages[0];
+      openSubscriptionModal(targetPkg?.id);
+      return {
+        success: false,
+        reason: getSubjectAccessDenialMessage(subjectId, language, Boolean(packageAccess.isTrialAccess))
+      };
+    }
+
     const sub = subjects.find(s => s.id === subjectId);
     if (sub) {
       setSelectedSubjectForPractice(sub);
@@ -3464,6 +3482,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const startPreviousYearPractice = (subjectId?: string) => {
     if (!isLoggedIn || !auth?.currentUser) {
       openAuthGateModal('পরীক্ষা শুরু করতে অনুগ্রহ করে প্রথমে লগইন করুন অথবা নতুন অ্যাকাউন্ট তৈরি করুন।');
+      return;
+    }
+    if (subjectId && subjectId !== 'all' && !isSubjectUnlocked(subjectId)) {
+      const targetPkg = packages.find(p => p.id === 'pkg_monthly') || packages[0];
+      openSubscriptionModal(targetPkg?.id);
       return;
     }
     setSelectedPyqPracticeSubjectId(subjectId || 'all');
@@ -3550,6 +3573,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           error: getPackageAccessDenialMessage('subjectPractice', language, isProSubscribed)
         };
       }
+      if (!isSubjectUnlocked(subjectId)) {
+        openSubscriptionModal(packages.find(p => p.id === 'pkg_monthly')?.id || packages[0]?.id);
+        return {
+          success: false,
+          error: getSubjectAccessDenialMessage(subjectId, language, Boolean(packageAccess.isTrialAccess))
+        };
+      }
       const res = await apiRestartPracticeCycle(subjectId);
       if (!res.ok || !res.data?.success) {
         return { success: false, error: res.message || 'নতুন করে অনুশীলন শুরু করা যায়নি।' };
@@ -3557,7 +3587,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       await refreshPracticeProgress();
       return { success: true };
     },
-    [hasCapability, isLoggedIn, isProSubscribed, language, openAuthGateModal, packages, refreshPracticeProgress]
+    [hasCapability, isLoggedIn, isProSubscribed, isSubjectUnlocked, language, openAuthGateModal, openSubscriptionModal, packageAccess.isTrialAccess, packages, refreshPracticeProgress]
   );
 
   const checkPracticeAnswer = useCallback(
@@ -4459,8 +4489,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setActiveScreen,
         syncModalHistory,
         activeAttempt,
-        activeVerificationAttemptStatus,
-        setActiveVerificationAttemptStatus,
         refreshSessionSubscription,
         currentExamForAttempt,
         startExam,
@@ -4481,6 +4509,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         isProSubscribed,
         packageAccess,
         hasCapability,
+        isSubjectUnlocked,
         selectedSubjectForPractice,
         startSubjectPractice,
         selectedPyqPracticeSubjectId,

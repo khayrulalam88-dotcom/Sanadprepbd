@@ -53,6 +53,7 @@ export const AdminWrittenVivaTab: React.FC = () => {
   const [wqModelBn, setWqModelBn] = useState('');
   const [wqModelEn, setWqModelEn] = useState('');
   const [wqRef, setWqRef] = useState('');
+  const [wqTopicId, setWqTopicId] = useState('');
   const [wqMaxMarks, setWqMaxMarks] = useState<number>(15);
   const [wqPublished, setWqPublished] = useState<boolean>(true);
 
@@ -66,6 +67,7 @@ export const AdminWrittenVivaTab: React.FC = () => {
   const [editingVivaId, setEditingVivaId] = useState<string | undefined>(undefined);
   const [vivaSubjectId, setVivaSubjectId] = useState<CanonicalSubjectId>('sub_cpc');
   const [vivaCategory, setVivaCategory] = useState<ContentCategoryKey>('question_answer');
+  const [vivaTopicId, setVivaTopicId] = useState('');
   const [vivaRelatedWrittenId, setVivaRelatedWrittenId] = useState<string>('');
   const [vivaQuestionBn, setVivaQuestionBn] = useState('');
   const [vivaQuestionEn, setVivaQuestionEn] = useState('');
@@ -117,6 +119,7 @@ export const AdminWrittenVivaTab: React.FC = () => {
         id: editingWqId,
         subjectId: wqSubjectId,
         contentCategory: wqCategory,
+        topicId: wqTopicId.trim() || undefined,
         titleBn: wqTitleBn.trim(),
         titleEn: wqTitleEn.trim() || wqTitleBn.trim(),
         promptBn: wqPromptBn.trim() || wqTitleBn.trim(),
@@ -132,6 +135,7 @@ export const AdminWrittenVivaTab: React.FC = () => {
         return;
       }
       setEditingWqId(undefined);
+      setWqTopicId('');
       setWqTitleBn('');
       setWqTitleEn('');
       setWqPromptBn('');
@@ -193,6 +197,7 @@ export const AdminWrittenVivaTab: React.FC = () => {
         id: editingVivaId,
         subjectId: vivaSubjectId,
         contentCategory: vivaCategory,
+        topicId: vivaTopicId.trim() || undefined,
         relatedWrittenId: vivaRelatedWrittenId || null,
         questionBn: vivaQuestionBn.trim(),
         questionEn: vivaQuestionEn.trim() || vivaQuestionBn.trim(),
@@ -208,6 +213,7 @@ export const AdminWrittenVivaTab: React.FC = () => {
         return;
       }
       setEditingVivaId(undefined);
+      setVivaTopicId('');
       setVivaRelatedWrittenId('');
       setVivaQuestionBn('');
       setVivaQuestionEn('');
@@ -381,7 +387,14 @@ export const AdminWrittenVivaTab: React.FC = () => {
               className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
               required
             />
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <input
+                type="text"
+                value={wqTopicId}
+                onChange={e => setWqTopicId(e.target.value)}
+                placeholder={t('টপিক (যেমন: Jurisdiction)', 'Topic (Optional)')}
+                className="min-h-[38px] px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              />
               <input
                 type="text"
                 value={wqRef}
@@ -424,7 +437,7 @@ export const AdminWrittenVivaTab: React.FC = () => {
                   <div className="min-w-0">
                     <p className="font-bold text-slate-900 dark:text-white truncate">{q.titleBn}</p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                      {q.subjectId} · {q.contentCategory} · {q.maxMarks} {t('নম্বর', 'marks')}
+                      {q.subjectId} · {q.contentCategory}{q.topicId ? ` · ${q.topicId}` : ''} · {q.maxMarks} {t('নম্বর', 'marks')}
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -434,6 +447,7 @@ export const AdminWrittenVivaTab: React.FC = () => {
                         setEditingWqId(q.id);
                         setWqSubjectId(q.subjectId);
                         setWqCategory(q.contentCategory);
+                        setWqTopicId(q.topicId || '');
                         setWqTitleBn(q.titleBn);
                         setWqTitleEn(q.titleEn);
                         setWqPromptBn(q.promptBn);
@@ -563,16 +577,31 @@ export const AdminWrittenVivaTab: React.FC = () => {
                 ))}
               </select>
             </div>
-            <select
-              value={vivaRelatedWrittenId}
-              onChange={e => setVivaRelatedWrittenId(e.target.value)}
-              className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
-            >
-              <option value="">{t('সংশ্লিষ্ট লিখিত প্রশ্ন (ঐচ্ছিক)', 'Link Related Written Prompt (Optional)')}</option>
-              {writtenQuestions.map(wq => (
-                <option key={wq.id} value={wq.id}>{wq.titleBn}</option>
-              ))}
-            </select>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <input
+                type="text"
+                list="viva-topic-suggestions"
+                value={vivaTopicId}
+                onChange={e => setVivaTopicId(e.target.value)}
+                placeholder={t('ভাইভা টপিক (যেমন: জামিন, ইনজাংশন, সাক্ষ্য)', 'Viva Topic (e.g., Bail, Injunction)')}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              />
+              <datalist id="viva-topic-suggestions">
+                {Array.from(new Set(vivaQuestions.map(v => (v.topicId || '').trim()).filter(Boolean))).map(tp => (
+                  <option key={tp} value={tp} />
+                ))}
+              </datalist>
+              <select
+                value={vivaRelatedWrittenId}
+                onChange={e => setVivaRelatedWrittenId(e.target.value)}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              >
+                <option value="">{t('সংশ্লিষ্ট লিখিত প্রশ্ন (ঐচ্ছিক)', 'Link Related Written Prompt (Optional)')}</option>
+                {writtenQuestions.map(wq => (
+                  <option key={wq.id} value={wq.id}>{wq.titleBn}</option>
+                ))}
+              </select>
+            </div>
             <textarea
               rows={3}
               value={vivaQuestionBn}
@@ -629,7 +658,7 @@ export const AdminWrittenVivaTab: React.FC = () => {
                   <div className="min-w-0">
                     <p className="font-bold text-slate-900 dark:text-white truncate">{v.questionBn}</p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      {v.subjectId} · {v.contentCategory}
+                      {v.subjectId} · {v.contentCategory}{v.topicId ? ` · ${v.topicId}` : ''}
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -639,6 +668,7 @@ export const AdminWrittenVivaTab: React.FC = () => {
                         setEditingVivaId(v.id);
                         setVivaSubjectId(v.subjectId);
                         setVivaCategory(v.contentCategory);
+                        setVivaTopicId(v.topicId || '');
                         setVivaRelatedWrittenId(v.relatedWrittenId || '');
                         setVivaQuestionBn(v.questionBn);
                         setVivaQuestionEn(v.questionEn);

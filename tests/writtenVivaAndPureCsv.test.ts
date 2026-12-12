@@ -137,7 +137,8 @@ async function createFullMigratedD1(): Promise<SqliteD1Adapter> {
     '0008_master_platform_features.sql',
     '0009_universal_free_trial.sql',
     '0010_complimentary_package_access.sql',
-    '0011_master_upgrade_model_tests_written_viva_trash.sql'
+    '0011_master_upgrade_model_tests_written_viva_trash.sql',
+    '0012_viva_topics_and_favourites.sql'
   ];
   for (const file of migFiles) {
     await db.exec(fs.readFileSync(path.resolve(`worker/migrations/${file}`), 'utf-8'));
@@ -615,6 +616,14 @@ describe('Sanad Prep BD — Written Mode, Read-Only Viva Mode, Pure CSV & Isolat
       subscriptionStatus: 'pro',
       activePackageId: 'pkg_monthly'
     });
+    fsStub.setDoc('subscriptions', 'sub_written_stu_1', {
+      id: 'sub_written_stu_1',
+      userId: stuUid,
+      packageId: 'pkg_monthly',
+      status: 'active',
+      activatedAt: new Date(virtualNowMs - 86_400_000).toISOString(),
+      expiresAt: new Date(virtualNowMs + 30 * 86_400_000).toISOString()
+    });
 
     const handler = createWorkerHandler({
       jwksFetcher: async () => ({ keys: [keyPair.jwk], maxAgeSeconds: 300 }),
@@ -780,7 +789,7 @@ describe('Sanad Prep BD — Written Mode, Read-Only Viva Mode, Pure CSV & Isolat
     assert.equal(mySubsBody.submissions[0].awardedMarks, 13.5);
     assert.ok(mySubsBody.submissions[0].adminFeedback?.includes('ধারা ১১'));
 
-    // Strictly Read-Only Viva Q&A CRUD & readOnly flag
+    // Strictly Read-Only Viva Q&A CRUD, Topic filtering, Viva Favourites & readOnly flag
     const vivaCreate = await handler(
       new Request('https://sanadprepbd.com/api/admin/viva/questions', {
         method: 'POST',
@@ -789,6 +798,7 @@ describe('Sanad Prep BD — Written Mode, Read-Only Viva Mode, Pure CSV & Isolat
           id: 'vq_sra_9',
           subjectId: 'sub_sra',
           contentCategory: 'question_answer',
+          topicId: 'Possession Suit',
           questionBn: 'এস.আর.এ ধারা ৯ মোকদ্দমা দায়েরের সময়সীমা কত?',
           modelAnswerBn: 'বেদখল হওয়ার তারিখ থেকে ৬ মাসের মধ্যে।',
           statutoryReference: 'Sec 9, Specific Relief Act 1877',
@@ -800,11 +810,74 @@ describe('Sanad Prep BD — Written Mode, Read-Only Viva Mode, Pure CSV & Isolat
     );
     assert.equal(vivaCreate.status, 200);
 
-    const vivaRead = await handler(new Request('https://sanadprepbd.com/api/viva/questions?subjectId=sub_sra'), env);
+    const vivaCreate2 = await handler(
+      new Request('https://sanadprepbd.com/api/admin/viva/questions', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${ownerToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: 'vq_sra_42',
+          subjectId: 'sub_sra',
+          contentCategory: 'question_answer',
+          topicId: 'Declaratory Decree',
+          questionBn: 'এস.আর.এ ধারা ৪২ ঘোষণামূলক মোকদ্দমার শর্ত কী?',
+          modelAnswerBn: 'আইনগত মর্যাদা বা সম্পত্তির অধিকার সম্পর্কে ঘোষণা।',
+          statutoryReference: 'Sec 42, Specific Relief Act 1877',
+          published: true
+        })
+      }),
+      env
+    );
+    assert.equal(vivaCreate2.status, 200);
+
+    const vivaRead = await handler(new Request('https://sanadprepbd.com/api/viva/questions?subjectId=sub_sra&topicId=Possession%20Suit'), env);
     assert.equal(vivaRead.status, 200);
-    const vivaBody = (await vivaRead.json()) as { readOnly?: boolean; items: Array<{ id: string }> };
+    const vivaBody = (await vivaRead.json()) as { readOnly?: boolean; topics?: string[]; items: Array<{ id: string }> };
     assert.equal(vivaBody.readOnly, true);
+    assert.deepEqual(vivaBody.topics, ['Declaratory Decree', 'Possession Suit']);
     assert.deepEqual(vivaBody.items.map(i => i.id), ['vq_sra_9']);
+
+    // Read-Only Viva Favourites (Add, Fetch, Delete)
+    const favPost = await handler(
+      new Request('https://sanadprepbd.com/api/viva/favourites', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${studentToken}`,
+          'X-Session-Id': stuSess,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ vivaQuestionId: 'vq_sra_9' })
+      }),
+      env
+    );
+    assert.equal(favPost.status, 200);
+
+    const favGet = await handler(
+      new Request('https://sanadprepbd.com/api/viva/favourites?subjectId=sub_sra', {
+        headers: { Authorization: `Bearer ${studentToken}`, 'X-Session-Id': stuSess }
+      }),
+      env
+    );
+    assert.equal(favGet.status, 200);
+    const favGetJson = (await favGet.json()) as { readOnly?: boolean; favourites: Array<{ vivaQuestionId: string }> };
+    assert.equal(favGetJson.readOnly, true);
+    assert.deepEqual(favGetJson.favourites.map(f => f.vivaQuestionId), ['vq_sra_9']);
+
+    const favDel = await handler(
+      new Request('https://sanadprepbd.com/api/viva/favourites/vq_sra_9', {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${studentToken}`, 'X-Session-Id': stuSess }
+      }),
+      env
+    );
+    assert.equal(favDel.status, 200);
+
+    const favGetAfter = await handler(
+      new Request('https://sanadprepbd.com/api/viva/favourites', {
+        headers: { Authorization: `Bearer ${studentToken}`, 'X-Session-Id': stuSess }
+      }),
+      env
+    );
+    assert.equal(((await favGetAfter.json()) as { favourites: unknown[] }).favourites.length, 0);
 
     // Zero Viva submission/recording routes exist
     const vivaSubmitBlocked = await handler(
@@ -1181,7 +1254,17 @@ describe('Sanad Prep BD — Written Mode, Read-Only Viva Mode, Pure CSV & Isolat
       uid: stuUid,
       email: 'stu@express.bd',
       role: 'student',
-      name: 'Student Express'
+      name: 'Student Express',
+      subscriptionStatus: 'pro',
+      activePackageId: 'pkg_monthly'
+    });
+    fakeDb.rawSet(`subscriptions/sub_express_wv_1`, {
+      id: 'sub_express_wv_1',
+      userId: stuUid,
+      packageId: 'pkg_monthly',
+      status: 'active',
+      activatedAt: new Date(Date.now() - 86_400_000).toISOString(),
+      expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString()
     });
 
     const tokenMap: Record<string, DecodedAuthUser> = {
@@ -1285,12 +1368,36 @@ describe('Sanad Prep BD — Written Mode, Read-Only Viva Mode, Pure CSV & Isolat
       });
       assert.equal(revRes.status, 200);
 
-      // Viva read-only & 404 on viva submission
+      // Viva read-only, favourites parity & 404 on viva submission
       const vivaGet = await fetch(`${baseUrl}/api/viva/questions?subjectId=sub_crpc`);
       assert.equal(vivaGet.status, 200);
-      const vivaJson = (await vivaGet.json()) as { readOnly?: boolean; items: unknown[] };
+      const vivaJson = (await vivaGet.json()) as { readOnly?: boolean; items: Array<{ id: string }> };
       assert.equal(vivaJson.readOnly, true);
       assert.equal(vivaJson.items.length, 1);
+
+      const expFavPost = await fetch(`${baseUrl}/api/viva/favourites`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${stuToken}`,
+          'X-Session-Id': stuSess.sessionId,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ vivaQuestionId: vivaJson.items[0].id })
+      });
+      assert.equal(expFavPost.status, 200);
+
+      const expFavGet = (await (
+        await fetch(`${baseUrl}/api/viva/favourites`, {
+          headers: { Authorization: `Bearer ${stuToken}`, 'X-Session-Id': stuSess.sessionId }
+        })
+      ).json()) as { favourites: Array<{ vivaQuestionId: string }> };
+      assert.deepEqual(expFavGet.favourites.map(f => f.vivaQuestionId), [vivaJson.items[0].id]);
+
+      const expFavDel = await fetch(`${baseUrl}/api/viva/favourites/${vivaJson.items[0].id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${stuToken}`, 'X-Session-Id': stuSess.sessionId }
+      });
+      assert.equal(expFavDel.status, 200);
 
       const vivaPost = await fetch(`${baseUrl}/api/viva/submissions`, {
         method: 'POST',

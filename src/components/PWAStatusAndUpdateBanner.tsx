@@ -6,17 +6,13 @@ import { usePWAUpdate } from '../hooks/usePWAUpdate';
 import { isSafeRefreshAllowedDuringExam } from '../lib/pwaHelpers';
 
 export const PWAStatusAndUpdateBanner: React.FC = () => {
-  const { t, activeAttempt, activeVerificationAttemptStatus } = useApp();
+  const { t, activeAttempt } = useApp();
   const isOnline = useOnlineStatus();
   const { needRefresh, isUpdating, updateError, applyUpdate, dismissUpdate } = usePWAUpdate(
-    activeAttempt?.status,
-    activeVerificationAttemptStatus
+    activeAttempt?.status
   );
 
-  const examInProgress = !isSafeRefreshAllowedDuringExam(
-    activeAttempt?.status,
-    activeVerificationAttemptStatus
-  );
+  const examInProgress = !isSafeRefreshAllowedDuringExam(activeAttempt?.status);
 
   return (
     <>

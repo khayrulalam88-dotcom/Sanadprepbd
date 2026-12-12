@@ -7,6 +7,7 @@ import {
   EyeOff,
   FileEdit,
   Loader2,
+  Lock,
   PenTool,
   Save,
   Search,
@@ -27,7 +28,17 @@ import type {
 } from '../types';
 
 export const WrittenModeView: React.FC = () => {
-  const { language, t, isLoggedIn, openAuthModal, setActiveScreen } = useApp();
+  const {
+    language,
+    t,
+    isLoggedIn,
+    packageAccess,
+    isSubjectUnlocked,
+    openAuthModal,
+    openSubscriptionModal,
+    packages,
+    setActiveScreen
+  } = useApp();
 
   const [subjectId, setSubjectId] = useState<CanonicalSubjectId | 'all'>('all');
   const [contentCategory, setContentCategory] = useState<ContentCategoryKey | 'all'>('all');
@@ -194,20 +205,32 @@ export const WrittenModeView: React.FC = () => {
           >
             {t('সকল ৭টি আইন', 'All 7 Subjects')}
           </button>
-          {CANONICAL_LAW_SUBJECT_SECTIONS.map(sec => (
-            <button
-              key={sec.id}
-              type="button"
-              onClick={() => setSubjectId(sec.id as CanonicalSubjectId)}
-              className={`min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-                subjectId === sec.id
-                  ? 'bg-[#102A43] text-[#D4AF37]'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-              }`}
-            >
-              {sec.code}
-            </button>
-          ))}
+          {CANONICAL_LAW_SUBJECT_SECTIONS.map(sec => {
+            const lockedInTour = Boolean(packageAccess.isTrialAccess && !isSubjectUnlocked(sec.id));
+            return (
+              <button
+                key={sec.id}
+                type="button"
+                onClick={() => {
+                  if (lockedInTour) {
+                    openSubscriptionModal(packages.find(p => p.id === 'pkg_monthly')?.id || packages[0]?.id);
+                    return;
+                  }
+                  setSubjectId(sec.id as CanonicalSubjectId);
+                }}
+                className={`min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 ${
+                  subjectId === sec.id
+                    ? 'bg-[#102A43] text-[#D4AF37]'
+                    : lockedInTour
+                    ? 'bg-amber-50/70 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                {lockedInTour && <Lock className="w-3 h-3" />}
+                <span>{sec.code}</span>
+              </button>
+            );
+          })}
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-1">

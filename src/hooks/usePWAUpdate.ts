@@ -11,10 +11,7 @@ function getWaitingWorkerKey(reg: ServiceWorkerRegistration | null | undefined):
   return reg.waiting.scriptURL || 'waiting-worker';
 }
 
-export function usePWAUpdate(
-  activeAttemptStatus?: string | null,
-  activeVerificationAttemptStatus?: string | null
-) {
+export function usePWAUpdate(activeAttemptStatus?: string | null) {
   const [needRefresh, setNeedRefresh] = useState(false);
   const [offlineReady, setOfflineReady] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
@@ -23,6 +20,7 @@ export function usePWAUpdate(
   const updateSwFnRef = useRef<((reloadPage?: boolean) => Promise<void>) | null>(null);
   const registrationRef = useRef<ServiceWorkerRegistration | null>(null);
   const hasTriggeredReloadRef = useRef(false);
+  const swActivatedRef = useRef(false);
   const userRequestedUpdateRef = useRef(false);
   const hadControllerAtMountRef = useRef(false);
   const dismissedWaitingKeyRef = useRef<string | null>(null);
@@ -30,8 +28,6 @@ export function usePWAUpdate(
   const reloadRecoveryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const statusRef = useRef<string | null | undefined>(activeAttemptStatus);
   statusRef.current = activeAttemptStatus;
-  const verificationStatusRef = useRef<string | null | undefined>(activeVerificationAttemptStatus);
-  verificationStatusRef.current = activeVerificationAttemptStatus;
 
   const markNeedRefreshIfNotDismissed = useCallback((reg?: ServiceWorkerRegistration | null) => {
     const targetReg = reg ?? registrationRef.current;
@@ -47,7 +43,7 @@ export function usePWAUpdate(
 
   const safeReloadOnce = useCallback(() => {
     if (hasTriggeredReloadRef.current) return;
-    if (!isSafeRefreshAllowedDuringExam(statusRef.current, verificationStatusRef.current)) {
+    if (!isSafeRefreshAllowedDuringExam(statusRef.current)) {
       setIsUpdating(false);
       return;
     }
@@ -63,14 +59,14 @@ export function usePWAUpdate(
       reloadRecoveryTimerRef.current = null;
     }
 
-    // Clear the update banner immediately before reload so it cannot remain sticky
-    setNeedRefresh(false);
-
+    // Do NOT clear needRefresh here: the banner disappears automatically only after the
+    // newly activated service worker reloads the document and the updated app boots.
     // Safety recovery timer in case the host shell/iframe suppresses window.location.reload()
     reloadRecoveryTimerRef.current = setTimeout(() => {
       hasTriggeredReloadRef.current = false;
       userRequestedUpdateRef.current = false;
       setIsUpdating(false);
+      setNeedRefresh(true);
       setUpdateError('স্বয়ংক্রিয় রিফ্রেশ সম্পন্ন হয়নি — অনুগ্রহ করে ব্রাউজার রিফ্রেশ করুন।');
     }, 3500);
 
@@ -84,6 +80,7 @@ export function usePWAUpdate(
       hasTriggeredReloadRef.current = false;
       userRequestedUpdateRef.current = false;
       setIsUpdating(false);
+      setNeedRefresh(true);
       setUpdateError('আপডেট সম্পন্ন করতে অনুগ্রহ করে পেজটি রিফ্রেশ করুন।');
     }
   }, []);
@@ -127,6 +124,7 @@ export function usePWAUpdate(
       .catch(() => undefined);
 
     const handleControllerChange = () => {
+      swActivatedRef.current = true;
       if (userRequestedUpdateRef.current || hadControllerAtMountRef.current) {
         safeReloadOnce();
       }
@@ -176,11 +174,12 @@ export function usePWAUpdate(
     if (isUpdating) return;
     setUpdateError(null);
 
-    if (!isSafeRefreshAllowedDuringExam(statusRef.current, verificationStatusRef.current)) {
+    if (!isSafeRefreshAllowedDuringExam(statusRef.current)) {
       return;
     }
 
     userRequestedUpdateRef.current = true;
+    swActivatedRef.current = false;
     dismissedWaitingKeyRef.current = null;
     setIsUpdating(true);
 
@@ -199,19 +198,46 @@ export function usePWAUpdate(
         const waitingWorker = reg.waiting;
         waitingWorker.addEventListener('statechange', () => {
           if (waitingWorker.state === 'activated') {
+            swActivatedRef.current = true;
             safeReloadOnce();
           }
         });
       }
 
+      const reloadOnlyAfterActivation = () => {
+        const currentReg = registrationRef.current ?? reg;
+        const waitingWorker = currentReg?.waiting;
+        if (!waitingWorker || swActivatedRef.current || waitingWorker.state === 'activated') {
+          safeReloadOnce();
+          return;
+        }
+        if (waitingWorker.state === 'activating') {
+          waitingWorker.addEventListener(
+            'statechange',
+            () => {
+              if (waitingWorker.state === 'activated') {
+                swActivatedRef.current = true;
+                safeReloadOnce();
+              }
+            },
+            { once: true }
+          );
+          return;
+        }
+        // Waiting worker did not activate yet — keep banner visible with explicit retry/refresh
+        userRequestedUpdateRef.current = false;
+        setIsUpdating(false);
+        setNeedRefresh(true);
+        setUpdateError('নতুন সংস্করণ সক্রিয় হয়নি — অনুগ্রহ করে পেজটি রিফ্রেশ করে আবার চেষ্টা করুন।');
+      };
+
       const outcome = await executeSafeServiceWorkerUpdate({
         activeAttemptStatus: statusRef.current,
-        activeVerificationAttemptStatus: verificationStatusRef.current,
         isOffline: isBrowserOffline(),
         registration: reg,
         updateSW: updateSwFnRef.current,
         hasTriggeredReload: () => hasTriggeredReloadRef.current,
-        triggerReload: safeReloadOnce,
+        triggerReload: reloadOnlyAfterActivation,
         scheduleTimer: (cb, ms) => {
           if (fallbackTimerRef.current) {
             clearTimeout(fallbackTimerRef.current);

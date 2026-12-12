@@ -3735,6 +3735,9 @@ export async function handlePaymentsAndAdminRoutes(
     if (!exam || typeof exam.id !== 'string' || !exam.id.trim()) {
       throw new WorkerHttpError(400, 'INVALID_EXAM', 'Valid exam id is required.');
     }
+    if ((exam.type as string) === 'free_demo') {
+      throw new WorkerHttpError(400, 'INVALID_EXAM_TYPE', 'Free Demo exams are no longer supported.');
+    }
     const cleanExamId = exam.id.trim();
     const ownerClient = firestoreClient.withToken(authUser.idToken);
 
@@ -3745,7 +3748,8 @@ export async function handlePaymentsAndAdminRoutes(
     const staticExisting = INITIAL_EXAMS.find(e => e.id === cleanExamId) || null;
     const existing = (fsExisting as unknown as Exam | null) || d1Existing || staticExisting;
 
-    const nextIsActive = exam.isActive !== undefined ? Boolean(exam.isActive) : !exam.isPaid;
+    const nextIsActive =
+      exam.isActive !== undefined ? Boolean(exam.isActive) : Boolean(existing?.isActive);
     const willBeLive = nextIsActive && exam.published !== false;
     const existingLiveDate =
       typeof existing?.liveDate === 'string' && existing.liveDate.trim()
@@ -3756,6 +3760,7 @@ export async function handlePaymentsAndAdminRoutes(
     const normalized: Exam = {
       ...exam,
       id: cleanExamId,
+      isPaid: true,
       isActive: nextIsActive,
       scheduledDate: exam.scheduledDate || undefined,
       ...(resolvedLiveDate ? { liveDate: resolvedLiveDate } : {}),

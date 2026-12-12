@@ -18,6 +18,9 @@ export type PackageCapabilityKey =
   | 'pyqPractice'
   | 'favourites';
 
+export const FREE_TOUR_ALLOWED_SUBJECT_IDS = ['sub_cpc', 'sub_sra'] as const;
+export type FreeTourAllowedSubjectId = (typeof FREE_TOUR_ALLOWED_SUBJECT_IDS)[number];
+
 export interface PackageAccessProfile {
   hasActiveAccess: boolean;
   isOwner: boolean;
@@ -26,6 +29,7 @@ export interface PackageAccessProfile {
   accessSource?: StudentAccessTier;
   packageId: string | null;
   accessLevel: 'free' | 'free_trial' | 'pro_mock' | 'monthly' | 'long_course' | 'all_inclusive' | 'owner';
+  allowedSubjectIds?: string[] | null;
   fullMock: boolean;
   questionBank: boolean;
   subjectPractice: boolean;
@@ -41,6 +45,7 @@ const EMPTY_ACCESS: PackageAccessProfile = {
   accessSource: 'free',
   packageId: null,
   accessLevel: 'free',
+  allowedSubjectIds: [],
   fullMock: false,
   questionBank: false,
   subjectPractice: false,
@@ -150,6 +155,7 @@ function resolveAccessProfileForPackage(params: {
       accessSource,
       packageId: packageId || 'pkg_long_course',
       accessLevel: 'long_course',
+      allowedSubjectIds: null,
       fullMock: true,
       questionBank: true,
       subjectPractice: true,
@@ -167,6 +173,7 @@ function resolveAccessProfileForPackage(params: {
       accessSource,
       packageId: packageId || 'pkg_exam_pass',
       accessLevel: 'all_inclusive',
+      allowedSubjectIds: null,
       fullMock: true,
       questionBank: true,
       subjectPractice: true,
@@ -175,7 +182,7 @@ function resolveAccessProfileForPackage(params: {
     };
   }
 
-  if (packageId === 'pkg_monthly' || (!isComplimentaryAccess && packageId === 'pkg_verification_promo')) {
+  if (packageId === 'pkg_monthly') {
     return {
       hasActiveAccess: true,
       isOwner: false,
@@ -184,6 +191,7 @@ function resolveAccessProfileForPackage(params: {
       accessSource,
       packageId,
       accessLevel: 'monthly',
+      allowedSubjectIds: null,
       fullMock: true,
       questionBank: true,
       subjectPractice: true,
@@ -205,6 +213,7 @@ function resolveAccessProfileForPackage(params: {
       accessSource,
       packageId: packageId || 'pkg_pro_mock',
       accessLevel: 'pro_mock',
+      allowedSubjectIds: null,
       fullMock: true,
       questionBank: true,
       subjectPractice: true,
@@ -235,6 +244,7 @@ export function evaluatePackageAccess(params: {
       accessSource: 'owner',
       packageId: 'owner_admin',
       accessLevel: 'owner',
+      allowedSubjectIds: null,
       fullMock: true,
       questionBank: true,
       subjectPractice: true,
@@ -280,7 +290,7 @@ export function evaluatePackageAccess(params: {
     }
   }
 
-  // Active 72-hour universal free trial (strictly fallback after paid & complimentary entitlements)
+  // Active 72-hour universal free trial (strictly 2 core subjects: CPC & Specific Relief Act)
   if (isFreeTrialActive(params.freeTrial, nowMs)) {
     return {
       hasActiveAccess: true,
@@ -290,7 +300,8 @@ export function evaluatePackageAccess(params: {
       accessSource: 'free_trial',
       packageId: FREE_TRIAL_PACKAGE_ID,
       accessLevel: 'free_trial',
-      fullMock: true,
+      allowedSubjectIds: [...FREE_TOUR_ALLOWED_SUBJECT_IDS],
+      fullMock: false,
       questionBank: true,
       subjectPractice: true,
       pyqPractice: true,
@@ -309,6 +320,40 @@ export function hasPackageCapability(
   return Boolean(access[capability]);
 }
 
+export function isSubjectAccessible(
+  access: Pick<PackageAccessProfile, 'hasActiveAccess' | 'isOwner' | 'isTrialAccess' | 'allowedSubjectIds'>,
+  subjectId?: string | null
+): boolean {
+  if (access.isOwner) return true;
+  if (!access.hasActiveAccess) return false;
+  const cleanId = typeof subjectId === 'string' ? subjectId.trim() : '';
+  const allowedList =
+    access.allowedSubjectIds !== undefined
+      ? access.allowedSubjectIds
+      : access.isTrialAccess
+      ? [...FREE_TOUR_ALLOWED_SUBJECT_IDS]
+      : null;
+
+  if (allowedList === null) return true;
+  if (!cleanId || cleanId === 'all') {
+    return allowedList.length > 0;
+  }
+  return allowedList.includes(cleanId);
+}
+
+export function getSubjectAccessDenialMessage(
+  _subjectId?: string | null,
+  language: Language = 'bn',
+  isTrialActive = false
+): string {
+  if (isTrialActive) {
+    return language === 'bn'
+      ? '৩ দিনের ফ্রি অ্যাপ ট্যুরে শুধুমাত্র দেওয়ানি কার্যবিধি (CPC) এবং সুনির্দিষ্ট প্রতিকার আইন (SRA) আনলক রয়েছে। বাকি ৫টি বিষয় ও সম্পূর্ণ ৭টি বিষয়ের অনুশীলন আনলক করতে পেইড সাবস্ক্রিপশন গ্রহণ করুন।'
+      : 'During the 3-day Free App Tour, only Code of Civil Procedure (CPC) and Specific Relief Act (SRA) are unlocked. Upgrade to a paid subscription to unlock all 7 Bar Council subjects.';
+  }
+  return getPackageAccessDenialMessage('subjectPractice', language, false);
+}
+
 export function getPackageAccessDenialMessage(
   capability: PackageCapabilityKey,
   language: Language = 'bn',
@@ -318,8 +363,8 @@ export function getPackageAccessDenialMessage(
     switch (capability) {
       case 'fullMock':
         return language === 'bn'
-          ? 'এই ৬০ মিনিটের পূর্ণাঙ্গ মডেল টেস্টটি আনলক করতে সক্রিয় সাবস্ক্রিপশন প্রয়োজন।'
-          : 'An active subscription is required to access full 60-minute model tests.';
+          ? '৬০ মিনিটের পূর্ণাঙ্গ মডেল টেস্ট ও বিষয়ভিত্তিক সময়বদ্ধ পরীক্ষায় অংশ নিতে সক্রিয় পেইড সাবস্ক্রিপশন প্রয়োজন।'
+          : 'An active paid subscription is required to access 60-minute Model Tests and timed exams.';
       case 'questionBank':
         return language === 'bn'
           ? 'প্রশ্ন সম্ভার (Question Bank) দেখতে সক্রিয় পেইড সাবস্ক্রিপশন প্রয়োজন।'

@@ -16,8 +16,11 @@ import {
   validatePyqAttemptPayload
 } from '../src/utils/pyqAttemptValidation.ts';
 import {
+  FREE_TOUR_ALLOWED_SUBJECT_IDS,
   getPackageAccessDenialMessage,
-  hasPackageCapability
+  getSubjectAccessDenialMessage,
+  hasPackageCapability,
+  isSubjectAccessible
 } from '../src/utils/packageAccess.ts';
 import {
   checkUserHasActiveSubscriptionKeyless,
@@ -472,9 +475,32 @@ export async function handlePyqPracticeAndNoticeRoutes(
       nowIso
     });
 
+    const userClient = firestoreClient.withToken(authUser.idToken);
+    const { access, subCheck } = await resolveUserPackageAccessKeyless(
+      db,
+      userClient,
+      authUser,
+      env,
+      nowMs
+    );
+    if (!hasPackageCapability(access, 'pyqPractice')) {
+      throw new WorkerHttpError(
+        403,
+        'SUBSCRIPTION_REQUIRED',
+        getPackageAccessDenialMessage('pyqPractice', 'bn', subCheck.active)
+      );
+    }
+
     const rawSubjectId = (url.searchParams.get('subjectId') || '').trim();
     if (rawSubjectId && rawSubjectId !== 'all' && !CANONICAL_SUBJECT_IDS.has(rawSubjectId)) {
       throw new WorkerHttpError(400, 'INVALID_SUBJECT_ID', 'Invalid subjectId.');
+    }
+    if (rawSubjectId && rawSubjectId !== 'all' && !isSubjectAccessible(access, rawSubjectId)) {
+      throw new WorkerHttpError(
+        403,
+        'SUBJECT_LOCKED_IN_FREE_TOUR',
+        getSubjectAccessDenialMessage(rawSubjectId, 'bn', Boolean(access.isTrialAccess))
+      );
     }
     const { allYears, years } = parseYearsFilter(url);
 
@@ -496,6 +522,10 @@ export async function handlePyqPracticeAndNoticeRoutes(
     if (rawSubjectId && rawSubjectId !== 'all') {
       whereClauses.push(`subject_id = ?${pIdx++}`);
       params.push(rawSubjectId);
+    } else if (access.isTrialAccess) {
+      const placeholders = FREE_TOUR_ALLOWED_SUBJECT_IDS.map(() => `?${pIdx++}`).join(', ');
+      whereClauses.push(`subject_id IN (${placeholders})`);
+      params.push(...FREE_TOUR_ALLOWED_SUBJECT_IDS);
     }
     if (!allYears && years.length > 0) {
       const placeholders = years.map(() => `?${pIdx++}`).join(', ');
@@ -649,6 +679,13 @@ export async function handlePyqPracticeAndNoticeRoutes(
     }
 
     const { subjectId, selectedYears, answers: cleanAnswers } = validatedPayload;
+    if (subjectId !== 'all' && !isSubjectAccessible(access, subjectId)) {
+      throw new WorkerHttpError(
+        403,
+        'SUBJECT_LOCKED_IN_FREE_TOUR',
+        getSubjectAccessDenialMessage(subjectId, 'bn', Boolean(access.isTrialAccess))
+      );
+    }
     const selectedYearSet = new Set(selectedYears);
     const qIds = Array.from(cleanAnswers.keys());
     const fetchedRows: Array<{
@@ -705,6 +742,13 @@ export async function handlePyqPracticeAndNoticeRoutes(
           `Question "${qId}" does not belong to the selected subject.`
         );
       }
+      if (!isSubjectAccessible(access, row.subject_id)) {
+        throw new WorkerHttpError(
+          403,
+          'SUBJECT_LOCKED_IN_FREE_TOUR',
+          getSubjectAccessDenialMessage(row.subject_id, 'bn', Boolean(access.isTrialAccess))
+        );
+      }
       const examYear = Number(row.exam_year);
       if (selectedYearSet.size > 0 && !selectedYearSet.has(examYear)) {
         throw new WorkerHttpError(
@@ -745,6 +789,12 @@ export async function handlePyqPracticeAndNoticeRoutes(
     if (subjectId !== 'all') {
       poolBindings.push(subjectId);
       poolConds.push(`q.subject_id = ?${poolBindings.length}`);
+    } else if (access.isTrialAccess) {
+      const placeholders = FREE_TOUR_ALLOWED_SUBJECT_IDS.map(sid => {
+        poolBindings.push(sid);
+        return `?${poolBindings.length}`;
+      });
+      poolConds.push(`q.subject_id IN (${placeholders.join(', ')})`);
     }
     if (selectedYears.length > 0) {
       const yearPlaceholders = selectedYears.map(yr => {

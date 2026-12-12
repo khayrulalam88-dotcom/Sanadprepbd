@@ -43,10 +43,14 @@ import { INITIAL_EXAMS, SUBJECT_PRACTICE_TESTS } from './src/data/initialExams.t
 import { isDesignatedFixedModelTest } from './src/lib/fullMockSelection.ts';
 import { mergeDefaultSubjectTimedExams } from './src/lib/subjectTimedExams.ts';
 import {
+  FREE_TOUR_ALLOWED_SUBJECT_IDS,
   getPackageAccessDenialMessage,
+  getSubjectAccessDenialMessage,
   hasPackageCapability,
   isCanonicalComplimentaryPackageId,
-  isComplimentaryAccessActive
+  isComplimentaryAccessActive,
+  isSubjectAccessible,
+  type PackageAccessProfile
 } from './src/utils/packageAccess.ts';
 import {
   computeEffectivePackagePrice,
@@ -113,7 +117,6 @@ import {
 } from './server/services/firestoreBackend.ts';
 import { registerUnifiedAdminRoutes } from './server/routes/unifiedAdminRoutes.ts';
 import { registerContentRoutes } from './server/routes/contentRoutes.ts';
-import { registerVerificationExamRoutes } from './server/routes/verificationExamRoutes.ts';
 import { registerWrittenAndVivaRoutes } from './server/routes/writtenAndVivaRoutes.ts';
 import { isGeminiConfigured } from './server/services/geminiService.ts';
 
@@ -841,7 +844,11 @@ export function createSanadPrepApp(options?: {
           return {
             id: d.id,
             ...data,
-            isActive: data.isActive !== undefined ? data.isActive : !data.isPaid,
+            isPaid: true,
+            isActive:
+              data.isActive !== undefined
+                ? data.isActive
+                : Boolean(data.published !== false && data.type !== 'full_mock'),
             scheduledDate: data.scheduledDate || undefined,
             liveDate: typeof data.liveDate === 'string' && data.liveDate ? data.liveDate : undefined,
             isDeleted: Boolean(data.isDeleted)
@@ -850,10 +857,15 @@ export function createSanadPrepApp(options?: {
         const mergedDocs = rawDocs.some(e => e.type === 'subject_test')
           ? mergeDefaultSubjectTimedExams(rawDocs, SUBJECT_PRACTICE_TESTS)
           : rawDocs;
-        const rawList = mergedDocs.filter(e => !e.isDeleted);
+        const rawList = mergedDocs
+          .filter(e => !e.isDeleted && (e.type as string) !== 'free_demo')
+          .map(e => ({ ...e, isPaid: true }));
         const examList =
           rawDocs.length === 0 && snap.empty
-            ? INITIAL_EXAMS.filter(e => !e.isDeleted)
+            ? INITIAL_EXAMS.filter(e => !e.isDeleted && (e.type as string) !== 'free_demo').map(e => ({
+                ...e,
+                isPaid: true
+              }))
             : rawList;
         return res.json({ exams: examList });
       }
@@ -864,7 +876,9 @@ export function createSanadPrepApp(options?: {
       const mirrorMerged = mirrorAll.some(e => e.type === 'subject_test')
         ? mergeDefaultSubjectTimedExams(mirrorAll, SUBJECT_PRACTICE_TESTS)
         : mirrorAll;
-      const mirrorList = mirrorMerged.filter(e => !e.isDeleted);
+      const mirrorList = mirrorMerged
+        .filter(e => !e.isDeleted && (e.type as string) !== 'free_demo')
+        .map(e => ({ ...e, isPaid: true }));
       return res.json({ exams: mirrorList });
     } catch (err) {
       return sendRouteError(res, 'GET /api/exams', err);
@@ -936,10 +950,10 @@ export function createSanadPrepApp(options?: {
           allowMemoryFallback,
           useFirestore()
         );
-        if (!targetExam || targetExam.isDeleted) {
+        if (!targetExam || targetExam.isDeleted || (targetExam.type as string) === 'free_demo') {
           return res.status(404).json({ error: 'EXAM_NOT_FOUND', message: 'Exam not found.' });
         }
-        if (targetExam.isPaid && !isOwner) {
+        if (!isOwner) {
           const { access, subCheck } = await resolveExpressPackageAccess(
             uid,
             false,
@@ -952,6 +966,12 @@ export function createSanadPrepApp(options?: {
             return res.status(403).json({
               error: 'SUBSCRIPTION_REQUIRED',
               message: getPackageAccessDenialMessage('fullMock', 'bn', subCheck.active)
+            });
+          }
+          if (targetExam.type === 'subject_test' && targetExam.subjectId && !isSubjectAccessible(access, targetExam.subjectId)) {
+            return res.status(403).json({
+              error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
+              message: getSubjectAccessDenialMessage(targetExam.subjectId, 'bn', Boolean(access.isTrialAccess))
             });
           }
         }
@@ -1020,8 +1040,8 @@ export function createSanadPrepApp(options?: {
         return res.json({ questions: sanitized, total });
       }
 
-      const paidOnly = req.query.paidOnly === 'true' || req.query.paidOnly === '1';
-      if (paidOnly && !isOwner) {
+      let trialAllowedList: string[] | null = null;
+      if (!isOwner) {
         const { access, subCheck } = await resolveExpressPackageAccess(
           uid,
           false,
@@ -1036,6 +1056,17 @@ export function createSanadPrepApp(options?: {
             message: getPackageAccessDenialMessage('questionBank', 'bn', subCheck.active)
           });
         }
+        if (access.isTrialAccess) {
+          if (subjectId && !isSubjectAccessible(access, subjectId)) {
+            return res.status(403).json({
+              error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
+              message: getSubjectAccessDenialMessage(subjectId, 'bn', true)
+            });
+          }
+          if (!subjectId) {
+            trialAllowedList = [...FREE_TOUR_ALLOWED_SUBJECT_IDS];
+          }
+        }
       }
 
       // Uses version-checked TTL cache and reads ONLY /questions (never /questionKeys)
@@ -1047,6 +1078,10 @@ export function createSanadPrepApp(options?: {
         { ttlMs: options?.questionBankCacheTtlMs }
       );
       list = [...list].sort((a, b) => a.id.localeCompare(b.id));
+      if (trialAllowedList) {
+        const allowedSet = new Set(trialAllowedList);
+        list = list.filter(q => allowedSet.has(q.subjectId));
+      }
       if (subjectId) {
         list = list.filter(q => q.subjectId === subjectId);
       }
@@ -1093,9 +1128,8 @@ export function createSanadPrepApp(options?: {
         allowMemoryFallback,
         useFirestore()
       );
-      const paidOnly = req.query.paidOnly === 'true' || req.query.paidOnly === '1';
       const hasSubjectPractice = hasPackageCapability(access, 'subjectPractice');
-      if (!hasSubjectPractice && paidOnly) {
+      if (!hasSubjectPractice) {
         return res.status(403).json({
           error: 'SUBSCRIPTION_REQUIRED',
           message: getPackageAccessDenialMessage('subjectPractice', 'bn', subCheck.active)
@@ -1103,6 +1137,14 @@ export function createSanadPrepApp(options?: {
       }
 
       const subjectId = typeof req.query.subjectId === 'string' ? req.query.subjectId.trim() : undefined;
+      if (access.isTrialAccess) {
+        if (subjectId && !isSubjectAccessible(access, subjectId)) {
+          return res.status(403).json({
+            error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
+            message: getSubjectAccessDenialMessage(subjectId, 'bn', true)
+          });
+        }
+      }
       const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
       const rawDifficulty = typeof req.query.difficulty === 'string' ? req.query.difficulty.trim() : undefined;
       const requestedLimit =
@@ -1124,9 +1166,9 @@ export function createSanadPrepApp(options?: {
         )
       ).sort((a, b) => a.id.localeCompare(b.id));
 
-      const demoOnlyApplied = !hasSubjectPractice;
-      if (demoOnlyApplied) {
-        list = list.filter(q => Boolean(q.isDemoSample));
+      if (access.isTrialAccess && !subjectId) {
+        const allowedSet = new Set<string>(FREE_TOUR_ALLOWED_SUBJECT_IDS);
+        list = list.filter(q => allowedSet.has(q.subjectId));
       }
       if (subjectId) list = list.filter(q => q.subjectId === subjectId);
       if (rawDifficulty && (rawDifficulty === 'easy' || rawDifficulty === 'medium' || rawDifficulty === 'hard')) {
@@ -1150,7 +1192,7 @@ export function createSanadPrepApp(options?: {
         offset: safeOffset,
         hasMore: safeOffset + sliced.length < sanitized.length,
         subscriptionActive: hasSubjectPractice,
-        demoOnlyApplied
+        demoOnlyApplied: false
       });
     } catch (err) {
       return sendRouteError(res, 'GET /api/practice/questions', err);
@@ -1196,6 +1238,12 @@ export function createSanadPrepApp(options?: {
           message: getPackageAccessDenialMessage('subjectPractice', 'bn', subCheck.active)
         });
       }
+      if (!isSubjectAccessible(access, subjectId)) {
+        return res.status(403).json({
+          error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
+          message: getSubjectAccessDenialMessage(subjectId, 'bn', Boolean(access.isTrialAccess))
+        });
+      }
       const requestedLimit =
         typeof req.query.limit === 'string' && Number.isFinite(Number(req.query.limit))
           ? Math.min(500, Math.max(1, Math.floor(Number(req.query.limit))))
@@ -1237,6 +1285,12 @@ export function createSanadPrepApp(options?: {
         return res.status(403).json({
           error: 'SUBSCRIPTION_REQUIRED',
           message: getPackageAccessDenialMessage('subjectPractice', 'bn', subCheck.active)
+        });
+      }
+      if (!isSubjectAccessible(access, subjectId)) {
+        return res.status(403).json({
+          error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
+          message: getSubjectAccessDenialMessage(subjectId, 'bn', Boolean(access.isTrialAccess))
         });
       }
       const restarted = await restartSubjectPracticeCycleExpress({
@@ -1307,10 +1361,16 @@ export function createSanadPrepApp(options?: {
         allowMemoryFallback,
         useFirestore()
       );
-      if (!hasPackageCapability(access, 'subjectPractice') && !q.isDemoSample) {
+      if (!hasPackageCapability(access, 'subjectPractice')) {
         return res.status(403).json({
           error: 'SUBSCRIPTION_REQUIRED',
           message: getPackageAccessDenialMessage('subjectPractice', 'bn', subCheck.active)
+        });
+      }
+      if (!isSubjectAccessible(access, q.subjectId)) {
+        return res.status(403).json({
+          error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
+          message: getSubjectAccessDenialMessage(q.subjectId, 'bn', Boolean(access.isTrialAccess))
         });
       }
 
@@ -1364,7 +1424,13 @@ export function createSanadPrepApp(options?: {
         });
       }
       const subjectId = typeof req.query.subjectId === 'string' ? req.query.subjectId.trim() : undefined;
-      const favourites = await listFavouriteQuestionsExpress({
+      if (subjectId && subjectId !== 'all' && !isSubjectAccessible(access, subjectId)) {
+        return res.status(403).json({
+          error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
+          message: getSubjectAccessDenialMessage(subjectId, 'bn', Boolean(access.isTrialAccess))
+        });
+      }
+      const rawFavourites = await listFavouriteQuestionsExpress({
         uid,
         subjectId,
         mirror,
@@ -1373,6 +1439,9 @@ export function createSanadPrepApp(options?: {
         useFirestoreDb: useFirestore(),
         ttlMs: options?.questionBankCacheTtlMs
       });
+      const favourites = access.isTrialAccess
+        ? rawFavourites.filter(item => isSubjectAccessible(access, item.subjectId))
+        : rawFavourites;
       return res.json({ favourites, total: favourites.length });
     } catch (err) {
       return sendRouteError(res, 'GET /api/favourites', err);
@@ -1457,6 +1526,12 @@ export function createSanadPrepApp(options?: {
 
       if (!resolvedId || resolvedStatus === 'draft' || resolvedStatus === 'reviewed') {
         return res.status(404).json({ error: 'QUESTION_NOT_FOUND', message: 'Question not found.' });
+      }
+      if (resolvedSubjectId && !isSubjectAccessible(access, resolvedSubjectId)) {
+        return res.status(403).json({
+          error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
+          message: getSubjectAccessDenialMessage(resolvedSubjectId, 'bn', Boolean(access.isTrialAccess))
+        });
       }
       const nowIso = new Date().toISOString();
       await addFavouriteQuestionExpress({
@@ -3753,6 +3828,12 @@ export function createSanadPrepApp(options?: {
       if (!exam || !exam.id) {
         return res.status(400).json({ error: 'INVALID_EXAM' });
       }
+      if ((exam.type as string) === 'free_demo') {
+        return res.status(400).json({
+          error: 'INVALID_EXAM_TYPE',
+          message: 'Free Demo exams are no longer supported.'
+        });
+      }
       const cleanId = String(exam.id).trim();
       const existing = await getAuthoritativeExam(
         cleanId,
@@ -3761,7 +3842,8 @@ export function createSanadPrepApp(options?: {
         allowMemoryFallback,
         useFirestore()
       );
-      const nextIsActive = exam.isActive !== undefined ? Boolean(exam.isActive) : !exam.isPaid;
+      const nextIsActive =
+        exam.isActive !== undefined ? Boolean(exam.isActive) : Boolean(existing?.isActive);
       const willBeLive = nextIsActive && exam.published !== false;
       const now = new Date().toISOString();
       const existingLiveDate =
@@ -3773,6 +3855,7 @@ export function createSanadPrepApp(options?: {
       const normalized: Exam = {
         ...exam,
         id: cleanId,
+        isPaid: true,
         isActive: nextIsActive,
         scheduledDate: exam.scheduledDate || undefined,
         ...(resolvedLiveDate ? { liveDate: resolvedLiveDate } : {}),
@@ -5028,7 +5111,7 @@ export function createSanadPrepApp(options?: {
         allowMemoryFallback,
         useFirestore()
       );
-      if (!exam || exam.isDeleted) {
+      if (!exam || exam.isDeleted || (exam.type as string) === 'free_demo') {
         return res.status(404).json({ error: 'EXAM_NOT_FOUND', message: 'Exam not found.' });
       }
 
@@ -5039,7 +5122,7 @@ export function createSanadPrepApp(options?: {
         });
       }
 
-      if (exam.isPaid && !isOwner) {
+      if (!isOwner) {
         const { access, subCheck } = await resolveExpressPackageAccess(
           targetUserId,
           false,
@@ -5052,6 +5135,12 @@ export function createSanadPrepApp(options?: {
           return res.status(403).json({
             error: 'SUBSCRIPTION_REQUIRED',
             message: getPackageAccessDenialMessage('fullMock', 'bn', subCheck.active)
+          });
+        }
+        if (exam.type === 'subject_test' && exam.subjectId && !isSubjectAccessible(access, exam.subjectId)) {
+          return res.status(403).json({
+            error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
+            message: getSubjectAccessDenialMessage(exam.subjectId, 'bn', Boolean(access.isTrialAccess))
           });
         }
       }
@@ -6037,6 +6126,12 @@ export function createSanadPrepApp(options?: {
       if (subjectId && subjectId !== 'all' && !validSubjects.has(subjectId)) {
         return res.status(400).json({ error: 'INVALID_SUBJECT_ID', message: 'Invalid subjectId.' });
       }
+      if (subjectId && subjectId !== 'all' && !isSubjectAccessible(access, subjectId)) {
+        return res.status(403).json({
+          error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
+          message: getSubjectAccessDenialMessage(subjectId, 'bn', Boolean(access.isTrialAccess))
+        });
+      }
 
       const rawYears =
         typeof req.query.years === 'string' && req.query.years.trim()
@@ -6057,7 +6152,12 @@ export function createSanadPrepApp(options?: {
 
       const difficulty = typeof req.query.difficulty === 'string' ? req.query.difficulty.trim() : '';
       let list = await loadAuthoritativePyqPool();
-      if (subjectId && subjectId !== 'all') list = list.filter(q => q.subjectId === subjectId);
+      if (subjectId && subjectId !== 'all') {
+        list = list.filter(q => q.subjectId === subjectId);
+      } else if (access.isTrialAccess) {
+        const allowedSet = new Set<string>(FREE_TOUR_ALLOWED_SUBJECT_IDS);
+        list = list.filter(q => allowedSet.has(q.subjectId));
+      }
       if (selectedYears.length > 0) list = list.filter(q => selectedYears.includes(Number(q.examYear)));
       if (difficulty && difficulty !== 'all') list = list.filter(q => q.difficulty === (difficulty as QuestionDifficulty));
 
@@ -6131,6 +6231,12 @@ export function createSanadPrepApp(options?: {
       }
 
       const { subjectId, selectedYears, answers: cleanAnswers } = validatedPayload;
+      if (subjectId !== 'all' && !isSubjectAccessible(access, subjectId)) {
+        return res.status(403).json({
+          error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
+          message: getSubjectAccessDenialMessage(subjectId, 'bn', Boolean(access.isTrialAccess))
+        });
+      }
       const selectedYearSet = new Set(selectedYears);
       const { startedAt } = req.body || {};
 
@@ -6153,6 +6259,12 @@ export function createSanadPrepApp(options?: {
           return res.status(400).json({
             error: 'QUESTION_FILTER_MISMATCH',
             message: `Question "${qId}" does not belong to the selected subject.`
+          });
+        }
+        if (!isSubjectAccessible(access, row.subjectId)) {
+          return res.status(403).json({
+            error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
+            message: getSubjectAccessDenialMessage(row.subjectId, 'bn', Boolean(access.isTrialAccess))
           });
         }
         const examYear = Number(row.examYear);
@@ -6185,6 +6297,7 @@ export function createSanadPrepApp(options?: {
 
       const matchingPool = pool.filter(q => {
         if (subjectId !== 'all' && q.subjectId !== subjectId) return false;
+        if (subjectId === 'all' && access.isTrialAccess && !isSubjectAccessible(access, q.subjectId)) return false;
         if (selectedYearSet.size > 0 && !selectedYearSet.has(Number(q.examYear))) return false;
         return true;
       });
@@ -6540,6 +6653,28 @@ export function createSanadPrepApp(options?: {
     }
   });
 
+  const resolveOptionalPackageAccess = async (req: Request): Promise<PackageAccessProfile | null> => {
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+    const token = authHeader.slice(7).trim();
+    if (!token) return null;
+    try {
+      const decoded = await verifyIdToken(token);
+      if (isOwnerUser(decoded)) return null;
+      const { access } = await resolveExpressPackageAccess(
+        decoded.uid,
+        false,
+        mirror,
+        db,
+        allowMemoryFallback,
+        useFirestore()
+      );
+      return access;
+    } catch {
+      return null;
+    }
+  };
+
   registerContentRoutes({
     app,
     db,
@@ -6549,6 +6684,7 @@ export function createSanadPrepApp(options?: {
     requireFirebaseAuth,
     authenticateSession,
     requireOwnerAdmin,
+    resolveOptionalPackageAccess,
     sendRouteError,
     questionBankCacheTtlMs: options?.questionBankCacheTtlMs
   });
@@ -6561,20 +6697,21 @@ export function createSanadPrepApp(options?: {
     requireFirebaseAuth,
     authenticateSession,
     requireOwnerAdmin,
+    resolveOptionalPackageAccess,
+    resolveRequiredPackageAccess: async (req: AuthenticatedRequest) => {
+      const uid = req.authUser!.uid;
+      const owner = isOwnerUser(req.authUser);
+      const { access } = await resolveExpressPackageAccess(
+        uid,
+        owner,
+        mirror,
+        db,
+        allowMemoryFallback,
+        useFirestore()
+      );
+      return access;
+    },
     sendRouteError
-  });
-
-  registerVerificationExamRoutes({
-    app,
-    db,
-    mirror,
-    useFirestore,
-    allowMemoryFallback,
-    verifyIdToken,
-    requireFirebaseAuth,
-    requireOwnerAdmin,
-    sendRouteError,
-    questionBankCacheTtlMs: options?.questionBankCacheTtlMs
   });
 
   app.use('/api', (_req, res) => {

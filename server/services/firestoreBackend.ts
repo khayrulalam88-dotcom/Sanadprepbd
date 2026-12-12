@@ -34,10 +34,6 @@ import {
   type MaterialReadingProgress,
   type DraftingItem,
   type ProblemSolutionItem,
-  type VerificationExamConfig,
-  type VerificationParticipant,
-  type VerificationAttempt,
-  type VerificationPromoGrant,
   type CsvImportLog,
   type ComplimentaryCanonicalPackageId,
   type ComplimentaryPackageAccess,
@@ -437,10 +433,6 @@ export interface MemoryMirror {
   materialProgress: MaterialReadingProgress[];
   draftingItems: DraftingItem[];
   problemSolutions: ProblemSolutionItem[];
-  verificationConfigs: Record<string, VerificationExamConfig>;
-  verificationParticipants: VerificationParticipant[];
-  verificationAttempts: VerificationAttempt[];
-  verificationPromoGrants: VerificationPromoGrant[];
   csvImportLogs: CsvImportLog[];
   freeTrials: Record<string, FreeTrialRecord>;
   complimentaryAccess: Record<string, ComplimentaryPackageAccess>;
@@ -459,6 +451,7 @@ export interface MemoryMirror {
   writtenQuestions: import('../../src/types/index.ts').WrittenQuestion[];
   writtenSubmissions: import('../../src/types/index.ts').WrittenSubmission[];
   vivaQuestions: import('../../src/types/index.ts').VivaQuestion[];
+  vivaFavourites: Record<string, Array<{ vivaQuestionId: string; subjectId: string; createdAt: string }>>;
   contentTrashAudit: import('../../src/types/index.ts').ContentTrashAuditEntry[];
 }
 
@@ -531,8 +524,6 @@ export function createMemoryMirror(): MemoryMirror {
     materialProgress: [],
     draftingItems: [],
     problemSolutions: [],
-    verificationConfigs: {},
-    verificationParticipants: [],
     freeTrials: {},
     complimentaryAccess: {},
     complimentaryAuditLogs: [],
@@ -540,9 +531,8 @@ export function createMemoryMirror(): MemoryMirror {
     writtenQuestions: [],
     writtenSubmissions: [],
     vivaQuestions: [],
+    vivaFavourites: {},
     contentTrashAudit: [],
-    verificationAttempts: [],
-    verificationPromoGrants: [],
     csvImportLogs: []
   };
 }
@@ -1038,7 +1028,9 @@ export async function provisionOrGetFreeTrialExpress(params: {
   }
 
   const registeredAtIso = new Date(registeredAtMs).toISOString();
-  const expiresAtMs = registeredAtMs + FREE_TRIAL_DURATION_MS;
+  const activatedAtMs = nowMs;
+  const activatedAtIso = new Date(activatedAtMs).toISOString();
+  const expiresAtMs = activatedAtMs + FREE_TRIAL_DURATION_MS;
   const expiresAtIso = new Date(expiresAtMs).toISOString();
   const isActive = expiresAtMs > nowMs;
 
@@ -1046,7 +1038,7 @@ export async function provisionOrGetFreeTrialExpress(params: {
     uid: params.uid,
     normalizedEmail,
     registeredAt: registeredAtIso,
-    activatedAt: registeredAtIso,
+    activatedAt: activatedAtIso,
     expiresAt: expiresAtIso,
     status: isActive ? 'active' : 'expired',
     trialGranted: true,
@@ -1058,7 +1050,7 @@ export async function provisionOrGetFreeTrialExpress(params: {
 
   return buildFreeTrialAccessSummary({
     registeredAt: registeredAtIso,
-    activatedAt: registeredAtIso,
+    activatedAt: activatedAtIso,
     expiresAt: expiresAtIso,
     trialGranted: true,
     denialReason: null,

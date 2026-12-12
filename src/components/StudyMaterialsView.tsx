@@ -10,6 +10,7 @@ import {
   ChevronRight,
   FileText,
   List,
+  Lock,
   Minus,
   PenTool,
   Plus,
@@ -50,7 +51,18 @@ import type {
 type ReaderContrast = 'light' | 'sepia' | 'dark';
 
 export const StudyMaterialsView: React.FC = () => {
-  const { language, t, isLoggedIn, openAuthModal, resolvedTheme, setActiveScreen } = useApp();
+  const {
+    language,
+    t,
+    isLoggedIn,
+    packageAccess,
+    isSubjectUnlocked,
+    openAuthModal,
+    openSubscriptionModal,
+    packages,
+    resolvedTheme,
+    setActiveScreen
+  } = useApp();
 
   const [selectedSubjectId, setSelectedSubjectId] = useState<CanonicalSubjectId | 'all'>('all');
   const [selectedCategory, setSelectedCategory] = useState<ContentCategoryKey>('dhara');
@@ -620,24 +632,34 @@ export const StudyMaterialsView: React.FC = () => {
             {t('সকল ৭টি আইন', 'All 7 Subjects')}
           </button>
 
-          {CANONICAL_LAW_SUBJECT_SECTIONS.map(sec => (
-            <button
-              key={sec.id}
-              type="button"
-              onClick={() => {
-                setSelectedSubjectId(sec.id as CanonicalSubjectId);
-                setSelectedChapterId('');
-                setSelectedTopicId('');
-              }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-                selectedSubjectId === sec.id
-                  ? 'bg-[#102A43] text-[#D4AF37]'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              {sec.code}
-            </button>
-          ))}
+          {CANONICAL_LAW_SUBJECT_SECTIONS.map(sec => {
+            const lockedInTour = Boolean(packageAccess.isTrialAccess && !isSubjectUnlocked(sec.id));
+            return (
+              <button
+                key={sec.id}
+                type="button"
+                onClick={() => {
+                  if (lockedInTour) {
+                    openSubscriptionModal(packages.find(p => p.id === 'pkg_monthly')?.id || packages[0]?.id);
+                    return;
+                  }
+                  setSelectedSubjectId(sec.id as CanonicalSubjectId);
+                  setSelectedChapterId('');
+                  setSelectedTopicId('');
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 ${
+                  selectedSubjectId === sec.id
+                    ? 'bg-[#102A43] text-[#D4AF37]'
+                    : lockedInTour
+                    ? 'bg-amber-50/70 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                }`}
+              >
+                {lockedInTour && <Lock className="w-3 h-3" />}
+                <span>{sec.code}</span>
+              </button>
+            );
+          })}
         </div>
 
         {/* 4 Nested Categories inside Selected Subject */}

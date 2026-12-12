@@ -11,7 +11,9 @@ import { calculateExamScore } from '../src/utils/scoring.ts';
 import { toPublicLeaderboardEntry } from '../src/utils/leaderboardProjection.ts';
 import {
   getPackageAccessDenialMessage,
-  hasPackageCapability
+  getSubjectAccessDenialMessage,
+  hasPackageCapability,
+  isSubjectAccessible
 } from '../src/utils/packageAccess.ts';
 import {
   authenticateFirebaseRequest,
@@ -267,7 +269,7 @@ export async function handleExamsAndResultsRoutes(
     const userClient = firestoreClient.withToken(authUser.idToken);
 
     const exam = await resolveExamByIdKeyless(db, userClient, examId);
-    if (!exam || exam.isDeleted) {
+    if (!exam || exam.isDeleted || (exam.type as string) === 'free_demo') {
       throw new WorkerHttpError(404, 'EXAM_NOT_FOUND', 'Exam not found.');
     }
 
@@ -288,7 +290,7 @@ export async function handleExamsAndResultsRoutes(
         'অননুমোদিত: অ্যাডমিন ছাড়া কেউ কাস্টম টেস্ট নিতে পারবেন না।'
       );
     }
-    if (exam.isPaid && !isOwner) {
+    if (!isOwner) {
       const { access, subCheck } = await resolveUserPackageAccessKeyless(
         db,
         userClient,
@@ -301,6 +303,13 @@ export async function handleExamsAndResultsRoutes(
           403,
           'SUBSCRIPTION_REQUIRED',
           getPackageAccessDenialMessage('fullMock', 'bn', subCheck.active)
+        );
+      }
+      if (exam.type === 'subject_test' && exam.subjectId && !isSubjectAccessible(access, exam.subjectId)) {
+        throw new WorkerHttpError(
+          403,
+          'SUBJECT_LOCKED_IN_FREE_TOUR',
+          getSubjectAccessDenialMessage(exam.subjectId, 'bn', Boolean(access.isTrialAccess))
         );
       }
     }

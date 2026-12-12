@@ -1115,7 +1115,7 @@ export async function handleUnifiedBankRoutes(
         ? { passThresholdPercentage: body.passThresholdPercentage }
         : { passThresholdPercentage: 50 }),
       questionIds: selectedQuestions.map(q => q.id),
-      isPaid: body.isPaid !== undefined ? Boolean(body.isPaid) : true,
+      isPaid: true,
       published: true,
       releaseExplanationsImmediately: true,
       ...(sourceSubjectIds.length === 1 ? { subjectId: sourceSubjectIds[0] } : {}),

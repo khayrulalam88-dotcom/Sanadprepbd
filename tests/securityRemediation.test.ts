@@ -922,7 +922,10 @@ describe('Sanad Prep BD – P0 Production Multi-Instance, Transaction & Failure 
         legalReference: q.legalReference || ''
       });
     }
-    const basePaidExam = seedMirror.exams.find(e => e.isPaid)!;
+    const basePaidExam =
+      seedMirror.exams.find(
+        e => e.isPaid && !['exam_model_test_01', 'exam_model_test_02', 'exam_model_test_03'].includes(e.id)
+      ) || seedMirror.exams.find(e => e.isPaid)!;
     fakeDb.rawSet(`exams/${basePaidExam.id}`, {
       ...basePaidExam,
       isActive: true,
@@ -2072,6 +2075,15 @@ describe('Sanad Prep BD – Master Remediation Security & Input Validation Suite
       explanationBn: demoQ.explanationBn || '',
       explanationEn: demoQ.explanationEn || ''
     });
+    fakeDb.rawSet('subscriptions/sub_alpha_r3', {
+      id: 'sub_alpha_r3',
+      userId: 'student_uid_alpha',
+      packageId: 'pkg_monthly',
+      status: 'active',
+      activatedAt: new Date(Date.now() - 86_400_000).toISOString(),
+      expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+      createdAt: new Date(Date.now() - 86_400_000).toISOString()
+    });
 
     const opts = {
       firestoreDb: fakeDb as unknown as Firestore,
@@ -2216,6 +2228,15 @@ describe('Sanad Prep BD – Master Remediation Security & Input Validation Suite
       explanationBn: seedMirror.questions[0].explanationBn || '',
       explanationEn: seedMirror.questions[0].explanationEn || ''
     });
+    fakeDb.rawSet('subscriptions/sub_alpha_r7', {
+      id: 'sub_alpha_r7',
+      userId: 'student_uid_alpha',
+      packageId: 'pkg_monthly',
+      status: 'active',
+      activatedAt: new Date(Date.now() - 86_400_000).toISOString(),
+      expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+      createdAt: new Date(Date.now() - 86_400_000).toISOString()
+    });
 
     const { app } = createSanadPrepApp({
       firestoreDb: fakeDb as unknown as Firestore,
@@ -2342,12 +2363,21 @@ describe('Sanad Prep BD – Master Remediation Security & Input Validation Suite
         explanationEn: q.explanationEn || ''
       });
     }
-    const freeExam = seedMirror.exams.find(e => !e.isPaid && e.isActive !== false) || seedMirror.exams[0];
-    fakeDb.rawSet(`exams/${freeExam.id}`, {
-      ...freeExam,
-      isPaid: false,
+    const mockExam = seedMirror.exams.find(e => e.isActive !== false) || seedMirror.exams[0];
+    fakeDb.rawSet(`exams/${mockExam.id}`, {
+      ...mockExam,
+      isPaid: true,
       isActive: true,
       questionIds: sampleQuestions.slice(0, 20).map(q => q.id)
+    });
+    fakeDb.rawSet('subscriptions/sub_alpha_r9', {
+      id: 'sub_alpha_r9',
+      userId: 'student_uid_alpha',
+      packageId: 'pkg_monthly',
+      status: 'active',
+      activatedAt: new Date(Date.now() - 86_400_000).toISOString(),
+      expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+      createdAt: new Date(Date.now() - 86_400_000).toISOString()
     });
 
     const opts = {
@@ -2433,7 +2463,7 @@ describe('Sanad Prep BD – Master Remediation Security & Input Validation Suite
           'X-Session-Id': sessA,
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({ examId: freeExam.id })
+        body: JSON.stringify({ examId: mockExam.id })
       });
       assert.equal(startRes.status, 200);
       const startJson = (await startRes.json()) as { questions: Array<Record<string, unknown>> };
@@ -2513,6 +2543,15 @@ describe('Sanad Prep BD – Master Remediation Security & Input Validation Suite
     const fakeDb = new FakeFirestore();
     const seedMirror = createMemoryMirror();
     fakeDb.rawSet('questions/q_ttl_1', sanitizeForTest(seedMirror.questions[0]));
+    fakeDb.rawSet('subscriptions/sub_alpha_r10', {
+      id: 'sub_alpha_r10',
+      userId: 'student_uid_alpha',
+      packageId: 'pkg_monthly',
+      status: 'active',
+      activatedAt: new Date(Date.now() - 86_400_000).toISOString(),
+      expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+      createdAt: new Date(Date.now() - 86_400_000).toISOString()
+    });
 
     const { app } = createSanadPrepApp({
       firestoreDb: fakeDb as unknown as Firestore,

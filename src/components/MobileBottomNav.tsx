@@ -8,14 +8,12 @@ export const MobileBottomNav: React.FC = () => {
     isLoggedIn,
     activeScreen,
     setActiveScreen,
-    activeAttempt,
-    activeVerificationAttemptStatus
+    activeAttempt
   } = useApp();
 
   // Hide mobile bottom bar during distraction-free timed exams or admin login
   const hideForExam =
     (activeScreen === 'exam' && activeAttempt?.status === 'in_progress') ||
-    (activeScreen === 'verification_exam' && activeVerificationAttemptStatus === 'in_progress') ||
     activeScreen === 'admin_login';
 
   if (hideForExam) {
@@ -48,7 +46,6 @@ export const MobileBottomNav: React.FC = () => {
       isActive:
         activeScreen === 'tests' ||
         activeScreen === 'exam' ||
-        activeScreen === 'verification_exam' ||
         activeScreen === 'result',
       onClick: () => setActiveScreen('tests')
     },

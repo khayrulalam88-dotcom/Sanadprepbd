@@ -761,21 +761,17 @@ describe('Phase 4.6 Targeted Bug Fixes & Regression Suite', () => {
     );
     const { sessionId } = (await sessRes.json()) as { sessionId: string };
 
-    // Demo endpoint must return ONLY demo question (not manual paid question)
+    // demoOnly query param must NOT bypass subscription gating for unsubscribed students
     const demoPoolRes = await handler(
       new Request('https://worker.test/api/questions?demoOnly=true', {
         headers: { Authorization: `Bearer ${studentToken}`, 'X-Session-Id': sessionId }
       }),
       env
     );
-    assert.equal(demoPoolRes.status, 200);
-    const demoPoolBody = (await demoPoolRes.json()) as { questions: Array<{ id: string }> };
-    assert.deepEqual(
-      demoPoolBody.questions.map(q => q.id),
-      ['q_manual_demo']
-    );
+    assert.equal(demoPoolRes.status, 403);
+    assert.equal(((await demoPoolRes.json()) as { error: string }).error, 'SUBSCRIPTION_REQUIRED');
 
-    // Free student cannot practice paid manual question, CAN practice explicit demo question
+    // Unsubscribed student cannot practice paid OR demo-flagged manual question (zero demo bypass)
     const paidPracticeRes = await handler(
       new Request('https://worker.test/api/practice/check', {
         method: 'POST',
@@ -802,9 +798,9 @@ describe('Phase 4.6 Targeted Bug Fixes & Regression Suite', () => {
       }),
       env
     );
-    assert.equal(demoPracticeRes.status, 200);
-    const demoPracticeBody = (await demoPracticeRes.json()) as { isCorrect?: boolean };
-    assert.equal(demoPracticeBody.isCorrect, true);
+    assert.equal(demoPracticeRes.status, 403);
+    const demoPracticeBody = (await demoPracticeRes.json()) as { error: string };
+    assert.equal(demoPracticeBody.error, 'SUBSCRIPTION_REQUIRED');
   });
 
   // =========================================================================

@@ -50,7 +50,9 @@ export function getDesignatedFixedModelTests(exams: readonly Exam[]): Exam[] {
  * the genuine "Start 60-Minute Mock Test" CTA.
  */
 export function isDemoFullMockExam(exam: Exam): boolean {
-  if (!exam || exam.type !== 'full_mock' || exam.isDeleted === true) return false;
+  if (!exam || exam.isDeleted === true) return false;
+  if ((exam.type as string) === 'free_demo') return true;
+  if (exam.type !== 'full_mock') return false;
   const meta = exam as Exam & { isDemo?: boolean; isDemoSample?: boolean };
   if (meta.isDemo === true || meta.isDemoSample === true) return true;
   if (!exam.isPaid) return true;
@@ -102,9 +104,7 @@ export function getEligibleFullMockExams({
   const activePublishedFullMocks = exams.filter(isGenuineActiveFullMock);
   const canAccessPaidMocks = Boolean(isSubscriptionActive || isVerifiedAdmin);
 
-  const accessibleFullMocks = activePublishedFullMocks.filter(
-    exam => !exam.isPaid || canAccessPaidMocks
-  );
+  const accessibleFullMocks = canAccessPaidMocks ? activePublishedFullMocks : [];
 
   if (accessibleFullMocks.length === 0) {
     if (activePublishedFullMocks.length > 0 && !canAccessPaidMocks) {

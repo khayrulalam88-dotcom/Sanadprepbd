@@ -897,12 +897,21 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite', async () => {
 
     const freeStudentToken = await makeToken('student_free', 'free@example.com', 'Free Student');
     const proStudentToken = await makeToken('student_pro', 'pro@example.com', 'Pro Student');
+    const proStudentToken2 = await makeToken('student_pro_2', 'pro2@example.com', 'Pro Student 2');
     stub.setDoc('subscriptions', 'sub_pro_1', {
       userId: 'student_pro',
       packageId: 'pkg_long_course',
       status: 'active',
       activatedAt: new Date(baseNowMs - 86400 * 1000).toISOString(),
       expiresAt: new Date(baseNowMs + 300 * 86400 * 1000).toISOString(),
+      createdAt: new Date(baseNowMs - 86400 * 1000).toISOString()
+    });
+    stub.setDoc('subscriptions', 'sub_pro_2', {
+      userId: 'student_pro_2',
+      packageId: 'pkg_monthly',
+      status: 'active',
+      activatedAt: new Date(baseNowMs - 86400 * 1000).toISOString(),
+      expiresAt: new Date(baseNowMs + 30 * 86400 * 1000).toISOString(),
       createdAt: new Date(baseNowMs - 86400 * 1000).toISOString()
     });
 
@@ -932,6 +941,7 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite', async () => {
 
     const freeSess = await loginStudent(handler, env, freeStudentToken, 'Free Student');
     const proSess = await loginStudent(handler, env, proStudentToken, 'Pro Student');
+    const proSess2 = await loginStudent(handler, env, proStudentToken2, 'Pro Student 2');
 
     // Paid exam blocked for free student; inactive exam blocked for students
     const paidBlockedRes = await handler(
@@ -1067,8 +1077,8 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite', async () => {
     );
     assert.equal(doubleSubmitRes.status, 400);
 
-    // Free student takes exam_free_01 and gets 0 correct, 5 wrong -> preserves negative score (-1.25)!
-    const startFreeRes = await handler(
+    // Unsubscribed student is strictly blocked (403 SUBSCRIPTION_REQUIRED) even on exam seeded with isPaid=false
+    const blockedFreeExamRes = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/exams/start', {
         method: 'POST',
         headers: { Authorization: `Bearer ${freeStudentToken}`, 'X-Session-Id': freeSess, 'Content-Type': 'application/json' },
@@ -1076,22 +1086,35 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite', async () => {
       }),
       env
     );
-    const startFreeJson = (await startFreeRes.json()) as { attempt: { id: string } };
+    assert.equal(blockedFreeExamRes.status, 403);
+    assert.equal(((await blockedFreeExamRes.json()) as { error: string }).error, 'SUBSCRIPTION_REQUIRED');
+
+    // Second subscribed student takes exam_free_01 and gets 0 correct, 5 wrong -> preserves negative score (-1.25)!
+    const startPro2Res = await handler(
+      new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/exams/start', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${proStudentToken2}`, 'X-Session-Id': proSess2, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ examId: 'exam_free_01' })
+      }),
+      env
+    );
+    assert.equal(startPro2Res.status, 200);
+    const startPro2Json = (await startPro2Res.json()) as { attempt: { id: string } };
     const freeWrongAnswers: Record<string, number> = {};
     for (let i = 1; i <= 5; i++) {
       freeWrongAnswers[`q_mock_${String(i).padStart(3, '0')}`] = (i + 2) % 4;
     }
-    const submitFreeRes = await handler(
+    const submitPro2Res = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/exams/submit', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${freeStudentToken}`, 'X-Session-Id': freeSess, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ attemptId: startFreeJson.attempt.id, answers: freeWrongAnswers })
+        headers: { Authorization: `Bearer ${proStudentToken2}`, 'X-Session-Id': proSess2, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ attemptId: startPro2Json.attempt.id, answers: freeWrongAnswers })
       }),
       env
     );
-    assert.equal(submitFreeRes.status, 200);
-    const submitFreeJson = (await submitFreeRes.json()) as { result: { finalScore: number } };
-    assert.equal(submitFreeJson.result.finalScore, -1.25);
+    assert.equal(submitPro2Res.status, 200);
+    const submitPro2Json = (await submitPro2Res.json()) as { result: { finalScore: number } };
+    assert.equal(submitPro2Json.result.finalScore, -1.25);
 
     // Leaderboard ranked highest score first and strictly omits internal identifiers
     const lbRes = await handler(
@@ -1109,7 +1132,7 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite', async () => {
     assert.equal(lbJson.leaderboard[0].studentName, 'Pro Student');
     assert.equal(lbJson.leaderboard[0].score, 9);
     assert.equal(lbJson.leaderboard[0].rank, 1);
-    assert.equal(lbJson.leaderboard[1].studentName, 'Free Student');
+    assert.equal(lbJson.leaderboard[1].studentName, 'Pro Student 2');
     assert.equal(lbJson.leaderboard[1].score, -1.25);
 
     // Exam results cross-user isolation

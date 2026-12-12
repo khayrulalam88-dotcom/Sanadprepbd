@@ -707,24 +707,25 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & 
     assert.equal(paidExamProJson.questions.length, 5);
     assert.equal('correctOptionIndex' in paidExamProJson.questions[0], false);
 
-    // Practice question retrieval: free student gets ONLY demo samples, blocked if paidOnly=true
+    // Free student blocked from legacy free/demo exam questions too (strictly paid-only)
+    const freeLegacyExamRes = await handler(
+      new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/questions?examId=exam_model_test_01', {
+        headers: { Authorization: `Bearer ${freeStudentToken}`, 'X-Session-Id': sessFree }
+      }),
+      env
+    );
+    assert.equal(freeLegacyExamRes.status, 403);
+    assert.equal(((await freeLegacyExamRes.json()) as { error: string }).error, 'SUBSCRIPTION_REQUIRED');
+
+    // Practice question retrieval & answer check blocked 403 for unsubscribed users (no demo sample bypass)
     const pracFree = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/practice/questions?subjectId=sub_cpc', {
         headers: { Authorization: `Bearer ${freeStudentToken}`, 'X-Session-Id': sessFree }
       }),
       env
     );
-    assert.equal(pracFree.status, 200);
-    const pracFreeJson = (await pracFree.json()) as {
-      questions: Array<Record<string, unknown>>;
-      subscriptionActive: boolean;
-      demoOnlyApplied: boolean;
-    };
-    assert.equal(pracFreeJson.subscriptionActive, false);
-    assert.equal(pracFreeJson.demoOnlyApplied, true);
-    assert.equal(pracFreeJson.questions.length, 5);
-    assert.ok(pracFreeJson.questions.every(q => q.isDemoSample === true));
-    assert.ok(pracFreeJson.questions.every(q => !('correctOptionIndex' in q) && !('explanationBn' in q)));
+    assert.equal(pracFree.status, 403);
+    assert.equal(((await pracFree.json()) as { error: string }).error, 'SUBSCRIPTION_REQUIRED');
 
     const pracFreePaidOnly = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/practice/questions?paidOnly=true', {
@@ -734,7 +735,7 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & 
     );
     assert.equal(pracFreePaidOnly.status, 403);
 
-    // Practice check on paid question blocked for free & expired student, allowed for demo question
+    // Practice check blocked 403 for unsubscribed user on both paid AND isDemoSample=true questions
     const checkPaidFree = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/practice/check', {
         method: 'POST',
@@ -761,7 +762,7 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & 
       }),
       env
     );
-    assert.equal(checkDemoFree.status, 200);
+    assert.equal(checkDemoFree.status, 403);
   });
 
   test('5. Server-side answer verification: correct vs incorrect & explanation revealed ONLY after submission', async () => {
@@ -870,7 +871,7 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & 
     assert.equal(stub.readLog.some(l => l.collection === 'questions'), true);
     assert.equal(stub.readLog.some(l => l.collection === 'questionKeys'), false);
 
-    // Second student request within TTL makes ZERO Firestore reads
+    // Second student request within TTL makes ZERO question/questionKeys/config Firestore reads
     stub.resetReadLog();
     virtualNowMs += 10_000;
     const r2 = await handler(
@@ -880,9 +881,12 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & 
       env
     );
     assert.equal(r2.status, 200);
-    assert.equal(stub.readLog.length, 0);
+    assert.equal(
+      stub.readLog.filter(l => l.collection === 'questions' || l.collection === 'questionKeys' || l.collection === 'config').length,
+      0
+    );
 
-    // After TTL expires, student request STILL makes ZERO Firestore reads (never touches Owner-only config/questionBankVersion)
+    // After TTL expires, student request STILL makes ZERO question/questionKeys/config Firestore reads (never touches Owner-only config/questionBankVersion)
     virtualNowMs += 70_000;
     stub.resetReadLog();
     const rStudentAfterTtl = await handler(
@@ -892,7 +896,10 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & 
       env
     );
     assert.equal(rStudentAfterTtl.status, 200);
-    assert.equal(stub.readLog.length, 0);
+    assert.equal(
+      stub.readLog.filter(l => l.collection === 'questions' || l.collection === 'questionKeys' || l.collection === 'config').length,
+      0
+    );
 
     // After TTL expires, Owner checks ONLY config/questionBankVersion (1 read) when unchanged
     stub.resetReadLog();

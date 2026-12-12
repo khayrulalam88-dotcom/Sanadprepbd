@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { Logo } from './Logo';
 import { SubscriptionPlansSection } from './SubscriptionPlansSection';
+import { TopPerformersLeaderboard } from './TopPerformersLeaderboard';
 import { WhatsAppSupportButton } from './WhatsAppSupportButton';
 import { 
   Play, 
@@ -22,8 +23,7 @@ import {
   Flame,
   Lock,
   FileSignature,
-  Lightbulb,
-  Trophy
+  Lightbulb
 } from 'lucide-react';
 
 export const LandingPage: React.FC = () => {
@@ -38,6 +38,7 @@ export const LandingPage: React.FC = () => {
     openSubscriptionModal,
     openAuthModal,
     hasCapability,
+    isSubjectUnlocked,
     isLoggedIn
   } = useApp();
 
@@ -224,15 +225,15 @@ export const LandingPage: React.FC = () => {
         </div>
       </section>
 
-      {/* Study Reader, Written, Read-Only Viva & Verification Exam Showcase */}
+      {/* Study Reader, Written & Read-Only Viva Showcase */}
       <section className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>
             <span className="text-xs font-bold uppercase tracking-wider text-[#B48A1E] dark:text-[#D4AF37]">
-              {t('লিখিত, ভাইভা ও স্কলারশিপ মডিউল', 'Study, Written, Read-Only Viva & Verification')}
+              {t('পাঠ্যসামগ্রী, লিখিত ও ভাইভা মডিউল', 'Study, Written & Read-Only Viva')}
             </span>
             <h2 className="text-2xl sm:text-3xl font-extrabold text-[#102A43] dark:text-white mt-1">
-              {t('পড়াশোনা, লিখিত, ভাইভা ও ভেরিফিকেশন পরীক্ষা', 'Study Reader, Written, Viva & 60-Min Verification Exam')}
+              {t('স্টাডি রিডার, লিখিত, ভাইভা ও ড্রাফটিং', 'Study Reader, Written, Viva & Legal Drafting')}
             </h2>
           </div>
         </div>
@@ -347,28 +348,6 @@ export const LandingPage: React.FC = () => {
               <ArrowRight className="w-3.5 h-3.5" />
             </span>
           </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveScreen('verification_exam')}
-            className="text-left p-5 rounded-2xl bg-[#102A43] text-white border border-[#D4AF37]/50 hover:border-[#D4AF37] transition flex flex-col justify-between gap-3 cursor-pointer shadow-sm"
-          >
-            <div>
-              <div className="w-10 h-10 rounded-xl bg-[#D4AF37] text-[#102A43] flex items-center justify-center mb-3">
-                <Trophy className="w-5 h-5" />
-              </div>
-              <h3 className="font-bold text-sm text-white mb-1">
-                {t('৬০ মি. ভেরিফিকেশন পরীক্ষা', '60-Min Verification Exam')}
-              </h3>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                {t('প্রথম ২০ জন মেধাবী শিক্ষার্থীর জন্য ৩০ দিনের ফ্রি প্রো অ্যাক্সেস।', 'First 20 qualifying candidates receive 30 days of Pro access.')}
-              </p>
-            </div>
-            <span className="text-xs font-bold text-[#D4AF37] flex items-center gap-1">
-              <span>{t('অংশগ্রহণ করুন', 'Join Verification Exam')}</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </span>
-          </button>
         </div>
       </section>
 
@@ -408,17 +387,17 @@ export const LandingPage: React.FC = () => {
 
                 <span className="text-xs font-mono tabular-nums font-bold text-[#102A43] dark:text-slate-200 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-md flex items-center gap-1">
                   <Clock className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                  <span>{t('৭২ ঘণ্টা সম্পূর্ণ উন্মুক্ত', '72 Hours Full Access')}</span>
+                  <span>{t('৭২ ঘণ্টা · ২টি বিষয় উন্মুক্ত', '72 Hours · 2 Core Subjects')}</span>
                 </span>
               </div>
 
               <h3 className="text-lg font-bold text-[#102A43] dark:text-white mb-2">
-                {t('নতুন অ্যাকাউন্ট তৈরি করলেই ৭২ ঘণ্টার সম্পূর্ণ প্রস্তুতি ফ্রি', 'Automatic 3-Day Full Syllabus Trial on New Registration')}
+                {t('প্রথম লগইনে ৭২ ঘণ্টার ফ্রি অ্যাপ ট্যুর', 'Automatic 3-Day Free App Tour on First Login')}
               </h3>
               <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mb-5 leading-relaxed">
                 {t(
-                  'কোনো পেমেন্ট বা অ্যাডমিন অনুমোদন ছাড়াই নতুন নিবন্ধিত প্রতিটি verified অ্যাকাউন্টে সাথে সাথে ৩ দিনের (৭২ ঘণ্টা) জন্য সকল মডেল টেস্ট, প্রশ্নব্যাংক, বিষয়ভিত্তিক অনুশীলন ও প্রিয় প্রশ্ন সুবিধা চালু হয়ে যায়।',
-                  'Every newly registered and verified student account automatically receives 72 hours of unrestricted access to live Model Tests, Question Bank, Subject & PYQ Practice, and Favourites—no payment required.'
+                  'কোনো পেমেন্ট ছাড়াই নতুন শিক্ষার্থীর প্রথম সফল লগইনের সাথে সাথে ৭২ ঘণ্টার ফ্রি অ্যাপ ট্যুর চালু হয় — যেখানে দেওয়ানী কার্যবিধি (CPC) ও সুনির্দিষ্ট প্রতিকার আইন (SRA) অনুশীলন, প্রশ্নব্যাংক ও প্রিয় প্রশ্ন সুবিধা উন্মুক্ত থাকে। সকল ৭টি বিষয় ও ৬০ মিনিটের মডেল টেস্ট পেইড প্যাকেজে আনলক হয়।',
+                  'Every newly registered student automatically receives a single 72-hour Free App Tour starting on first successful login, unlocking Code of Civil Procedure (CPC) and Specific Relief Act (SRA) learning along with Question Bank and Favourites. All 7 subjects and 60-minute Mock Exams unlock with a paid subscription.'
                 )}
               </p>
 
@@ -535,7 +514,8 @@ export const LandingPage: React.FC = () => {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {subjects.map((sub) => {
             const canPracticeSubjects = hasCapability('subjectPractice');
-            const isLocked = isLoggedIn && !canPracticeSubjects;
+            const isSubjectOpen = !isLoggedIn || (canPracticeSubjects && isSubjectUnlocked(sub.id));
+            const isLocked = isLoggedIn && !isSubjectOpen;
             return (
               <div
                 key={sub.id}
@@ -547,7 +527,7 @@ export const LandingPage: React.FC = () => {
                       {sub.code}
                     </span>
                     <div className="flex items-center gap-2 font-bold tabular-nums">
-                      {!canPracticeSubjects && (
+                      {isLocked && (
                         <>
                           <span className="text-amber-800 dark:text-amber-300 inline-flex items-center gap-1">
                             <Lock className="w-3 h-3" />
@@ -602,6 +582,61 @@ export const LandingPage: React.FC = () => {
         </div>
       </section>
 
+      {/* Previous Year Questions (PYQ) Showcase */}
+      <section
+        id="pyq-showcase"
+        className="rounded-3xl bg-gradient-to-br from-[#102A43] to-[#1A365D] text-white border border-[#D4AF37]/40 p-6 sm:p-10 shadow-md flex flex-col lg:flex-row lg:items-center justify-between gap-6"
+      >
+        <div className="space-y-3 max-w-2xl">
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#D4AF37]">
+            <Layers className="w-4 h-4" />
+            <span>{t('বিগত বছরের প্রশ্ন ব্যাংক (PYQ)', 'Previous Year Question Bank')}</span>
+          </span>
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-white leading-snug">
+            {t(
+              'বিগত বার কাউন্সিল পরীক্ষার প্রশ্ন সমাধান ও নির্ভুল ব্যাখ্যা',
+              'Practice Real Past Bangladesh Bar Council Exam Questions'
+            )}
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+            {t(
+              'সালভিত্তিক ও বিষয়ভিত্তিক বিগত বছরের প্রশ্ন অনুশীলন করুন, রিয়েল-টাইম নেগেটিভ মার্কিং স্কোর পান এবং পূর্ববর্তী পরীক্ষায় বারবার আসা গুরুত্বপূর্ণ ধারাগুলো আয়ত্ত করুন।',
+              'Filter real previous-year questions by year and statutory code, track negative-marking accuracy, and master recurring Bar Council exam patterns.'
+            )}
+          </p>
+          <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-slate-200">
+            <span className="inline-flex items-center gap-1.5">
+              <CheckCircle className="w-4 h-4 text-[#D4AF37]" />
+              <span>{t('সাল ও আইনভিত্তিক ফিল্টার', 'Year & Subject Filtering')}</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <CheckCircle className="w-4 h-4 text-[#D4AF37]" />
+              <span>{t('মূল ধারাসহ সমাধান', 'Statutory Explanations')}</span>
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row lg:flex-col gap-3 shrink-0">
+          <button
+            type="button"
+            onClick={() => setActiveScreen('previous_year_practice')}
+            className="px-6 py-3.5 rounded-xl bg-[#D4AF37] hover:bg-[#b89528] text-[#102A43] font-black text-sm transition flex items-center justify-center gap-2 shadow-lg cursor-pointer min-h-[44px]"
+          >
+            <Layers className="w-4 h-4" />
+            <span>{t('বিগত বছরের প্রশ্ন অনুশীলন করুন', 'Start PYQ Practice')}</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveScreen('question_bank')}
+            className="px-6 py-3 rounded-xl bg-white/10 hover:bg-white/15 text-white border border-white/20 font-bold text-xs sm:text-sm transition flex items-center justify-center gap-2 cursor-pointer min-h-[44px]"
+          >
+            <BookOpen className="w-4 h-4 text-[#D4AF37]" />
+            <span>{t('সম্পূর্ণ প্রশ্ন ব্যাংক দেখুন', 'Browse Full Question Bank')}</span>
+          </button>
+        </div>
+      </section>
+
       {/* Student Performance & Progress Features Section */}
       <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-8 sm:p-10 shadow-xs">
         <div className="max-w-3xl mx-auto text-center space-y-3 mb-10">
@@ -647,6 +682,11 @@ export const LandingPage: React.FC = () => {
             </p>
           </div>
         </div>
+      </section>
+
+      {/* Top Performers Merit Leaderboard Showcase */}
+      <section className="space-y-4">
+        <TopPerformersLeaderboard limitEntries={5} />
       </section>
 
       {/* Subscription Plans Section (Package A, B, C) */}

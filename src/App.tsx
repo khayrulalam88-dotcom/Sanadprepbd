@@ -84,9 +84,6 @@ const WrittenModeView = lazy(() =>
 const VivaModeView = lazy(() =>
   import('./components/VivaModeView').then(m => ({ default: m.VivaModeView }))
 );
-const VerificationExamView = lazy(() =>
-  import('./components/VerificationExamView').then(m => ({ default: m.VerificationExamView }))
-);
 const ProfileView = lazy(() =>
   import('./components/ProfileView').then(m => ({ default: m.ProfileView }))
 );
@@ -119,8 +116,7 @@ const MainContent: React.FC = () => {
     setShowTestRunner,
     examLaunchError,
     setExamLaunchError,
-    activeAttempt,
-    activeVerificationAttemptStatus
+    activeAttempt
   } = useApp();
   const [showPolicyModal, setShowPolicyModal] = useState<'privacy' | 'terms' | null>(null);
 
@@ -135,7 +131,6 @@ const MainContent: React.FC = () => {
 
   const hideMobileBottomNav =
     (activeScreen === 'exam' && activeAttempt?.status === 'in_progress') ||
-    (activeScreen === 'verification_exam' && activeVerificationAttemptStatus === 'in_progress') ||
     activeScreen === 'admin_login';
 
   return (
@@ -182,7 +177,6 @@ const MainContent: React.FC = () => {
             {activeScreen === 'problem_solution' && <ProblemSolutionView />}
             {activeScreen === 'written_mode' && <WrittenModeView />}
             {activeScreen === 'viva_mode' && <VivaModeView />}
-            {activeScreen === 'verification_exam' && <VerificationExamView />}
             {activeScreen === 'profile' && <ProfileView />}
             {activeScreen === 'admin_login' && <AdminLoginPage />}
             {activeScreen === 'admin' && <AdminPanel />}
@@ -276,11 +270,6 @@ const MainContent: React.FC = () => {
                   <li>
                     <button onClick={() => setActiveScreen('study_materials')} className="hover:text-[#102A43] dark:hover:text-[#D4AF37] cursor-pointer">
                       {t('পাঠ্যসামগ্রী লাইব্রেরি', 'Study Materials')}
-                    </button>
-                  </li>
-                  <li>
-                    <button onClick={() => setActiveScreen('verification_exam')} className="hover:text-[#102A43] dark:hover:text-[#D4AF37] cursor-pointer">
-                      {t('যাচাই পরীক্ষা ও প্রোমো', 'Verification Exam')}
                     </button>
                   </li>
                 </ul>

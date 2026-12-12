@@ -263,10 +263,36 @@ function loadQuestionBankFull(): ServerQuestion[] {
 
 function createFakeFirestoreRest(seedSubs: Record<string, unknown> = {}) {
   return {
-    stubFetch: (async (input: string | URL) => {
+    stubFetch: (async (input: string | URL, init?: RequestInit) => {
       const urlStr = typeof input === 'string' ? input : input.toString();
       if (urlStr.includes(':runQuery')) {
-        const match = Object.entries(seedSubs);
+        let targetCol = 'subscriptions';
+        let filterField: string | undefined;
+        let filterValue: string | undefined;
+        try {
+          const parsed = JSON.parse(String(init?.body || '{}')) as {
+            structuredQuery?: {
+              from?: Array<{ collectionId?: string }>;
+              where?: { fieldFilter?: { field?: { fieldPath?: string }; value?: { stringValue?: string } } };
+            };
+          };
+          targetCol = parsed.structuredQuery?.from?.[0]?.collectionId || 'subscriptions';
+          filterField = parsed.structuredQuery?.where?.fieldFilter?.field?.fieldPath;
+          filterValue = parsed.structuredQuery?.where?.fieldFilter?.value?.stringValue;
+        } catch {
+          // ignore
+        }
+        if (targetCol !== 'subscriptions') {
+          return new Response(JSON.stringify([]), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' }
+          });
+        }
+        const match = Object.entries(seedSubs).filter(([uid, data]) => {
+          if (!filterField || filterValue === undefined) return true;
+          const record = data as Record<string, unknown>;
+          return String(record[filterField] ?? uid) === filterValue;
+        });
         return new Response(
           JSON.stringify(
             match.map(([uid, data]) => ({
@@ -293,6 +319,9 @@ function createFakeFirestoreRest(seedSubs: Record<string, unknown> = {}) {
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         );
       }
+      if (urlStr.includes('/documents/freeTrials/') || urlStr.includes('/documents/complimentaryAccess/') || urlStr.includes('/documents/users/')) {
+        return new Response(JSON.stringify({ error: { code: 404, message: 'NOT_FOUND' } }), { status: 404 });
+      }
       return new Response(JSON.stringify({ documents: [] }), { status: 200 });
     }) as typeof fetch
   };
@@ -317,7 +346,7 @@ describe('Subject Practice First Question Regression (All 7 Subjects)', () => {
     clearRateLimitBucketsForTests();
   });
 
-  test('1. Frontend state & merge helper never leave unbacked static DEMO stubs pinned ahead of backend questions, while preserving real DEMO badges', () => {
+  test('1. Frontend state & merge helper never leave unbacked static DEMO stubs pinned ahead of backend questions, and DEMO badges are removed', () => {
     const appCtxSource = fs.readFileSync(path.resolve(process.cwd(), 'src/context/AppContext.tsx'), 'utf-8');
     assert.equal(
       appCtxSource.includes('useState<Question[]>(INITIAL_QUESTIONS)'),
@@ -326,9 +355,10 @@ describe('Subject Practice First Question Regression (All 7 Subjects)', () => {
     );
 
     const practiceScreenSource = fs.readFileSync(path.resolve(process.cwd(), 'src/components/PracticeScreen.tsx'), 'utf-8');
-    assert.ok(
-      practiceScreenSource.includes('currentQuestion.isDemoSample') && practiceScreenSource.includes('DEMO'),
-      'PracticeScreen must preserve the DEMO badge rendering for real backend demo questions'
+    assert.equal(
+      practiceScreenSource.includes('DEMO'),
+      false,
+      'PracticeScreen must not display DEMO badges after Free Demo removal'
     );
 
     // Even if unbacked legacy stubs were ever present in memory, initial page merge evicts them
@@ -593,7 +623,7 @@ describe('Subject Practice First Question Regression (All 7 Subjects)', () => {
       assert.equal(checkSecondJson.correctOptionIndex, authSecond.correctOptionIndex);
     }
 
-    // Verify a real backend question marked isDemoSample=true also works cleanly for free users
+    // Verify unsubscribed user CANNOT bypass paywall even on a question flagged isDemoSample=true
     const demoFreeCheck = await handler(
       new Request('https://api.example.com/api/practice/check', {
         method: 'POST',
@@ -609,7 +639,8 @@ describe('Subject Practice First Question Regression (All 7 Subjects)', () => {
       }),
       env
     );
-    assert.equal(demoFreeCheck.status, 200);
+    assert.equal(demoFreeCheck.status, 403);
+    assert.equal(((await demoFreeCheck.json()) as { error: string }).error, 'SUBSCRIPTION_REQUIRED');
   });
 
   test('3. Express parity: first question and subsequent questions load and check cleanly across all 7 subjects', async () => {

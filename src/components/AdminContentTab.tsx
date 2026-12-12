@@ -18,7 +18,6 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
-  ALL_TOP_LEVEL_SECTIONS,
   CANONICAL_LAW_SUBJECT_SECTIONS,
   CONTENT_CATEGORIES
 } from '../data/contentSections';
@@ -893,7 +892,7 @@ export const AdminContentTab: React.FC = () => {
               onChange={e => setCsvSectionId(e.target.value as ContentSectionId)}
               className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
             >
-              {ALL_TOP_LEVEL_SECTIONS.map(sec => (
+              {CANONICAL_LAW_SUBJECT_SECTIONS.map(sec => (
                 <option key={sec.id} value={sec.id}>{language === 'bn' ? sec.nameBn : sec.nameEn}</option>
               ))}
             </select>

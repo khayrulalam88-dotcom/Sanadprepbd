@@ -24,7 +24,8 @@ import {
   encodeDocumentFields
 } from '../worker/firestoreRest.ts';
 import { createWorkerHandler } from '../worker/index.ts';
-import { upsertExamsBatchD1 } from '../worker/d1Store.ts';
+import { upsertExamsBatchD1, upsertSubscriptionD1 } from '../worker/d1Store.ts';
+import type { UserSubscription } from '../src/types/index.ts';
 import {
   resolveAdminQuestionBankFetchOutcome,
   classifyAdminQuestionBankError
@@ -489,10 +490,10 @@ describe('Firestore 429 Quota Protection & D1-First Question Bank', () => {
     });
     stub.setDoc('exams', 'exam_model_test_01', {
       id: 'exam_model_test_01',
-      titleBn: 'ফ্রি ডেমো মডেল টেস্ট ০১',
-      titleEn: 'Free Demo Model Test 01',
-      type: 'free_demo',
-      isPaid: false,
+      titleBn: 'মডেল টেস্ট ০১',
+      titleEn: 'Model Test 01',
+      type: 'full_mock',
+      isPaid: true,
       isActive: true,
       durationMinutes: 60,
       totalMarks: 100,
@@ -506,18 +507,40 @@ describe('Firestore 429 Quota Protection & D1-First Question Bank', () => {
       syncedIso: new Date(virtualNowMs).toISOString()
     });
 
+    // Seed active paid subscription in both Firestore & D1 so D1 edge fallback succeeds during Firestore 429
+    const activeSubPayload: UserSubscription = {
+      id: 'sub_d1_quota_1',
+      userId: 'student_d1_quota_1',
+      studentName: 'Student D1',
+      studentPhone: '',
+      packageId: 'pkg_monthly',
+      packageNameBn: 'মান্থলি',
+      packageNameEn: 'Monthly Pass',
+      pricePaid: 300,
+      paymentRequestId: 'pr_d1_quota_1',
+      paymentMethod: 'bKash',
+      transactionId: 'TRX_D1_1',
+      validityType: 'days',
+      status: 'active',
+      activatedAt: new Date(virtualNowMs - 86_400_000).toISOString(),
+      expiresAt: new Date(virtualNowMs + 30 * 86_400_000).toISOString(),
+      createdAt: new Date(virtualNowMs - 86_400_000).toISOString()
+    };
+    stub.setDoc('subscriptions', 'sub_d1_quota_1', activeSubPayload as unknown as Record<string, unknown>);
+    await upsertSubscriptionD1(db, activeSubPayload, true);
+
     // Also pre-warm edge_exams_cache for exam_model_test_01
     await upsertExamsBatchD1(
       db,
       [
         {
           id: 'exam_model_test_01',
-          titleBn: 'ফ্রি ডেমো মডেল টেস্ট ০১',
-          titleEn: 'Free Demo Model Test 01',
-          descriptionBn: 'ফ্রি ডেমো টেস্ট',
-          descriptionEn: 'Free Demo Test',
+          titleBn: 'মডেল টেস্ট ০১',
+          titleEn: 'Model Test 01',
+          descriptionBn: 'বার কাউন্সিল পূর্ণাঙ্গ মডেল টেস্ট',
+          descriptionEn: 'Bar Council Model Test',
           type: 'full_mock',
-          isPaid: false,
+          isPaid: true,
           isActive: true,
           published: true,
           releaseExplanationsImmediately: true,
@@ -655,12 +678,25 @@ describe('Firestore 429 Quota Protection & D1-First Question Bank', () => {
     }
   });
 
-  test('5. Student exam start/submit, practice check, counts, and catalog succeed during Firestore 429 quota exhaustion (even after TTL expires)', async () => {
+  test('5. Subscribed student exam start/submit, practice check, counts, and catalog succeed during Firestore 429 quota exhaustion (even after TTL expires), while unsubscribed stays blocked', async () => {
     const { stub, env, handler, establishSession } = await buildHarness({
       cacheTtlMs: 1_000,
       preSeedCount: 60
     });
     const stuSess = await establishSession(studentToken);
+
+    const noSubToken = await signJwt(keypair.privateKey, keypair.kid, {
+      iss: `https://securetoken.google.com/${EXPECTED_FIREBASE_PROJECT_ID}`,
+      aud: EXPECTED_FIREBASE_PROJECT_ID,
+      sub: 'student_d1_unsub',
+      user_id: 'student_d1_unsub',
+      email: 'unsub.d1@example.com',
+      email_verified: true,
+      name: 'Unsubscribed D1',
+      iat: Math.floor(virtualNowMs / 1000) - 60,
+      exp: Math.floor((virtualNowMs + 3_600_000) / 1000)
+    });
+    const noSubSess = await establishSession(noSubToken);
 
     // Advance past D1 freshness TTL AND simulate full Firestore 429 quota exhaustion
     virtualNowMs += 10_000;
@@ -676,16 +712,41 @@ describe('Firestore 429 Quota Protection & D1-First Question Bank', () => {
     const countsJson = (await countsRes.json()) as { total: number };
     assert.equal(countsJson.total, 60);
 
-    // Exams list succeeds via D1 edge_exams_cache
+    // Exams list succeeds via D1 edge_exams_cache and exposes strict paid-only flags
     const examsRes = await handler(
       new Request('https://sanadprepbd.pages.dev/api/exams'),
       env
     );
     assert.equal(examsRes.status, 200);
-    const examsJson = (await examsRes.json()) as { exams: Array<{ id: string }> };
-    assert.ok(examsJson.exams.some(e => e.id === 'exam_model_test_01'));
+    const examsJson = (await examsRes.json()) as { exams: Array<{ id: string; isPaid: boolean }> };
+    const model01 = examsJson.exams.find(e => e.id === 'exam_model_test_01');
+    assert.ok(model01);
+    assert.equal(model01.isPaid, true);
 
-    // Practice check answers via D1 question_keys_cache (q_0002 -> 2 % 4 = 2)
+    // Unsubscribed student stays blocked on practice & mock exams even during Firestore 429
+    const blockedPracRes = await handler(
+      new Request('https://sanadprepbd.pages.dev/api/practice/questions?limit=5&offset=0', {
+        headers: { Authorization: `Bearer ${noSubToken}`, 'X-Session-Id': noSubSess }
+      }),
+      env
+    );
+    assert.equal(blockedPracRes.status, 403);
+
+    const blockedStartRes = await handler(
+      new Request('https://sanadprepbd.pages.dev/api/exams/start', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${noSubToken}`,
+          'X-Session-Id': noSubSess,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ examId: 'exam_model_test_01' })
+      }),
+      env
+    );
+    assert.equal(blockedStartRes.status, 403);
+
+    // Subscribed student practice check answers via D1 question_keys_cache (q_0002 -> 2 % 4 = 2)
     const checkRes = await handler(
       new Request('https://sanadprepbd.pages.dev/api/practice/check', {
         method: 'POST',
@@ -703,7 +764,7 @@ describe('Firestore 429 Quota Protection & D1-First Question Bank', () => {
     assert.equal(checkJson.isCorrect, true);
     assert.equal(checkJson.correctOptionIndex, 2);
 
-    // Free Demo Test start + submit succeed via D1 during Firestore 429!
+    // Subscribed student Model Test start + submit succeed via D1 during Firestore 429!
     const startRes = await handler(
       new Request('https://sanadprepbd.pages.dev/api/exams/start', {
         method: 'POST',
