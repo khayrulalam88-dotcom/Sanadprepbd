@@ -1,0 +1,11 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "d1_databases": [
+    {
+      "binding": "PREVIEW_DB",
+      "database_name": "sanad-prep-edge-db-preview",
+      "database_id": "8fe63909-4788-47a0-be4e-9a35877686cc",
+      "migrations_dir": "worker/migrations"
+    }
+  ]
+}
