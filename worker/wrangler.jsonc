@@ -12,8 +12,8 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "sanad-prep-edge-db-staging",
-      "database_id": "REPLACE_WITH_CREATED_D1_DATABASE_ID",
+      "database_name": "sanad-prep-edge-db-preview",
+      "database_id": "8fe63909-4788-47a0-be4e-9a35877686cc",
       "migrations_dir": "./migrations"
     }
   ],
