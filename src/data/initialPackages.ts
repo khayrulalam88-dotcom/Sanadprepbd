@@ -9,7 +9,7 @@ export const INITIAL_PACKAGES: SubscriptionPackage[] = [
     taglineEn: 'Flexible 30-day monthly access for all model tests & question bank',
     fullDescriptionBn: 'যাঁরা প্রতি মাসে সাশ্রয়ী মূল্যে বার কাউন্সিল প্রস্তুতি নিতে চান, তাঁদের জন্য ৩০ দিনের পূর্ণাঙ্গ প্র্যাকটিস ও মডেল টেস্ট সাবস্ক্রিপশন।',
     fullDescriptionEn: 'Designed for candidates seeking an affordable month-by-month Bar Council preparation plan with full access to model tests and verified explanations.',
-    price: 150,
+    price: 249,
     validityType: 'days',
     durationDays: 30,
     accessLevel: 'pro_mock',
@@ -81,7 +81,7 @@ export const INITIAL_PACKAGES: SubscriptionPackage[] = [
     taglineEn: 'Complete all-inclusive preparation until target Bar Council exam day',
     fullDescriptionBn: 'একবার পেমেন্ট করে আসন্ন বাংলাদেশ বার কাউন্সিল এনরোলমেন্ট পরীক্ষার দিন পর্যন্ত নিশ্চিন্তে প্রস্তুতি নিন — পরীক্ষার তারিখ পেছানো হলে মেয়াদ স্বয়ংক্রিয়ভাবে সমন্বয় হয়।',
     fullDescriptionEn: 'One-time pass valid all the way up to the official Bangladesh Bar Council MCQ examination date, with automatic validity extension if the schedule shifts.',
-    price: 650, // Configurable by admin
+    price: 699, // Configurable by admin
     validityType: 'exam_date',
     accessLevel: 'all_inclusive',
     billingType: 'onetime',
@@ -142,7 +142,7 @@ export const INITIAL_EXAM_DATE_CONFIG: ExamDateConfig = {
   targetExamDate: '', // Empty until Admin officially announces Bar Council exam date
   timezone: 'Asia/Dhaka', // Bangladesh Standard Time (UTC+6)
   examDatePolicy: 'extend_all', // 'extend_all' or 'new_only'
-  examPassPrice: 650,
+  examPassPrice: 699,
   examTitleBn: 'বাংলাদেশ বার কাউন্সিল এনরোলমেন্ট এমসিকিউ পরীক্ষা ২০২৬',
   examTitleEn: 'Bangladesh Bar Council Enrollment MCQ Examination 2026',
   lastUpdated: new Date().toISOString()

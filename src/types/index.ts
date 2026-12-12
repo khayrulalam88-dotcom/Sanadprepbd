@@ -22,7 +22,11 @@ export type AppScreen =
   | 'problem_solution'
   | 'written_mode'
   | 'viva_mode'
-  | 'profile';
+  | 'profile'
+  | 'leaderboard'
+  | 'subscription'
+  | 'notices'
+  | 'settings';
 
 export type CanonicalSubjectId =
   | 'sub_cpc'
@@ -184,6 +188,7 @@ export interface ComplimentaryPackageAuditEntry {
 
 export interface AdminStudentSearchItem {
   uid: string;
+  studentId?: string;
   name: string;
   email: string;
   phone: string;
@@ -197,6 +202,7 @@ export interface AdminStudentSearchItem {
 
 export interface UserProfile {
   uid: string;
+  studentId?: string;
   name: string;
   email: string;
   phone: string;
@@ -211,7 +217,88 @@ export interface UserProfile {
   freeTrial?: FreeTrialAccess | null;
   currentSessionId?: string;
   createdAt: string;
+  photoUrl?: string;
   avatarUrl?: string;
+}
+
+export const MAX_TRIAL_MODEL_TESTS = 3;
+
+export interface TrialModelTestsConfig {
+  examIds: string[];
+  maxAttempts: number;
+  updatedAt: string;
+  updatedBy?: string;
+}
+
+export interface TrialModelTestStatus {
+  selectedExamIds: string[];
+  maxAttempts: number;
+  attemptsUsed: number;
+  attemptsRemaining: number;
+  attemptedExamIds: string[];
+  inProgressExamId: string | null;
+}
+
+export interface StudentProfileAggregate {
+  uid: string;
+  studentId: string;
+  name: string;
+  email: string;
+  phone: string;
+  photoUrl: string;
+  avatarUrl: string;
+  role: UserRole;
+  registeredAt: string;
+  subscriptionStatus: 'free' | 'pro' | 'expired';
+  currentSubscription: UserSubscription | null;
+  complimentaryAccess: ComplimentaryPackageAccess | null;
+  freeTrial: FreeTrialAccess | null;
+  trialModelTests: TrialModelTestStatus;
+  paymentHistory: PaymentRequest[];
+  examHistory: ExamResult[];
+  academicProgress: {
+    subjects: SubjectPracticeProgressSummary[];
+    overall: OverallPracticeProgress;
+  };
+  practiceStats: {
+    uniqueQuestionsPracticed: number;
+    totalAnsweredAttempts: number;
+    correctCount: number;
+    accuracyPercent: number;
+    pyqAttemptsCount: number;
+  };
+  favouritesCount: number;
+}
+
+export interface AdminExamStats {
+  totalAttempts: number;
+  completedCount: number;
+  inProgressCount: number;
+  timedOutCount: number;
+  avgScore: number;
+  passRate: number;
+  highestScore: number;
+}
+
+export interface AdminExamWithStats extends Exam {
+  stats?: AdminExamStats;
+}
+
+export interface AdminExamAttemptSummary {
+  attemptId: string;
+  examId: string;
+  userId: string;
+  studentName: string;
+  studentEmail?: string;
+  studentId?: string;
+  status: 'in_progress' | 'submitted' | 'timed_out';
+  startTime: string;
+  submittedTime?: string | null;
+  finalScore?: number | null;
+  totalQuestions?: number | null;
+  percentage?: number | null;
+  passed?: boolean | null;
+  timeSpentSeconds?: number | null;
 }
 
 export interface Subject {
