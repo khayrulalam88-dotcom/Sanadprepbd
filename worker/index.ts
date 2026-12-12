@@ -202,10 +202,14 @@ function getClientIp(request: Request): string {
 }
 
 function generateSecureSessionId(nowMs: number): string {
-  const randomPart =
-    typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID().replace(/-/g, '').slice(0, 16)
-      : `${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 10)}`;
+  let randomPart: string;
+  if (typeof crypto.randomUUID === 'function') {
+    randomPart = crypto.randomUUID().replace(/-/g, '');
+  } else {
+    // Preserve 128 bits of CSPRNG entropy; never use Math.random for session IDs.
+    const randomBytes = crypto.getRandomValues(new Uint8Array(16));
+    randomPart = Array.from(randomBytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  }
   return `sess_${nowMs}_${randomPart}`;
 }
 
