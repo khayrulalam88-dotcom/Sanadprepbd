@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
-  "name": "s--khayr-alam-worker-staging",
+  "name": "s--khayrul-alam-worker-staging",
   "main": "./index.ts",
   "compatibility_date": "2026-11-09",
   "assets": {
