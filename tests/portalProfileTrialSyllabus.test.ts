@@ -33,7 +33,8 @@ import {
 import {
   clearRateLimitBucketsForTests,
   createMemoryMirror,
-  invalidateQuestionBankCache
+  invalidateQuestionBankCache,
+  timestampToIso
 } from '../server/services/firestoreBackend.ts';
 import {
   FREE_TRIAL_DURATION_MS,
@@ -49,6 +50,23 @@ import {
   type TrialModelTestStatus
 } from '../src/types/index.ts';
 
+test('timestampToIso supports Firestore and serialized Timestamp formats', () => {
+  const seconds = 1797166323;
+  const nanoseconds = 254000000;
+  const expected = new Date(seconds * 1000 + 254).toISOString();
+
+  assert.equal(
+    timestampToIso({ seconds, nanoseconds }),
+    expected
+  );
+
+  assert.equal(
+    timestampToIso({ _seconds: seconds, _nanoseconds: nanoseconds }),
+    expected
+  );
+
+  assert.equal(timestampToIso({ _seconds: 'invalid' }), undefined);
+});
 class SqliteD1Adapter implements D1Database {
   readonly sqlite: DatabaseSync;
 
@@ -1518,7 +1536,8 @@ describe('Student Profile (SPB-ID), 72h Trial Model Tests, Real Syllabus Progres
         body: JSON.stringify({ userName: 'Express Student', isNewRegistration: true })
       });
       assert.equal(sRes.status, 200);
-      const { sessionId, studentId } = (await sRes.json()) as { sessionId: string; studentId: string };
+      const sessionJson = await sRes.json() as Record<string, any>;
+      const { sessionId, studentId } = sessionJson as { sessionId: string; studentId: string };
       assert.match(studentId, /^SPB-[A-Z0-9]{6}$/);
 
       // Toggle syllabus item + check profile reflects it

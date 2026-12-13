@@ -228,9 +228,23 @@ export function timestampToIso(value: unknown): string | undefined {
   if (typeof (value as { toDate?: () => Date }).toDate === 'function') {
     return (value as { toDate: () => Date }).toDate().toISOString();
   }
-  if (typeof (value as { seconds?: number }).seconds === 'number') {
-    const t = value as { seconds: number; nanoseconds?: number };
-    return new Date(t.seconds * 1000 + Math.floor((t.nanoseconds || 0) / 1e6)).toISOString();
+  if (typeof value === 'object' && value !== null) {
+    const t = value as {
+      seconds?: number;
+      nanoseconds?: number;
+      _seconds?: number;
+      _nanoseconds?: number;
+    };
+    const seconds = typeof t.seconds === 'number' ? t.seconds : t._seconds;
+    const nanoseconds = typeof t.nanoseconds === 'number'
+      ? t.nanoseconds
+      : (typeof t._nanoseconds === 'number' ? t._nanoseconds : 0);
+
+    if (typeof seconds === 'number' && Number.isFinite(seconds) &&
+        Number.isFinite(nanoseconds)) {
+      const date = new Date(seconds * 1000 + Math.floor(nanoseconds / 1e6));
+      return isNaN(date.getTime()) ? undefined : date.toISOString();
+    }
   }
   if (value instanceof Date) {
     return isNaN(value.getTime()) ? undefined : value.toISOString();
