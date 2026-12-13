@@ -370,8 +370,10 @@ describe('Security Hardening — Config Lockdown & Public Leaderboard PII Remova
     const prodRules = fs.readFileSync(path.resolve('firestore.rules'), 'utf-8');
     const stagingRules = fs.readFileSync(path.resolve('firestore.staging.rules'), 'utf-8');
 
-    // Staging placeholder must remain untouched
-    assert.match(stagingRules, /'REPLACE_WITH_STAGING_OWNER_UID'/);
+    // Staging must use a real, distinct Owner UID; never a placeholder or the Production UID.
+    assert.doesNotMatch(stagingRules, /'REPLACE_WITH_STAGING_OWNER_UID'/);
+    assert.match(stagingRules, /request\.auth\.uid\s*==\s*'[A-Za-z0-9]+'/);
+    assert.doesNotMatch(stagingRules, /request\.auth\.uid\s*==\s*'PjBRV7LAQ8cIwOdM3z474A16dWg2'/);
 
     for (const [label, rules] of [
       ['firestore.rules', prodRules],
