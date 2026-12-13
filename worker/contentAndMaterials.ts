@@ -27,10 +27,17 @@ import type {
   WrittenQuestion
 } from '../src/types/index.ts';
 import {
+  getPackageAccessDenialMessage,
   getSubjectAccessDenialMessage,
   isSubjectAccessible,
   type PackageAccessProfile
 } from '../src/utils/packageAccess.ts';
+import {
+  buildSyllabusCatalogFromEntities,
+  buildSyllabusItemKey,
+  computeSyllabusProgressDashboard,
+  isSyllabusEntityType
+} from '../src/utils/syllabusProgress.ts';
 import { normalizeText } from '../src/utils/csvParser.ts';
 import {
   buildCsvExport,
@@ -41,7 +48,11 @@ import {
   buildBlocksFromPlainTextLines,
   renderStudyMaterialBlocksToHtml
 } from '../src/utils/studyMaterialFormatter.ts';
-import { resolveUserPackageAccessKeyless } from './d1Store.ts';
+import {
+  listSyllabusCompletionsByUserD1,
+  resolveUserPackageAccessKeyless,
+  upsertSyllabusCompletionD1
+} from './d1Store.ts';
 import {
   assertOwnerAdmin,
   authenticateFirebaseRequest,
@@ -756,6 +767,27 @@ async function upsertProblemSolutionD1(db: D1Database, p: ProblemSolutionItem): 
     .run();
 }
 
+export async function computeUserSyllabusProgressD1(
+  db: D1Database,
+  userId: string,
+  access?: PackageAccessProfile | null
+) {
+  const [materials, writtenQuestions, draftingItems, problemSolutions, completions] = await Promise.all([
+    listMaterialsD1(db),
+    listWrittenQuestionsD1(db),
+    listDraftingD1(db),
+    listProblemSolutionsD1(db),
+    listSyllabusCompletionsByUserD1(db, userId)
+  ]);
+  const catalog = buildSyllabusCatalogFromEntities({
+    materials,
+    writtenQuestions,
+    draftingItems,
+    problemSolutions
+  });
+  return computeSyllabusProgressDashboard({ catalog, completions, access });
+}
+
 export async function handleContentAndMaterialsRoutes(
   ctx: ContentWorkerContext
 ): Promise<ContentWorkerResult | null> {
@@ -769,6 +801,9 @@ export async function handleContentAndMaterialsRoutes(
     pathname.startsWith('/api/materials/') ||
     pathname === '/api/drafting' ||
     pathname === '/api/problem-solutions' ||
+    pathname === '/api/syllabus/progress' ||
+    pathname === '/api/syllabus/toggle' ||
+    pathname === '/api/admin/syllabus/progress' ||
     pathname === '/api/admin/chapters' ||
     pathname.startsWith('/api/admin/chapters/') ||
     pathname === '/api/admin/topics' ||
@@ -1158,6 +1193,137 @@ export async function handleContentAndMaterialsRoutes(
       );
     }
     return { status: 200, payload: { items } };
+  }
+
+  // -------------------------------------------------------
+  // STUDENT SYLLABUS PROGRESS & COMPLETION TRACKING
+  // -------------------------------------------------------
+  if (pathname === '/api/syllabus/progress' && method === 'GET') {
+    const authUser = await authenticateFirebaseRequest(request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    const requestedUid = (url.searchParams.get('userId') || '').trim();
+    if (requestedUid && requestedUid !== authUser.uid) {
+      return {
+        status: 403,
+        payload: { error: 'FORBIDDEN', message: 'Cannot access another student syllabus progress.' }
+      };
+    }
+    const userClient = firestoreClient.withToken(authUser.idToken);
+    const { access } = await resolveUserPackageAccessKeyless(
+      db,
+      userClient,
+      authUser,
+      env,
+      nowMs
+    );
+    const dashboard = await computeUserSyllabusProgressD1(db, authUser.uid, access);
+    return { status: 200, payload: { dashboard } };
+  }
+
+  if (pathname === '/api/syllabus/toggle' && method === 'POST') {
+    const authUser = await authenticateFirebaseRequest(request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    const body = await parseBody(request);
+    const entityType = typeof body.entityType === 'string' ? body.entityType.trim() : '';
+    const entityId = typeof body.entityId === 'string' ? body.entityId.trim() : '';
+    const completed = body.completed === true;
+
+    if (!isSyllabusEntityType(entityType) || !entityId) {
+      return {
+        status: 400,
+        payload: { error: 'INVALID_REQUEST', message: 'Valid entityType and entityId are required.' }
+      };
+    }
+
+    const [materials, writtenQuestions, draftingItems, problemSolutions] = await Promise.all([
+      listMaterialsD1(db),
+      listWrittenQuestionsD1(db),
+      listDraftingD1(db),
+      listProblemSolutionsD1(db)
+    ]);
+    const catalog = buildSyllabusCatalogFromEntities({
+      materials,
+      writtenQuestions,
+      draftingItems,
+      problemSolutions
+    });
+    const item = catalog.find(entry => entry.entityType === entityType && entry.entityId === entityId);
+    if (!item) {
+      return {
+        status: 404,
+        payload: { error: 'CONTENT_NOT_FOUND', message: 'Syllabus content item not found.' }
+      };
+    }
+
+    let callerAccess: PackageAccessProfile | null = null;
+    if (!isOwnerUser(authUser, env)) {
+      const userClient = firestoreClient.withToken(authUser.idToken);
+      const { access, subCheck } = await resolveUserPackageAccessKeyless(
+        db,
+        userClient,
+        authUser,
+        env,
+        nowMs
+      );
+      callerAccess = access;
+      if (!access.hasActiveAccess) {
+        return {
+          status: 403,
+          payload: {
+            error: 'SUBSCRIPTION_REQUIRED',
+            message: getPackageAccessDenialMessage('subjectPractice', 'bn', subCheck.active)
+          }
+        };
+      }
+      if (access.isTrialAccess && !isSubjectAccessible(access, item.subjectId)) {
+        return {
+          status: 403,
+          payload: {
+            error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
+            message: getSubjectAccessDenialMessage(item.subjectId, 'bn', true)
+          }
+        };
+      }
+    }
+
+    const nowIso = new Date(nowMs).toISOString();
+    const record = {
+      userId: authUser.uid,
+      itemKey: buildSyllabusItemKey(entityType, entityId),
+      entityType,
+      entityId,
+      subjectId: item.subjectId,
+      contentCategory: item.contentCategory,
+      completed,
+      completedAt: completed ? nowIso : '',
+      updatedAt: nowIso
+    };
+    await upsertSyllabusCompletionD1(db, record);
+
+    const completions = await listSyllabusCompletionsByUserD1(db, authUser.uid);
+    const dashboard = computeSyllabusProgressDashboard({
+      catalog,
+      completions,
+      access: callerAccess
+    });
+    return {
+      status: 200,
+      payload: {
+        success: true,
+        record,
+        dashboard
+      }
+    };
   }
 
   // -------------------------------------------------------
@@ -2443,6 +2609,27 @@ export async function handleContentAndMaterialsRoutes(
     await ownerClient.setDocument('auditLogs', auditEntry.id, auditEntry as unknown as Record<string, unknown>).catch(() => undefined);
 
     return { status: 200, payload: { success: true, log, preview } };
+  }
+
+  if (pathname === '/api/admin/syllabus/progress' && method === 'GET') {
+    const authUser = await authenticateFirebaseRequest(request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    assertOwnerAdmin(authUser, env);
+
+    const targetUid = (url.searchParams.get('userId') || '').trim();
+    if (!targetUid) {
+      return {
+        status: 400,
+        payload: { error: 'INVALID_REQUEST', message: 'Target userId is required.' }
+      };
+    }
+    const dashboard = await computeUserSyllabusProgressD1(db, targetUid);
+    return { status: 200, payload: { userId: targetUid, dashboard } };
   }
 
   return { status: 404, payload: { error: 'NOT_FOUND', message: 'Content API endpoint not found.' } };

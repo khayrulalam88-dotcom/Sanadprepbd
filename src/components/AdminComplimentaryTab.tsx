@@ -16,6 +16,7 @@ import { useApp } from '../context/AppContext';
 import {
   apiAdminExtendComplimentaryAccess,
   apiAdminFetchComplimentaryAccess,
+  apiAdminFetchStudentSyllabusProgress,
   apiAdminGrantComplimentaryAccess,
   apiAdminRevokeComplimentaryAccess,
   apiAdminSearchStudents
@@ -26,7 +27,8 @@ import {
   type AdminStudentSearchItem,
   type ComplimentaryCanonicalPackageId,
   type ComplimentaryPackageAccess,
-  type ComplimentaryPackageAuditEntry
+  type ComplimentaryPackageAuditEntry,
+  type SyllabusProgressDashboard
 } from '../types';
 
 const PACKAGE_META: Record<
@@ -85,6 +87,8 @@ export const AdminComplimentaryTab: React.FC = () => {
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [actionError, setActionError] = useState<string>('');
   const [actionSuccess, setActionSuccess] = useState<string>('');
+  const [studentSyllabus, setStudentSyllabus] = useState<SyllabusProgressDashboard | null>(null);
+  const [loadingSyllabus, setLoadingSyllabus] = useState<boolean>(false);
 
   const loadLedger = useCallback(async () => {
     setLoadingLedger(true);
@@ -119,6 +123,20 @@ export const AdminComplimentaryTab: React.FC = () => {
     void loadLedger();
     void searchStudents('');
   }, [loadLedger, searchStudents]);
+
+  const loadStudentSyllabus = useCallback(async (uid: string) => {
+    setLoadingSyllabus(true);
+    try {
+      const res = await apiAdminFetchStudentSyllabusProgress(uid);
+      if (res.ok && res.data?.dashboard) {
+        setStudentSyllabus(res.data.dashboard);
+      } else {
+        setStudentSyllabus(null);
+      }
+    } finally {
+      setLoadingSyllabus(false);
+    }
+  }, []);
 
   const recordByUserId = useMemo(() => {
     const map = new Map<string, ComplimentaryPackageAccess>();
@@ -346,7 +364,7 @@ export const AdminComplimentaryTab: React.FC = () => {
               type="text"
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              placeholder={t('নাম, ইমেইল, মোবাইল বা UID লিখুন...', 'Search by name, email, phone, or UID...')}
+              placeholder={t('নাম, ইমেইল, মোবাইল, SPB-ID বা UID লিখুন...', 'Search by name, email, phone, SPB-ID, or UID...')}
               className="flex-1 min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#D4AF37]"
             />
             <button
@@ -377,9 +395,11 @@ export const AdminComplimentaryTab: React.FC = () => {
                       setSelectedStudent(student);
                       setShowReplacePrompt(false);
                       setActionError('');
+                      setStudentSyllabus(null);
                       if (compRec?.packageId) {
                         setSelectedPackageId(compRec.packageId);
                       }
+                      void loadStudentSyllabus(student.uid);
                     }}
                     className={`w-full text-left p-3.5 transition cursor-pointer flex items-start justify-between gap-3 ${
                       isSelected
@@ -388,8 +408,13 @@ export const AdminComplimentaryTab: React.FC = () => {
                     }`}
                   >
                     <div className="min-w-0 space-y-0.5">
-                      <div className="flex items-center gap-2 text-xs font-bold text-[#102A43] dark:text-white">
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-[#102A43] dark:text-white">
                         <span className="truncate">{student.name || 'শিক্ষার্থী'}</span>
+                        {student.studentId && (
+                          <span className="font-mono text-[10px] text-[#0D9488] dark:text-teal-400 tabular-nums">
+                            {student.studentId}
+                          </span>
+                        )}
                         <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
                         <span className={tier.cls}>{tier.text}</span>
                       </div>
@@ -432,7 +457,14 @@ export const AdminComplimentaryTab: React.FC = () => {
               <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <p className="text-sm font-bold text-[#102A43] dark:text-white">{selectedStudent.name}</p>
+                    <p className="text-sm font-bold text-[#102A43] dark:text-white flex flex-wrap items-center gap-2">
+                      <span>{selectedStudent.name}</span>
+                      {selectedStudent.studentId && (
+                        <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-[#102A43] text-[#D4AF37] tabular-nums">
+                          {selectedStudent.studentId}
+                        </span>
+                      )}
+                    </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                       {selectedStudent.email || selectedStudent.uid} {selectedStudent.phone ? `· ${selectedStudent.phone}` : ''}
                     </p>
@@ -440,6 +472,22 @@ export const AdminComplimentaryTab: React.FC = () => {
                   <span className={`text-xs font-bold ${getTierLabel(selectedStudent.effectiveAccessSource).cls}`}>
                     {getTierLabel(selectedStudent.effectiveAccessSource).text}
                   </span>
+                </div>
+
+                {/* Syllabus Progress Readout for Owner Admin */}
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-700 text-[11px] flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-slate-500 dark:text-slate-400">
+                    {t('সিলেবাস অগ্রগতি:', 'Syllabus Progress:')}
+                  </span>
+                  {loadingSyllabus ? (
+                    <span className="text-slate-400">{t('হিসাব হচ্ছে...', 'Loading...')}</span>
+                  ) : studentSyllabus ? (
+                    <span className="font-mono font-bold text-[#0D9488] dark:text-teal-400 tabular-nums">
+                      {studentSyllabus.overallPercentage}% ({studentSyllabus.completedItems}/{studentSyllabus.totalItems})
+                    </span>
+                  ) : (
+                    <span className="text-slate-400">-</span>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-slate-200 dark:border-slate-700 text-[11px]">

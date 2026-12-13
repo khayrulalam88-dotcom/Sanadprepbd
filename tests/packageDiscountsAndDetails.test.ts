@@ -311,7 +311,7 @@ describe('Features 3 & 4 — Package Discount Management & Package Name/Details 
     const monthly = INITIAL_PACKAGES.find(p => p.id === 'pkg_monthly')!;
     const nowMs = Date.UTC(2026, 10, 30, 12, 0, 0);
 
-    // Percentage discount (25% off ৳150 -> ৳38 discount => ৳112)
+    // Percentage discount (25% off ৳249 -> ৳62 discount => ৳187)
     const pctRes = computeEffectivePackagePrice({
       pkg: {
         ...monthly,
@@ -319,9 +319,9 @@ describe('Features 3 & 4 — Package Discount Management & Package Name/Details 
       },
       nowMs
     });
-    assert.equal(pctRes.originalPrice, 150);
-    assert.equal(pctRes.discountAmount, 38);
-    assert.equal(pctRes.finalPrice, 112);
+    assert.equal(pctRes.originalPrice, 249);
+    assert.equal(pctRes.discountAmount, 62);
+    assert.equal(pctRes.finalPrice, 187);
     assert.equal(pctRes.hasActiveDiscount, true);
 
     // Fixed discount clamped when exceeding originalPrice
@@ -333,7 +333,7 @@ describe('Features 3 & 4 — Package Discount Management & Package Name/Details 
       nowMs
     });
     assert.equal(fixedClamped.finalPrice, 0);
-    assert.equal(fixedClamped.discountAmount, 150);
+    assert.equal(fixedClamped.discountAmount, 249);
 
     // Expired schedule reverts cleanly to original price
     const expiredRes = computeEffectivePackagePrice({
@@ -349,7 +349,7 @@ describe('Features 3 & 4 — Package Discount Management & Package Name/Details 
       nowMs
     });
     assert.equal(expiredRes.hasActiveDiscount, false);
-    assert.equal(expiredRes.finalPrice, 150);
+    assert.equal(expiredRes.finalPrice, 249);
 
     // Coupon-gated discount requires exact code (case-insensitive)
     const couponPkg = {
@@ -362,16 +362,16 @@ describe('Features 3 & 4 — Package Discount Management & Package Name/Details 
       }
     };
     const noCoupon = computeEffectivePackagePrice({ pkg: couponPkg, nowMs });
-    assert.equal(noCoupon.finalPrice, 150);
+    assert.equal(noCoupon.finalPrice, 249);
     assert.equal(noCoupon.couponRequired, true);
 
     const badCoupon = computeEffectivePackagePrice({ pkg: couponPkg, couponCode: 'WRONG', nowMs });
     assert.equal(badCoupon.couponInvalid, true);
-    assert.equal(badCoupon.finalPrice, 150);
+    assert.equal(badCoupon.finalPrice, 249);
 
     const goodCoupon = computeEffectivePackagePrice({ pkg: couponPkg, couponCode: 'bar50', nowMs });
     assert.equal(goodCoupon.couponApplied, true);
-    assert.equal(goodCoupon.finalPrice, 100);
+    assert.equal(goodCoupon.finalPrice, 199);
 
     // Public view strips private couponCode and respects displayOrder
     const pubList = sortAndFilterPublicPackages(

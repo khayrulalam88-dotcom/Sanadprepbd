@@ -2,14 +2,20 @@ import {
   COMPLIMENTARY_CANONICAL_PACKAGE_IDS,
   FREE_TRIAL_DURATION_HOURS,
   FREE_TRIAL_PACKAGE_ID,
+  MAX_TRIAL_MODEL_TESTS,
   type ComplimentaryCanonicalPackageId,
   type ComplimentaryPackageAccess,
+  type Exam,
   type FreeTrialAccess,
   type Language,
   type StudentAccessTier,
   type SubscriptionPackage,
+  type TrialModelTestStatus,
+  type TrialModelTestsConfig,
   type UserSubscription
 } from '../types/index.ts';
+
+export { MAX_TRIAL_MODEL_TESTS };
 
 export type PackageCapabilityKey =
   | 'fullMock'
@@ -318,6 +324,80 @@ export function hasPackageCapability(
   capability: PackageCapabilityKey
 ): boolean {
   return Boolean(access[capability]);
+}
+
+export function isTrialModelTestUnlocked(
+  examId: string,
+  trialConfigOrStatus?:
+    | Partial<Pick<TrialModelTestsConfig, 'examIds'>>
+    | Partial<Pick<TrialModelTestStatus, 'selectedExamIds'>>
+    | null
+): boolean {
+  const cleanId = typeof examId === 'string' ? examId.trim() : '';
+  if (!cleanId || !trialConfigOrStatus) return false;
+  const ids = Array.isArray((trialConfigOrStatus as { selectedExamIds?: unknown }).selectedExamIds)
+    ? (trialConfigOrStatus as { selectedExamIds: string[] }).selectedExamIds
+    : Array.isArray((trialConfigOrStatus as { examIds?: unknown }).examIds)
+    ? (trialConfigOrStatus as { examIds: string[] }).examIds
+    : [];
+  return ids.slice(0, MAX_TRIAL_MODEL_TESTS).includes(cleanId);
+}
+
+export interface ExamLaunchAccessCheck {
+  allowed: boolean;
+  reason?:
+    | 'SUBSCRIPTION_REQUIRED'
+    | 'SUBJECT_LOCKED_IN_FREE_TOUR'
+    | 'TRIAL_MODEL_TEST_LIMIT_REACHED'
+    | 'EXAM_INACTIVE';
+}
+
+export function hasExamLaunchAccess(
+  access: Pick<PackageAccessProfile, 'hasActiveAccess' | 'isOwner' | 'isTrialAccess' | 'fullMock'>,
+  exam: Pick<Exam, 'id' | 'type' | 'isActive' | 'published' | 'isDeleted' | 'subjectId'>,
+  trialStatus?: Pick<
+    TrialModelTestStatus,
+    'selectedExamIds' | 'attemptsRemaining' | 'attemptedExamIds' | 'inProgressExamId'
+  > | null
+): ExamLaunchAccessCheck {
+  if (access.isOwner) return { allowed: true };
+  if (!access.hasActiveAccess) return { allowed: false, reason: 'SUBSCRIPTION_REQUIRED' };
+  if (exam.isDeleted || exam.published === false || exam.isActive === false) {
+    return { allowed: false, reason: 'EXAM_INACTIVE' };
+  }
+
+  if (exam.type === 'subject_test' && exam.subjectId && !isSubjectAccessible(access, exam.subjectId)) {
+    return { allowed: false, reason: 'SUBJECT_LOCKED_IN_FREE_TOUR' };
+  }
+
+  if (access.fullMock) {
+    return { allowed: true };
+  }
+
+  // Active 72-hour Free Trial: ONLY Admin-selected published active regular Model Tests (up to 3)
+  if (access.isTrialAccess) {
+    if (exam.type !== 'full_mock') {
+      return { allowed: false, reason: 'SUBSCRIPTION_REQUIRED' };
+    }
+    if (trialStatus?.inProgressExamId === exam.id) {
+      return { allowed: true };
+    }
+    if (!isTrialModelTestUnlocked(exam.id, trialStatus)) {
+      return { allowed: false, reason: 'SUBSCRIPTION_REQUIRED' };
+    }
+    const alreadyAttempted = Array.isArray(trialStatus?.attemptedExamIds)
+      ? trialStatus!.attemptedExamIds.includes(exam.id)
+      : false;
+    if (alreadyAttempted) {
+      return { allowed: true };
+    }
+    if (Number(trialStatus?.attemptsRemaining ?? 0) <= 0) {
+      return { allowed: false, reason: 'TRIAL_MODEL_TEST_LIMIT_REACHED' };
+    }
+    return { allowed: true };
+  }
+
+  return { allowed: false, reason: 'SUBSCRIPTION_REQUIRED' };
 }
 
 export function isSubjectAccessible(

@@ -218,6 +218,7 @@ interface RawFirebaseJwtClaims {
   email?: unknown;
   email_verified?: unknown;
   name?: unknown;
+  picture?: unknown;
   firebase?: {
     sign_in_provider?: unknown;
   };
@@ -322,6 +323,10 @@ export async function verifyFirebaseIdToken(
     emailVerified,
     signInProvider,
     name: displayName,
+    picture:
+      typeof claims.picture === 'string' && claims.picture.trim()
+        ? claims.picture.trim()
+        : undefined,
     authTime: typeof claims.auth_time === 'number' ? claims.auth_time : undefined,
     issuedAt: claims.iat,
     expiresAt: claims.exp

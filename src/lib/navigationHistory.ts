@@ -27,6 +27,7 @@ export function resolveScreenFromPath(pathname: string): AppScreen {
   if (normalized === '/subscription') return 'subscription';
   if (normalized === '/notices') return 'notices';
   if (normalized === '/settings') return 'settings';
+  if (normalized === '/syllabus-progress') return 'syllabus_progress';
   return 'landing';
 }
 
@@ -42,6 +43,7 @@ export function resolvePathForScreen(screen: AppScreen, currentPathname = '/'): 
   if (screen === 'subscription') return '/subscription';
   if (screen === 'notices') return '/notices';
   if (screen === 'settings') return '/settings';
+  if (screen === 'syllabus_progress') return '/syllabus-progress';
   const normalized = currentPathname.replace(/\/+$/, '') || '/';
   if (
     normalized === '/admin-login' ||
@@ -55,7 +57,8 @@ export function resolvePathForScreen(screen: AppScreen, currentPathname = '/'): 
     normalized === '/leaderboard' ||
     normalized === '/subscription' ||
     normalized === '/notices' ||
-    normalized === '/settings'
+    normalized === '/settings' ||
+    normalized === '/syllabus-progress'
   ) {
     return '/';
   }

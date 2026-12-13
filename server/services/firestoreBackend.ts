@@ -37,7 +37,18 @@ import {
   type CsvImportLog,
   type ComplimentaryCanonicalPackageId,
   type ComplimentaryPackageAccess,
-  type ComplimentaryPackageAuditEntry
+  type ComplimentaryPackageAuditEntry,
+  type AdminExamStats,
+  type AdminExamAttemptSummary,
+  type StudentProfileRecord,
+  type TrialModelTestsConfig,
+  type TrialModelTestStatus,
+  type SyllabusCompletionRecord,
+  type SyllabusEntityType,
+  type SyllabusProgressDashboard,
+  type CanonicalSubjectId,
+  type ContentCategoryKey,
+  type WrittenQuestion
 } from '../../src/types/index.ts';
 import { INITIAL_SUBJECTS } from '../../src/data/mockData.ts';
 import { INITIAL_EXAMS, SUBJECT_PRACTICE_TESTS } from '../../src/data/initialExams.ts';
@@ -48,8 +59,14 @@ import {
   evaluatePackageAccess,
   isCanonicalComplimentaryPackageId,
   isComplimentaryAccessActive,
+  MAX_TRIAL_MODEL_TESTS,
   type PackageAccessProfile
 } from '../../src/utils/packageAccess.ts';
+import {
+  buildSyllabusCatalogFromEntities,
+  buildSyllabusItemKey,
+  computeSyllabusProgressDashboard
+} from '../../src/utils/syllabusProgress.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -453,6 +470,20 @@ export interface MemoryMirror {
   vivaQuestions: import('../../src/types/index.ts').VivaQuestion[];
   vivaFavourites: Record<string, Array<{ vivaQuestionId: string; subjectId: string; createdAt: string }>>;
   contentTrashAudit: import('../../src/types/index.ts').ContentTrashAuditEntry[];
+  studentProfiles: Record<string, StudentProfileRecord>;
+  trialModelTestsConfig: TrialModelTestsConfig;
+  trialExamReservations: Record<
+    string,
+    {
+      userId: string;
+      examId: string;
+      attemptId: string;
+      status: 'in_progress' | 'submitted' | 'timed_out';
+      createdAt: string;
+      updatedAt: string;
+    }
+  >;
+  syllabusCompletions: Record<string, SyllabusCompletionRecord[]>;
 }
 
 export interface FreeTrialRecord {
@@ -533,7 +564,15 @@ export function createMemoryMirror(): MemoryMirror {
     vivaQuestions: [],
     vivaFavourites: {},
     contentTrashAudit: [],
-    csvImportLogs: []
+    csvImportLogs: [],
+    studentProfiles: {},
+    trialModelTestsConfig: {
+      examIds: [],
+      maxAttempts: MAX_TRIAL_MODEL_TESTS,
+      updatedAt: new Date(0).toISOString()
+    },
+    trialExamReservations: {},
+    syllabusCompletions: {}
   };
 }
 
@@ -3305,6 +3344,659 @@ export async function loadExamSnapshotQuestionsAndKeysExpress(params: {
     };
   });
 }
+
+// =========================================================================
+// SECTION 10: STUDENT PROFILES (SPB-XXXXXX), TRIAL MODEL TESTS & SYLLABUS PROGRESS
+// =========================================================================
+
+export function generateCandidateStudentIdFromUidExpress(uid: string, salt = 0): string {
+  const input = salt === 0 ? uid : `${uid}:${salt}`;
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const num = (hash >>> 0) % 900000 + 100000;
+  return `SPB-${num}`;
+}
+
+export async function resolveOrProvisionStudentProfileExpress(params: {
+  uid: string;
+  email?: string;
+  name?: string;
+  phone?: string;
+  photoUrl?: string;
+  registeredAt?: string;
+  mirror: MemoryMirror;
+  db?: Firestore;
+  useFirestoreDb: boolean;
+  allowMemoryFallback: boolean;
+}): Promise<StudentProfileRecord> {
+  const db = params.db || adminDb;
+  const nowIso = new Date().toISOString();
+  const cleanEmail = String(params.email || '').trim();
+  const cleanName = String(params.name || '').trim() || (cleanEmail ? cleanEmail.split('@')[0] : 'শিক্ষার্থী');
+  const cleanPhone = String(params.phone || '').trim();
+  const cleanPhoto = String(params.photoUrl || '').trim();
+
+  if (params.useFirestoreDb) {
+    const profRef = db.collection('studentProfiles').doc(params.uid);
+    const snap = await profRef.get();
+    if (snap.exists) {
+      const existing = snap.data() as Record<string, unknown>;
+      const studentId = String(existing.studentId || '').trim() || generateCandidateStudentIdFromUidExpress(params.uid);
+      const record: StudentProfileRecord = {
+        uid: params.uid,
+        studentId,
+        name: String(existing.name || cleanName),
+        email: String(existing.email || cleanEmail),
+        phone: String(existing.phone || cleanPhone),
+        ...(existing.photoUrl ? { photoUrl: String(existing.photoUrl) } : cleanPhoto ? { photoUrl: cleanPhoto } : {}),
+        registeredAt: timestampToIso(existing.registeredAt) || params.registeredAt || nowIso,
+        updatedAt: timestampToIso(existing.updatedAt) || nowIso
+      };
+      if (!existing.studentId) {
+        await profRef.set({ ...record, updatedAt: nowIso }, { merge: true }).catch(() => undefined);
+      }
+      return record;
+    }
+
+    const userSnap = await db.collection('users').doc(params.uid).get().catch(() => null);
+    const userRaw = userSnap?.exists ? (userSnap.data() as Record<string, unknown>) : {};
+    const resolvedName = String(userRaw?.name || userRaw?.displayName || cleanName);
+    const resolvedEmail = String(userRaw?.email || cleanEmail);
+    const resolvedPhone = String(userRaw?.phone || cleanPhone);
+    const resolvedPhoto = String(userRaw?.photoUrl || userRaw?.avatarUrl || cleanPhoto || '').trim();
+    const resolvedReg =
+      timestampToIso(userRaw?.createdAt) || params.registeredAt || nowIso;
+
+    let studentId = generateCandidateStudentIdFromUidExpress(params.uid, 0);
+    for (let attempt = 1; attempt <= 6; attempt += 1) {
+      const dupSnap = await db
+        .collection('studentProfiles')
+        .where('studentId', '==', studentId)
+        .limit(1)
+        .get()
+        .catch(() => null);
+      if (!dupSnap || dupSnap.empty) break;
+      studentId = generateCandidateStudentIdFromUidExpress(params.uid, attempt);
+    }
+
+    const record: StudentProfileRecord = {
+      uid: params.uid,
+      studentId,
+      name: resolvedName,
+      email: resolvedEmail,
+      phone: resolvedPhone,
+      ...(resolvedPhoto ? { photoUrl: resolvedPhoto } : {}),
+      registeredAt: resolvedReg,
+      updatedAt: nowIso
+    };
+    await profRef.set(record, { merge: true });
+    return record;
+  }
+
+  if (!params.allowMemoryFallback) {
+    throw new Error('FIRESTORE_UNAVAILABLE');
+  }
+
+  const existingMem = params.mirror.studentProfiles[params.uid];
+  if (existingMem) {
+    if (!existingMem.studentId) {
+      existingMem.studentId = generateCandidateStudentIdFromUidExpress(params.uid);
+    }
+    return existingMem;
+  }
+
+  const userMem = params.mirror.users[params.uid];
+  const takenIds = new Set(
+    Object.values(params.mirror.studentProfiles).map(p => p.studentId)
+  );
+  let studentId = generateCandidateStudentIdFromUidExpress(params.uid, 0);
+  for (let attempt = 1; attempt <= 8; attempt += 1) {
+    if (!takenIds.has(studentId)) break;
+    studentId = generateCandidateStudentIdFromUidExpress(params.uid, attempt);
+  }
+
+  const created: StudentProfileRecord = {
+    uid: params.uid,
+    studentId,
+    name: userMem?.name || cleanName,
+    email: userMem?.email || cleanEmail,
+    phone: userMem?.phone || cleanPhone,
+    ...(cleanPhoto ? { photoUrl: cleanPhoto } : {}),
+    registeredAt: userMem?.createdAt || params.registeredAt || nowIso,
+    updatedAt: nowIso
+  };
+  params.mirror.studentProfiles[params.uid] = created;
+  return created;
+}
+
+export async function updateStudentProfileExpress(params: {
+  uid: string;
+  email?: string;
+  patch: {
+    name?: string;
+    phone?: string;
+    photoUrl?: string | null;
+  };
+  mirror: MemoryMirror;
+  db?: Firestore;
+  useFirestoreDb: boolean;
+  allowMemoryFallback: boolean;
+}): Promise<StudentProfileRecord> {
+  const db = params.db || adminDb;
+  const current = await resolveOrProvisionStudentProfileExpress({
+    uid: params.uid,
+    email: params.email,
+    mirror: params.mirror,
+    db,
+    useFirestoreDb: params.useFirestoreDb,
+    allowMemoryFallback: params.allowMemoryFallback
+  });
+  const nowIso = new Date().toISOString();
+  const nextName =
+    params.patch.name !== undefined ? String(params.patch.name).trim() : current.name;
+  const nextPhone =
+    params.patch.phone !== undefined ? String(params.patch.phone).trim() : current.phone;
+  const nextPhotoUrl =
+    params.patch.photoUrl === null
+      ? undefined
+      : params.patch.photoUrl !== undefined
+      ? String(params.patch.photoUrl).trim() || undefined
+      : current.photoUrl;
+
+  const updated: StudentProfileRecord = {
+    ...current,
+    name: nextName,
+    phone: nextPhone,
+    ...(nextPhotoUrl ? { photoUrl: nextPhotoUrl } : {}),
+    updatedAt: nowIso
+  };
+  if (params.patch.photoUrl === null) {
+    delete updated.photoUrl;
+  }
+
+  if (params.useFirestoreDb) {
+    const batch = db.batch();
+    batch.set(
+      db.collection('studentProfiles').doc(params.uid),
+      {
+        uid: updated.uid,
+        studentId: updated.studentId,
+        name: updated.name,
+        email: updated.email,
+        phone: updated.phone,
+        photoUrl: updated.photoUrl || null,
+        registeredAt: updated.registeredAt,
+        updatedAt: updated.updatedAt
+      },
+      { merge: true }
+    );
+    batch.set(
+      db.collection('users').doc(params.uid),
+      {
+        name: updated.name,
+        phone: updated.phone,
+        photoUrl: updated.photoUrl || null,
+        updatedAt: updated.updatedAt
+      },
+      { merge: true }
+    );
+    await batch.commit();
+    return updated;
+  }
+
+  params.mirror.studentProfiles[params.uid] = updated;
+  if (params.mirror.users[params.uid]) {
+    params.mirror.users[params.uid] = {
+      ...params.mirror.users[params.uid],
+      name: updated.name,
+      phone: updated.phone
+    };
+  }
+  return updated;
+}
+
+export async function getTrialModelTestsConfigExpress(params: {
+  mirror: MemoryMirror;
+  db?: Firestore;
+  useFirestoreDb: boolean;
+  allowMemoryFallback: boolean;
+}): Promise<TrialModelTestsConfig> {
+  const db = params.db || adminDb;
+  if (params.useFirestoreDb) {
+    const snap = await db.collection('config').doc('trialModelTests').get().catch(() => null);
+    if (snap?.exists) {
+      const d = (snap.data() || {}) as Record<string, unknown>;
+      const examIds = Array.isArray(d.examIds)
+        ? Array.from(new Set(d.examIds.map(v => String(v || '').trim()).filter(Boolean))).slice(
+            0,
+            MAX_TRIAL_MODEL_TESTS
+          )
+        : [];
+      return {
+        examIds,
+        maxAttempts: Math.max(1, Number(d.maxAttempts ?? MAX_TRIAL_MODEL_TESTS)),
+        updatedAt: timestampToIso(d.updatedAt) || new Date(0).toISOString(),
+        ...(typeof d.updatedBy === 'string' && d.updatedBy ? { updatedBy: d.updatedBy } : {})
+      };
+    }
+    return {
+      examIds: [],
+      maxAttempts: MAX_TRIAL_MODEL_TESTS,
+      updatedAt: new Date(0).toISOString()
+    };
+  }
+  if (!params.allowMemoryFallback) {
+    throw new Error('FIRESTORE_UNAVAILABLE');
+  }
+  return {
+    ...params.mirror.trialModelTestsConfig,
+    examIds: [...params.mirror.trialModelTestsConfig.examIds]
+  };
+}
+
+export async function saveTrialModelTestsConfigExpress(params: {
+  examIds: string[];
+  updatedBy: string;
+  mirror: MemoryMirror;
+  db?: Firestore;
+  useFirestoreDb: boolean;
+  allowMemoryFallback: boolean;
+}): Promise<TrialModelTestsConfig> {
+  const db = params.db || adminDb;
+  const cleanedIds = Array.from(
+    new Set(params.examIds.map(v => String(v || '').trim()).filter(Boolean))
+  ).slice(0, MAX_TRIAL_MODEL_TESTS);
+  const next: TrialModelTestsConfig = {
+    examIds: cleanedIds,
+    maxAttempts: MAX_TRIAL_MODEL_TESTS,
+    updatedAt: new Date().toISOString(),
+    updatedBy: params.updatedBy
+  };
+
+  if (params.useFirestoreDb) {
+    await db.collection('config').doc('trialModelTests').set(next, { merge: true });
+    return next;
+  }
+  if (!params.allowMemoryFallback) {
+    throw new Error('FIRESTORE_UNAVAILABLE');
+  }
+  params.mirror.trialModelTestsConfig = next;
+  return next;
+}
+
+export async function pruneExamFromTrialConfigExpress(params: {
+  examId: string;
+  updatedBy: string;
+  mirror: MemoryMirror;
+  db?: Firestore;
+  useFirestoreDb: boolean;
+  allowMemoryFallback: boolean;
+}): Promise<void> {
+  const cfg = await getTrialModelTestsConfigExpress(params);
+  if (!cfg.examIds.includes(params.examId)) return;
+  await saveTrialModelTestsConfigExpress({
+    examIds: cfg.examIds.filter(id => id !== params.examId),
+    updatedBy: params.updatedBy,
+    mirror: params.mirror,
+    db: params.db,
+    useFirestoreDb: params.useFirestoreDb,
+    allowMemoryFallback: params.allowMemoryFallback
+  });
+}
+
+export async function getTrialModelTestStatusExpress(params: {
+  uid: string;
+  mirror: MemoryMirror;
+  db?: Firestore;
+  useFirestoreDb: boolean;
+  allowMemoryFallback: boolean;
+}): Promise<TrialModelTestStatus> {
+  const db = params.db || adminDb;
+  const config = await getTrialModelTestsConfigExpress(params);
+  const reservations: Array<{
+    examId: string;
+    attemptId: string;
+    status: 'in_progress' | 'submitted' | 'timed_out';
+  }> = [];
+
+  if (params.useFirestoreDb) {
+    const snap = await db
+      .collection('trialExamAttempts')
+      .where('userId', '==', params.uid)
+      .get()
+      .catch(() => null);
+    snap?.forEach(d => {
+      const r = (d.data() || {}) as Record<string, unknown>;
+      const eId = String(r.examId || '').trim();
+      if (!eId) return;
+      const st = String(r.status || 'in_progress');
+      reservations.push({
+        examId: eId,
+        attemptId: String(r.attemptId || ''),
+        status: st === 'submitted' ? 'submitted' : st === 'timed_out' ? 'timed_out' : 'in_progress'
+      });
+    });
+  } else if (params.allowMemoryFallback) {
+    Object.values(params.mirror.trialExamReservations)
+      .filter(r => r.userId === params.uid)
+      .forEach(r => {
+        reservations.push({
+          examId: r.examId,
+          attemptId: r.attemptId,
+          status: r.status
+        });
+      });
+  }
+
+  const attemptedExamIds = Array.from(new Set(reservations.map(r => r.examId)));
+  const inProgress = reservations.find(r => r.status === 'in_progress');
+  const maxAttempts = Math.max(1, config.maxAttempts || MAX_TRIAL_MODEL_TESTS);
+  const attemptsUsed = attemptedExamIds.length;
+  return {
+    selectedExamIds: config.examIds,
+    maxAttempts,
+    attemptsUsed,
+    attemptsRemaining: Math.max(0, maxAttempts - attemptsUsed),
+    attemptedExamIds,
+    inProgressExamId: inProgress ? inProgress.examId : null
+  };
+}
+
+export async function acquireTrialExamReservationExpress(params: {
+  uid: string;
+  examId: string;
+  attemptId: string;
+  maxAttempts: number;
+  mirror: MemoryMirror;
+  db?: Firestore;
+  useFirestoreDb: boolean;
+  allowMemoryFallback: boolean;
+}): Promise<{
+  outcome: 'acquired' | 'existing_in_progress' | 'already_used_this_exam' | 'limit_reached';
+  attemptId?: string;
+}> {
+  const db = params.db || adminDb;
+  const nowIso = new Date().toISOString();
+  const docId = `${params.uid}__${params.examId}`;
+
+  if (params.useFirestoreDb) {
+    return db.runTransaction(async (tx) => {
+      const userResSnap = await tx.get(
+        db.collection('trialExamAttempts').where('userId', '==', params.uid)
+      );
+      const list = userResSnap.docs.map(d => d.data() as {
+        userId: string;
+        examId: string;
+        attemptId: string;
+        status: 'in_progress' | 'submitted' | 'timed_out';
+      });
+      const sameExam = list.find(r => r.examId === params.examId);
+      if (sameExam) {
+        if (sameExam.status === 'in_progress') {
+          return { outcome: 'existing_in_progress' as const, attemptId: sameExam.attemptId };
+        }
+        return { outcome: 'already_used_this_exam' as const };
+      }
+      if (list.length >= params.maxAttempts) {
+        return { outcome: 'limit_reached' as const };
+      }
+      tx.set(db.collection('trialExamAttempts').doc(docId), {
+        userId: params.uid,
+        examId: params.examId,
+        attemptId: params.attemptId,
+        status: 'in_progress',
+        createdAt: nowIso,
+        updatedAt: nowIso
+      });
+      return { outcome: 'acquired' as const, attemptId: params.attemptId };
+    });
+  }
+
+  if (!params.allowMemoryFallback) {
+    throw new Error('FIRESTORE_UNAVAILABLE');
+  }
+  const list = Object.values(params.mirror.trialExamReservations).filter(
+    r => r.userId === params.uid
+  );
+  const sameExam = list.find(r => r.examId === params.examId);
+  if (sameExam) {
+    if (sameExam.status === 'in_progress') {
+      return { outcome: 'existing_in_progress', attemptId: sameExam.attemptId };
+    }
+    return { outcome: 'already_used_this_exam' };
+  }
+  if (list.length >= params.maxAttempts) {
+    return { outcome: 'limit_reached' };
+  }
+  params.mirror.trialExamReservations[docId] = {
+    userId: params.uid,
+    examId: params.examId,
+    attemptId: params.attemptId,
+    status: 'in_progress',
+    createdAt: nowIso,
+    updatedAt: nowIso
+  };
+  return { outcome: 'acquired', attemptId: params.attemptId };
+}
+
+export async function markTrialExamReservationStatusExpress(params: {
+  uid: string;
+  examId: string;
+  status: 'submitted' | 'timed_out';
+  mirror: MemoryMirror;
+  db?: Firestore;
+  useFirestoreDb: boolean;
+  allowMemoryFallback: boolean;
+}): Promise<void> {
+  const db = params.db || adminDb;
+  const docId = `${params.uid}__${params.examId}`;
+  const nowIso = new Date().toISOString();
+  if (params.useFirestoreDb) {
+    const ref = db.collection('trialExamAttempts').doc(docId);
+    const snap = await ref.get().catch(() => null);
+    if (snap?.exists) {
+      await ref.update({ status: params.status, updatedAt: nowIso }).catch(() => undefined);
+    }
+    return;
+  }
+  if (params.allowMemoryFallback && params.mirror.trialExamReservations[docId]) {
+    params.mirror.trialExamReservations[docId].status = params.status;
+    params.mirror.trialExamReservations[docId].updatedAt = nowIso;
+  }
+}
+
+export async function releaseTrialExamReservationExpress(params: {
+  uid: string;
+  examId: string;
+  attemptId: string;
+  mirror: MemoryMirror;
+  db?: Firestore;
+  useFirestoreDb: boolean;
+  allowMemoryFallback: boolean;
+}): Promise<void> {
+  const db = params.db || adminDb;
+  const docId = `${params.uid}__${params.examId}`;
+  if (params.useFirestoreDb) {
+    const ref = db.collection('trialExamAttempts').doc(docId);
+    const snap = await ref.get().catch(() => null);
+    if (snap?.exists && snap.data()?.attemptId === params.attemptId && snap.data()?.status === 'in_progress') {
+      await ref.delete().catch(() => undefined);
+    }
+    return;
+  }
+  const existing = params.mirror.trialExamReservations[docId];
+  if (existing && existing.attemptId === params.attemptId && existing.status === 'in_progress') {
+    delete params.mirror.trialExamReservations[docId];
+  }
+}
+
+export async function listSyllabusCompletionsExpress(params: {
+  uid: string;
+  mirror: MemoryMirror;
+  db?: Firestore;
+  useFirestoreDb: boolean;
+  allowMemoryFallback: boolean;
+}): Promise<SyllabusCompletionRecord[]> {
+  const db = params.db || adminDb;
+  if (params.useFirestoreDb) {
+    const snap = await db
+      .collection('syllabusCompletions')
+      .where('userId', '==', params.uid)
+      .get()
+      .catch(() => null);
+    if (!snap) return [];
+    return snap.docs
+      .map(d => {
+        const raw = (d.data() || {}) as Record<string, unknown>;
+        return {
+          userId: String(raw.userId || params.uid),
+          itemKey: String(raw.itemKey || ''),
+          entityType: String(raw.entityType || 'study_material') as SyllabusEntityType,
+          entityId: String(raw.entityId || ''),
+          subjectId: String(raw.subjectId || 'sub_cpc') as CanonicalSubjectId,
+          contentCategory: String(raw.contentCategory || 'dhara') as ContentCategoryKey,
+          completed: Boolean(raw.completed),
+          completedAt: timestampToIso(raw.completedAt) ?? null,
+          updatedAt: timestampToIso(raw.updatedAt) || new Date().toISOString()
+        } satisfies SyllabusCompletionRecord;
+      })
+      .filter(r => Boolean(r.itemKey));
+  }
+  if (!params.allowMemoryFallback) {
+    throw new Error('FIRESTORE_UNAVAILABLE');
+  }
+  return [...(params.mirror.syllabusCompletions[params.uid] || [])];
+}
+
+export async function upsertSyllabusCompletionExpress(params: {
+  record: SyllabusCompletionRecord;
+  mirror: MemoryMirror;
+  db?: Firestore;
+  useFirestoreDb: boolean;
+  allowMemoryFallback: boolean;
+}): Promise<SyllabusCompletionRecord> {
+  const db = params.db || adminDb;
+  const docId = `${params.record.userId}__${params.record.itemKey.replace(/[^a-zA-Z0-9_.:-]/g, '_')}`;
+  if (params.useFirestoreDb) {
+    await db.collection('syllabusCompletions').doc(docId).set(params.record, { merge: true });
+    return params.record;
+  }
+  if (!params.allowMemoryFallback) {
+    throw new Error('FIRESTORE_UNAVAILABLE');
+  }
+  const existingList = params.mirror.syllabusCompletions[params.record.userId] || [];
+  const nextList = existingList.filter(r => r.itemKey !== params.record.itemKey);
+  nextList.unshift(params.record);
+  params.mirror.syllabusCompletions[params.record.userId] = nextList;
+  return params.record;
+}
+
+export async function computeSyllabusProgressExpress(params: {
+  uid: string;
+  access?: PackageAccessProfile | null;
+  mirror: MemoryMirror;
+  db?: Firestore;
+  useFirestoreDb: boolean;
+  allowMemoryFallback: boolean;
+}): Promise<SyllabusProgressDashboard> {
+  const db = params.db || adminDb;
+  let materials: StudyMaterial[] = [];
+  let writtenQuestions: WrittenQuestion[] = [];
+  let draftingItems: DraftingItem[] = [];
+  let problemSolutions: ProblemSolutionItem[] = [];
+
+  if (params.useFirestoreDb) {
+    const [mSnap, wSnap, dSnap, pSnap] = await Promise.all([
+      db.collection('studyMaterials').get().catch(() => null),
+      db.collection('writtenQuestions').get().catch(() => null),
+      db.collection('draftingItems').get().catch(() => null),
+      db.collection('problemSolutions').get().catch(() => null)
+    ]);
+    materials = mSnap ? mSnap.docs.map(d => ({ ...(d.data() as StudyMaterial), id: d.id })) : [];
+    writtenQuestions = wSnap ? wSnap.docs.map(d => ({ ...(d.data() as WrittenQuestion), id: d.id })) : [];
+    draftingItems = dSnap ? dSnap.docs.map(d => ({ ...(d.data() as DraftingItem), id: d.id })) : [];
+    problemSolutions = pSnap ? pSnap.docs.map(d => ({ ...(d.data() as ProblemSolutionItem), id: d.id })) : [];
+  } else if (params.allowMemoryFallback) {
+    materials = [...params.mirror.studyMaterials];
+    writtenQuestions = [...params.mirror.writtenQuestions];
+    draftingItems = [...params.mirror.draftingItems];
+    problemSolutions = [...params.mirror.problemSolutions];
+  } else {
+    throw new Error('FIRESTORE_UNAVAILABLE');
+  }
+
+  const [completions] = await Promise.all([
+    listSyllabusCompletionsExpress({
+      uid: params.uid,
+      mirror: params.mirror,
+      db,
+      useFirestoreDb: params.useFirestoreDb,
+      allowMemoryFallback: params.allowMemoryFallback
+    })
+  ]);
+
+  const catalog = buildSyllabusCatalogFromEntities({
+    materials,
+    writtenQuestions,
+    draftingItems,
+    problemSolutions
+  });
+
+  return computeSyllabusProgressDashboard({
+    catalog,
+    completions,
+    access: params.access
+  });
+}
+
+export async function resolveSyllabusCatalogItemExpress(params: {
+  entityType: SyllabusEntityType;
+  entityId: string;
+  mirror: MemoryMirror;
+  db?: Firestore;
+  useFirestoreDb: boolean;
+  allowMemoryFallback: boolean;
+}) {
+  const db = params.db || adminDb;
+  let materials: StudyMaterial[] = [];
+  let writtenQuestions: WrittenQuestion[] = [];
+  let draftingItems: DraftingItem[] = [];
+  let problemSolutions: ProblemSolutionItem[] = [];
+
+  if (params.useFirestoreDb) {
+    if (params.entityType === 'study_material') {
+      const s = await db.collection('studyMaterials').doc(params.entityId).get();
+      if (s.exists) materials = [{ ...(s.data() as StudyMaterial), id: s.id }];
+    } else if (params.entityType === 'written_question') {
+      const s = await db.collection('writtenQuestions').doc(params.entityId).get();
+      if (s.exists) writtenQuestions = [{ ...(s.data() as WrittenQuestion), id: s.id }];
+    } else if (params.entityType === 'drafting_item') {
+      const s = await db.collection('draftingItems').doc(params.entityId).get();
+      if (s.exists) draftingItems = [{ ...(s.data() as DraftingItem), id: s.id }];
+    } else if (params.entityType === 'problem_solution') {
+      const s = await db.collection('problemSolutions').doc(params.entityId).get();
+      if (s.exists) problemSolutions = [{ ...(s.data() as ProblemSolutionItem), id: s.id }];
+    }
+  } else if (params.allowMemoryFallback) {
+    materials = params.mirror.studyMaterials.filter(m => m.id === params.entityId);
+    writtenQuestions = params.mirror.writtenQuestions.filter(w => w.id === params.entityId);
+    draftingItems = params.mirror.draftingItems.filter(d => d.id === params.entityId);
+    problemSolutions = params.mirror.problemSolutions.filter(p => p.id === params.entityId);
+  }
+
+  const catalog = buildSyllabusCatalogFromEntities({
+    materials,
+    writtenQuestions,
+    draftingItems,
+    problemSolutions
+  });
+  const targetKey = buildSyllabusItemKey(params.entityType, params.entityId);
+  return catalog.find(item => item.itemKey === targetKey) || null;
+}
+
 
 
 

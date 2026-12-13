@@ -1,18 +1,50 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, BookOpen, Scale, Search } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  BookOpen,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Circle,
+  Lock,
+  Scale,
+  Search
+} from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { CANONICAL_LAW_SUBJECT_SECTIONS } from '../data/contentSections';
 import { apiFetchProblemSolutions } from '../lib/api';
+import { buildSyllabusItemKey } from '../utils/syllabusProgress';
 import type { ProblemSolutionItem } from '../types';
 
+const ITEMS_PER_PAGE = 10;
+
 export const ProblemSolutionView: React.FC = () => {
-  const { language, t, setActiveScreen } = useApp();
+  const {
+    language,
+    t,
+    isLoggedIn,
+    packageAccess,
+    isSubjectUnlocked,
+    openAuthModal,
+    openSubscriptionModal,
+    packages,
+    syllabusProgress,
+    toggleSyllabusCompletion,
+    setActiveScreen
+  } = useApp();
 
   const [subjectFilter, setSubjectFilter] = useState<string>('all');
   const [search, setSearch] = useState<string>('');
   const [items, setItems] = useState<ProblemSolutionItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [page, setPage] = useState<number>(1);
+
+  const completedSet = useMemo(
+    () => new Set(syllabusProgress?.completedItemKeys || []),
+    [syllabusProgress?.completedItemKeys]
+  );
 
   const loadItems = useCallback(async () => {
     setLoading(true);
@@ -31,7 +63,33 @@ export const ProblemSolutionView: React.FC = () => {
     void loadItems();
   }, [loadItems]);
 
-  const activeItem = items.find(i => i.id === selectedId) || items[0] || null;
+  const totalPages = Math.max(1, Math.ceil(items.length / ITEMS_PER_PAGE));
+  const safePage = Math.min(page, totalPages);
+  const pagedItems = items.slice((safePage - 1) * ITEMS_PER_PAGE, safePage * ITEMS_PER_PAGE);
+  const activeItem = items.find(i => i.id === selectedId) || pagedItems[0] || null;
+
+  const activeCompleted = activeItem
+    ? completedSet.has(buildSyllabusItemKey('problem_solution', activeItem.id))
+    : false;
+
+  const handleToggleCompleted = async (item: ProblemSolutionItem) => {
+    if (!isLoggedIn) {
+      openAuthModal('signin');
+      return;
+    }
+    const key = buildSyllabusItemKey('problem_solution', item.id);
+    const currentlyDone = completedSet.has(key);
+    setTogglingId(item.id);
+    try {
+      await toggleSyllabusCompletion({
+        entityType: 'problem_solution',
+        entityId: item.id,
+        completed: !currentlyDone
+      });
+    } finally {
+      setTogglingId(null);
+    }
+  };
 
   return (
     <div className="max-w-7xl mx-auto space-y-6 pb-16">
@@ -46,7 +104,7 @@ export const ProblemSolutionView: React.FC = () => {
             <span>{t('পাঠ্য লাইব্রেরিতে ফিরুন', 'Back to Study Materials')}</span>
           </button>
           <p className="text-xs font-bold uppercase tracking-wider text-[#B38E22] dark:text-[#D4AF37]">
-            {t('স্বতন্ত্র বিভাগ · প্রবলেম সল্যুশন', 'Dedicated Non-Subject Section · Fact-Problem Solving')}
+            {t('স্বতন্ত্র বিভাগ · প্রবলেম সল্যুশন', 'Dedicated Section · Fact-Problem Solving')}
           </p>
           <h1 className="text-2xl sm:text-3xl font-black text-[#102A43] dark:text-white tracking-tight mt-1">
             {t('ঘটনাভিত্তিক আইনি সমস্যা ও সমাধান', 'Legal Problem & Solution Study Bank')}
@@ -59,29 +117,47 @@ export const ProblemSolutionView: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setSubjectFilter('all')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+            onClick={() => {
+              setSubjectFilter('all');
+              setPage(1);
+            }}
+            className={`min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
               subjectFilter === 'all'
                 ? 'bg-[#102A43] text-[#D4AF37]'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
             }`}
           >
-            {t('সকল সমস্যা', 'All Problems')}
+            {packageAccess.isTrialAccess
+              ? t('ট্যুর বিষয় (CPC ও SRA)', 'Tour Subjects (CPC & SRA)')
+              : t('সকল সমস্যা', 'All Problems')}
           </button>
-          {CANONICAL_LAW_SUBJECT_SECTIONS.map(sec => (
-            <button
-              key={sec.id}
-              type="button"
-              onClick={() => setSubjectFilter(sec.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-                subjectFilter === sec.id
-                  ? 'bg-[#102A43] text-[#D4AF37]'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-              }`}
-            >
-              {sec.code}
-            </button>
-          ))}
+          {CANONICAL_LAW_SUBJECT_SECTIONS.map(sec => {
+            const lockedInTour = Boolean(packageAccess.isTrialAccess && !isSubjectUnlocked(sec.id));
+            return (
+              <button
+                key={sec.id}
+                type="button"
+                onClick={() => {
+                  if (lockedInTour) {
+                    openSubscriptionModal(packages.find(p => p.id === 'pkg_monthly')?.id || packages[0]?.id);
+                    return;
+                  }
+                  setSubjectFilter(sec.id);
+                  setPage(1);
+                }}
+                className={`min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 ${
+                  subjectFilter === sec.id
+                    ? 'bg-[#102A43] text-[#D4AF37]'
+                    : lockedInTour
+                      ? 'bg-amber-50/70 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                {lockedInTour && <Lock className="w-3 h-3" />}
+                <span>{sec.code}</span>
+              </button>
+            );
+          })}
         </div>
 
         <div className="flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70">
@@ -89,7 +165,10 @@ export const ProblemSolutionView: React.FC = () => {
           <input
             type="text"
             value={search}
-            onChange={e => setSearch(e.target.value)}
+            onChange={e => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
             placeholder={t('ঘটনা, ধারা বা বিষয়বস্তু দিয়ে খুঁজুন...', 'Search by scenario or statutory section...')}
             className="w-full bg-transparent text-xs sm:text-sm outline-none text-[#102A43] dark:text-slate-100"
           />
@@ -97,11 +176,11 @@ export const ProblemSolutionView: React.FC = () => {
       </div>
 
       {loading ? (
-        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-12 text-center text-sm text-slate-500">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-12 text-center text-sm text-slate-500">
           {t('প্রবলেম সল্যুশন লোড হচ্ছে...', 'Loading legal problems...')}
         </div>
       ) : items.length === 0 ? (
-        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-12 text-center space-y-3">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-12 text-center space-y-3">
           <Scale className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
           <h3 className="text-base font-bold text-[#102A43] dark:text-white">
             {t('এখনো কোনো প্রবলেম সল্যুশন প্রকাশিত হয়নি', 'No Published Problem Solutions Yet')}
@@ -109,50 +188,116 @@ export const ProblemSolutionView: React.FC = () => {
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-          <div className="lg:col-span-1 space-y-2.5">
-            {items.map(item => {
-              const isSelected = activeItem?.id === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setSelectedId(item.id)}
-                  className={`w-full text-left p-4 rounded-2xl border transition cursor-pointer space-y-1 ${
-                    isSelected
-                      ? 'bg-[#102A43] text-white border-[#D4AF37] shadow-sm'
-                      : 'bg-white dark:bg-slate-900 text-[#102A43] dark:text-slate-100 border-slate-200 dark:border-slate-800 hover:border-[#D4AF37]/60'
-                  }`}
-                >
-                  <p
-                    className={`text-[10px] font-mono uppercase font-bold ${
-                      isSelected ? 'text-[#D4AF37]' : 'text-slate-500 dark:text-slate-400'
+          {/* Compact List + Pagination */}
+          <div className="lg:col-span-1 space-y-3">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
+              {pagedItems.map(item => {
+                const isSelected = activeItem?.id === item.id;
+                const isDone = completedSet.has(buildSyllabusItemKey('problem_solution', item.id));
+                return (
+                  <div
+                    key={item.id}
+                    className={`p-3.5 transition flex items-start justify-between gap-2 ${
+                      isSelected
+                        ? 'bg-[#102A43] text-white'
+                        : 'bg-white dark:bg-slate-900 text-[#102A43] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/60'
                     }`}
                   >
-                    {item.relatedSubjectId
-                      ? CANONICAL_LAW_SUBJECT_SECTIONS.find(s => s.id === item.relatedSubjectId)?.code ||
-                        item.relatedSubjectId
-                      : t('সাধারণ', 'General')}
-                  </p>
-                  <h3 className="text-sm font-bold leading-snug">
-                    {language === 'bn' ? item.titleBn : item.titleEn || item.titleBn}
-                  </h3>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedId(item.id)}
+                      className="text-left flex-1 min-w-0 cursor-pointer space-y-1"
+                    >
+                      <p
+                        className={`text-[10px] font-mono uppercase font-bold truncate ${
+                          isSelected ? 'text-[#D4AF37]' : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {item.relatedSubjectId
+                          ? CANONICAL_LAW_SUBJECT_SECTIONS.find(s => s.id === item.relatedSubjectId)?.code ||
+                            item.relatedSubjectId
+                          : t('সাধারণ', 'General')}
+                      </p>
+                      <h3 className="text-sm font-bold leading-snug">
+                        {language === 'bn' ? item.titleBn : item.titleEn || item.titleBn}
+                      </h3>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={togglingId === item.id}
+                      onClick={() => void handleToggleCompleted(item)}
+                      aria-label={isDone ? t('সম্পন্ন হয়েছে', 'Completed') : t('সম্পন্ন করেছি', 'Mark Done')}
+                      className={`p-1.5 rounded-lg shrink-0 cursor-pointer ${
+                        isDone
+                          ? 'text-[#0D9488] dark:text-teal-400'
+                          : isSelected
+                            ? 'text-slate-300 hover:text-white'
+                            : 'text-slate-400 hover:text-[#0D9488]'
+                      }`}
+                    >
+                      {isDone ? <CheckCircle2 className="w-4 h-4" /> : <Circle className="w-4 h-4" />}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            {totalPages > 1 && (
+              <div className="flex items-center justify-between text-xs font-bold">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setPage(p => Math.max(1, p - 1))}
+                  className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 disabled:opacity-40 cursor-pointer inline-flex items-center gap-1"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span>{t('পূর্ববর্তী', 'Prev')}</span>
                 </button>
-              );
-            })}
+                <span className="font-mono tabular-nums text-slate-500">
+                  {safePage}/{totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+                  className="px-3 py-1.5 rounded-xl bg-[#102A43] text-[#D4AF37] disabled:opacity-40 cursor-pointer inline-flex items-center gap-1"
+                >
+                  <span>{t('পরবর্তী', 'Next')}</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
           </div>
 
           {activeItem && (
-            <div className="lg:col-span-2 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-xs space-y-5">
-              <div className="border-b border-slate-100 dark:border-slate-800 pb-4">
-                <p className="text-xs font-mono font-bold text-[#B38E22] dark:text-[#D4AF37]">
-                  {activeItem.applicableProvisions || t('প্রযোজ্য আইন ও ধারা', 'Applicable Provisions')}
-                </p>
-                <h2 className="text-xl font-black text-[#102A43] dark:text-white mt-1">
-                  {language === 'bn' ? activeItem.titleBn : activeItem.titleEn || activeItem.titleBn}
-                </h2>
+            <div className="lg:col-span-2 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-xs space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
+                <div>
+                  <p className="text-xs font-mono font-bold text-[#B38E22] dark:text-[#D4AF37]">
+                    {activeItem.applicableProvisions || t('প্রযোজ্য আইন ও ধারা', 'Applicable Provisions')}
+                  </p>
+                  <h2 className="text-xl font-black text-[#102A43] dark:text-white mt-1">
+                    {language === 'bn' ? activeItem.titleBn : activeItem.titleEn || activeItem.titleBn}
+                  </h2>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={togglingId === activeItem.id}
+                  onClick={() => void handleToggleCompleted(activeItem)}
+                  className={`min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border cursor-pointer transition ${
+                    activeCompleted
+                      ? 'bg-[#0D9488] text-white border-[#0D9488]'
+                      : 'bg-slate-50 dark:bg-slate-800 text-[#102A43] dark:text-slate-100 border-slate-200 dark:border-slate-700 hover:border-[#0D9488]'
+                  }`}
+                >
+                  {activeCompleted ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Circle className="w-3.5 h-3.5" />}
+                  <span>{activeCompleted ? t('সম্পন্ন', 'Completed') : t('সম্পন্ন করেছি', 'Mark Done')}</span>
+                </button>
               </div>
 
-              <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-1.5">
+              <div className="p-4 sm:p-5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-1.5">
                 <h3 className="text-xs font-black uppercase tracking-wider text-[#102A43] dark:text-[#D4AF37]">
                   {t('ঘটনা / আইনি সমস্যা (Fact Scenario)', 'Fact Scenario')}
                 </h3>
@@ -170,8 +315,8 @@ export const ProblemSolutionView: React.FC = () => {
                     {(language === 'bn'
                       ? activeItem.reasoningStepsBn
                       : activeItem.reasoningStepsEn.length > 0
-                      ? activeItem.reasoningStepsEn
-                      : activeItem.reasoningStepsBn
+                        ? activeItem.reasoningStepsEn
+                        : activeItem.reasoningStepsBn
                     ).map((step, idx) => (
                       <li
                         key={idx}
@@ -187,7 +332,7 @@ export const ProblemSolutionView: React.FC = () => {
                 </div>
               )}
 
-              <div className="p-4 sm:p-5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 space-y-1.5">
+              <div className="p-4 sm:p-5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 space-y-1.5">
                 <h3 className="text-xs font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
                   <BookOpen className="w-3.5 h-3.5" />
                   <span>{t('আদর্শ উত্তর ও সিদ্ধান্ত (Model Answer)', 'Model Answer & Conclusion')}</span>
@@ -200,7 +345,7 @@ export const ProblemSolutionView: React.FC = () => {
               </div>
 
               {(activeItem.explanationBn || activeItem.explanationEn) && (
-                <div className="p-4 rounded-2xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-[#D4AF37]/30 text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+                <div className="p-4 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-[#D4AF37]/30 text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
                   <strong className="block text-[#102A43] dark:text-[#D4AF37] mb-1">
                     {t('পর্যালোচনা ও টিপস:', 'Examiner Commentary:')}
                   </strong>

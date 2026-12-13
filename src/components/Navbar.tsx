@@ -27,10 +27,15 @@ import {
   Monitor,
   Layers,
   ClipboardCheck,
-  BookMarked
+  BookMarked,
+  Menu
 } from 'lucide-react';
 
-export const Navbar: React.FC = () => {
+interface NavbarProps {
+  onOpenPortalDrawer?: () => void;
+}
+
+export const Navbar: React.FC<NavbarProps> = ({ onOpenPortalDrawer }) => {
   const {
     language,
     toggleLanguage,
@@ -107,7 +112,7 @@ export const Navbar: React.FC = () => {
 
   const handleViewAllNoticesOnDashboard = () => {
     setNotificationPanelOpen(false);
-    setActiveScreen('dashboard');
+    setActiveScreen('notices');
     if (typeof window !== 'undefined') {
       setTimeout(() => {
         const el = document.getElementById('student-notices-section');
@@ -140,19 +145,36 @@ export const Navbar: React.FC = () => {
     <header className="sticky top-0 z-40 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shadow-xs transition-colors">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2 py-2.5 md:py-0 md:min-h-[4.5rem] md:flex-nowrap">
-          {/* 1. Brand Logo */}
-          <div
-            className="order-1 cursor-pointer shrink-0"
-            onClick={() => setActiveScreen(isLoggedIn ? 'dashboard' : 'landing')}
-            title="Sanad Prep BD Home"
-          >
-            <Logo
-              size="md"
-              variant="navbar"
-              language={language}
-              showTagline={true}
-              hideTaglineOnMobile={true}
-            />
+          {/* 1. Brand Logo + Mobile Portal Drawer Button */}
+          <div className="order-1 flex items-center gap-2 shrink-0">
+            {isLoggedIn &&
+              activeScreen !== 'landing' &&
+              activeScreen !== 'admin_login' &&
+              onOpenPortalDrawer && (
+                <button
+                  type="button"
+                  onClick={onOpenPortalDrawer}
+                  className="lg:hidden min-w-[40px] min-h-[40px] p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[#102A43] dark:text-[#D4AF37] flex items-center justify-center cursor-pointer shrink-0"
+                  aria-label={t('পোর্টাল মেনু খুলুন', 'Open portal menu')}
+                  title={t('পোর্টাল মেনু', 'Portal Menu')}
+                >
+                  <Menu className="w-5 h-5" />
+                </button>
+              )}
+
+            <div
+              className="cursor-pointer shrink-0"
+              onClick={() => setActiveScreen(isLoggedIn ? 'dashboard' : 'landing')}
+              title="Sanad Prep BD Home"
+            >
+              <Logo
+                size="md"
+                variant="navbar"
+                language={language}
+                showTagline={true}
+                hideTaglineOnMobile={true}
+              />
+            </div>
           </div>
 
           {/* 2. Primary Navigation (Desktop & Tablet inline; Mobile uses bottom bar + compact links) */}

@@ -85,6 +85,7 @@ export interface DecodedAuthUser {
   emailVerified: boolean;
   signInProvider?: string;
   name?: string;
+  picture?: string;
   idToken?: string;
   authTime?: number;
   issuedAt?: number;

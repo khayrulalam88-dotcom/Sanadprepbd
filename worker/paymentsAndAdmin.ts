@@ -1,20 +1,25 @@
 import { INITIAL_EXAM_DATE_CONFIG, INITIAL_PACKAGES } from '../src/data/initialPackages.ts';
-import { INITIAL_EXAMS } from '../src/data/initialExams.ts';
-import type {
-  AdminStudentSearchItem,
-  ComplimentaryCanonicalPackageId,
-  ComplimentaryPackageAccess,
-  ComplimentaryPackageAuditEntry,
-  Exam,
-  ExamDateConfig,
-  ExamResult,
-  FreeTrialAccess,
-  PaymentRequest,
-  PaymentSettings,
-  SubscriptionPackage,
-  SupportContactSettings,
-  UserRole
+import { INITIAL_EXAMS, SUBJECT_PRACTICE_TESTS } from '../src/data/initialExams.ts';
+import {
+  MAX_TRIAL_MODEL_TESTS,
+  type AdminExamAttemptSummary,
+  type AdminExamWithStats,
+  type AdminStudentSearchItem,
+  type ComplimentaryCanonicalPackageId,
+  type ComplimentaryPackageAccess,
+  type ComplimentaryPackageAuditEntry,
+  type Exam,
+  type ExamDateConfig,
+  type ExamResult,
+  type FreeTrialAccess,
+  type PaymentRequest,
+  type PaymentSettings,
+  type StudentProfileAggregate,
+  type SubscriptionPackage,
+  type SupportContactSettings,
+  type UserRole
 } from '../src/types/index.ts';
+import { isDemoFullMockExam } from '../src/lib/fullMockSelection.ts';
 import {
   isCanonicalComplimentaryPackageId,
   isComplimentaryAccessActive
@@ -38,10 +43,15 @@ import {
   expireOrCancelUserSubscriptionsD1,
   findPaymentRequestByTrxIdD1,
   findSubscriptionByTrxIdD1,
+  generateCandidateStudentIdFromUid,
   getComplimentaryAccessForUserKeyless,
   getExamFromCacheD1,
   getFreeTrialStatusKeyless,
   getPaymentRequestD1,
+  getSubjectPracticeProgressSummaryD1,
+  getTrialModelTestStatusD1,
+  getTrialModelTestsConfigD1,
+  hasActiveInProgressExamAttemptsD1,
   hasPaymentAuditLogD1,
   insertComplimentaryAuditLogD1,
   insertPaymentRequestAtomicD1,
@@ -49,9 +59,15 @@ import {
   listAuditLogsD1,
   listComplimentaryAccessD1,
   listComplimentaryAuditLogsD1,
+  listExamAttemptStatsByExamD1,
+  listExamAttemptsByExamD1,
+  listExamResultsByUserD1,
+  listExamsFromCacheD1,
+  listFavouriteQuestionsD1,
   listFreeTrialsD1,
   listPackagesCacheD1,
   listPaymentRequestsD1,
+  listStudentProfilesMapD1,
   listSubscriptionsD1,
   listUnsyncedAuditLogsD1,
   listUnsyncedComplimentaryAccessD1,
@@ -71,8 +87,15 @@ import {
   markPaymentsSyncedD1,
   normalizeComplimentaryAccessDoc,
   normalizeSubscriptionDoc,
+  permanentDeleteExamD1,
+  pruneExamFromTrialConfigD1,
+  resolveOrProvisionStudentProfileD1,
+  resolveUserPackageAccessKeyless,
+  restoreExamD1,
   revokeUserSessionsByAdminD1,
+  saveTrialModelTestsConfigD1,
   softDeleteExamD1,
+  updateStudentProfileD1,
   upsertComplimentaryAccessD1,
   upsertExamCacheD1,
   upsertExamsBatchD1,
@@ -84,6 +107,7 @@ import {
   writeAuditLogD1,
   type RateLimitResult
 } from './d1Store.ts';
+import { computeUserSyllabusProgressD1 } from './contentAndMaterials.ts';
 import {
   computeEffectivePackagePrice,
   isCanonicalPackageId,
@@ -1794,7 +1818,8 @@ export async function handlePaymentsAndAdminRoutes(
       d1Comp,
       fsTrials,
       d1Trials,
-      d1Payments
+      d1Payments,
+      profileMap
     ] = await Promise.all([
       ownerClient
         .listDocuments<Record<string, unknown>>('users', {
@@ -1827,7 +1852,8 @@ export async function handlePaymentsAndAdminRoutes(
         })
         .catch(() => [] as Array<Record<string, unknown> & { id: string }>),
       listFreeTrialsD1(db, nowMs, 500).catch(() => [] as Array<{ uid: string; normalizedEmail: string; access: FreeTrialAccess }>),
-      listPaymentRequestsD1(db).catch(() => [] as PaymentRequest[])
+      listPaymentRequestsD1(db).catch(() => [] as PaymentRequest[]),
+      listStudentProfilesMapD1(db)
     ]);
 
     const legacyStr = (obj: unknown, key: string): string =>
@@ -1836,21 +1862,24 @@ export async function handlePaymentsAndAdminRoutes(
     const upsertStudentSeed = (uid: string, seed: Partial<AdminStudentSearchItem>) => {
       const cleanUid = uid.trim();
       if (!cleanUid || cleanUid === ownerUid) return;
+      const d1Prof = profileMap.get(cleanUid);
       const existing = studentMap.get(cleanUid);
       if (!existing) {
         studentMap.set(cleanUid, {
           uid: cleanUid,
-          name: seed.name || 'শিক্ষার্থী',
-          email: seed.email || '',
-          phone: seed.phone || '',
+          studentId: seed.studentId || d1Prof?.studentId || generateCandidateStudentIdFromUid(cleanUid),
+          name: seed.name || d1Prof?.name || 'শিক্ষার্থী',
+          email: seed.email || d1Prof?.email || '',
+          phone: seed.phone || d1Prof?.phone || '',
           role: seed.role || 'student',
-          registeredAt: seed.registeredAt ?? null,
+          registeredAt: seed.registeredAt ?? d1Prof?.registeredAt ?? null,
           paidSubscription: seed.paidSubscription ?? null,
           complimentaryAccess: seed.complimentaryAccess ?? null,
           freeTrial: seed.freeTrial ?? null,
           effectiveAccessSource: 'free'
         });
       } else {
+        if (seed.studentId && !existing.studentId) existing.studentId = seed.studentId;
         if (seed.name && (!existing.name || existing.name === 'শিক্ষার্থী')) existing.name = seed.name;
         if (seed.email && !existing.email) existing.email = seed.email;
         if (seed.phone && !existing.phone) existing.phone = seed.phone;
@@ -1862,9 +1891,20 @@ export async function handlePaymentsAndAdminRoutes(
       }
     };
 
+    for (const [pUid, prof] of profileMap.entries()) {
+      upsertStudentSeed(pUid, {
+        studentId: prof.studentId,
+        name: prof.name,
+        email: prof.email,
+        phone: prof.phone,
+        registeredAt: prof.registeredAt
+      });
+    }
+
     for (const u of fsUsers) {
       if (u.id === ownerUid) continue;
       upsertStudentSeed(u.id, {
+        ...(typeof u.studentId === 'string' && u.studentId ? { studentId: u.studentId } : {}),
         name: String(u.name || u.displayName || 'শিক্ষার্থী'),
         email: String(u.email || ''),
         phone: String(u.phone || ''),
@@ -1990,7 +2030,7 @@ export async function handlePaymentsAndAdminRoutes(
 
     if (rawQuery) {
       students = students.filter(s => {
-        const hay = `${s.uid} ${s.name} ${s.email} ${s.phone}`.toLowerCase();
+        const hay = `${s.uid} ${s.studentId || ''} ${s.name} ${s.email} ${s.phone}`.toLowerCase();
         return hay.includes(rawQuery);
       });
     }
@@ -3801,7 +3841,184 @@ export async function handlePaymentsAndAdminRoutes(
     await upsertExamCacheD1(db, normalized, nowIso);
     await writeAuditLogD1(db, auditEntry, true);
 
+    if (!willBeLive) {
+      await pruneExamFromTrialConfigD1(
+        db,
+        cleanExamId,
+        authUser.email || authUser.uid,
+        nowIso,
+        ownerClient
+      ).catch(() => undefined);
+    }
+
     return { status: 200, payload: { success: true, exam: normalized } };
+  }
+
+  if (pathname === '/api/admin/exams' && method === 'GET') {
+    const authUser = await authenticateFirebaseRequest(ctx.request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    assertOwnerAdmin(authUser, env);
+
+    const ownerClient = firestoreClient.withToken(authUser.idToken);
+    const [fsDocs, d1Exams, d1Stats] = await Promise.all([
+      ownerClient
+        .listDocuments<Record<string, unknown>>('exams', {
+          pageSize: 200,
+          maxPages: 5,
+          fallbackToRunQueryOn403: true
+        })
+        .catch(() => [] as Array<Record<string, unknown> & { id: string }>),
+      listExamsFromCacheD1(db).catch(() => [] as Exam[]),
+      listExamAttemptStatsByExamD1(db)
+    ]);
+
+    const merged = new Map<string, Exam>();
+    for (const s of [...INITIAL_EXAMS, ...SUBJECT_PRACTICE_TESTS]) {
+      merged.set(s.id, s);
+    }
+    for (const d of d1Exams) {
+      merged.set(d.id, d);
+    }
+    for (const raw of fsDocs) {
+      const e = raw as unknown as Exam;
+      merged.set(raw.id, {
+        ...e,
+        id: raw.id,
+        isActive: e.isActive !== undefined ? Boolean(e.isActive) : !e.isPaid,
+        isDeleted: Boolean(e.isDeleted)
+      });
+    }
+
+    const examsWithStats: AdminExamWithStats[] = Array.from(merged.values())
+      .filter(e => (e.type as string) !== 'free_demo')
+      .map(e => ({
+        ...e,
+        stats: d1Stats.get(e.id) || {
+          totalAttempts: 0,
+          completedCount: 0,
+          inProgressCount: 0,
+          timedOutCount: 0,
+          avgScore: 0,
+          passRate: 0,
+          highestScore: 0
+        }
+      }));
+
+    examsWithStats.sort((a, b) => {
+      if (Boolean(a.isDeleted) !== Boolean(b.isDeleted)) return a.isDeleted ? 1 : -1;
+      if (a.type === 'full_mock' && b.type !== 'full_mock') return -1;
+      if (a.type !== 'full_mock' && b.type === 'full_mock') return 1;
+      return String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || ''));
+    });
+
+    return { status: 200, payload: { exams: examsWithStats } };
+  }
+
+  const examAttemptsMatch = pathname.match(/^\/api\/admin\/exams\/([^/]+)\/attempts$/);
+  if (examAttemptsMatch && method === 'GET') {
+    const authUser = await authenticateFirebaseRequest(ctx.request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    assertOwnerAdmin(authUser, env);
+
+    const examId = decodeURIComponent(examAttemptsMatch[1]).trim();
+    const [attempts, profileMap] = await Promise.all([
+      listExamAttemptsByExamD1(db, examId, 300),
+      listStudentProfilesMapD1(db)
+    ]);
+
+    const enriched: AdminExamAttemptSummary[] = attempts.map(a => {
+      const prof = profileMap.get(a.userId);
+      return {
+        ...a,
+        ...(prof?.email ? { studentEmail: prof.email } : {}),
+        ...(prof?.studentId ? { studentId: prof.studentId } : {})
+      };
+    });
+
+    return { status: 200, payload: { examId, attempts: enriched } };
+  }
+
+  const examRestoreMatch = pathname.match(/^\/api\/admin\/exams\/([^/]+)\/restore$/);
+  if (examRestoreMatch && method === 'POST') {
+    const authUser = await authenticateFirebaseRequest(ctx.request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    assertOwnerAdmin(authUser, env);
+
+    const targetId = decodeURIComponent(examRestoreMatch[1]).trim();
+    const ownerClient = firestoreClient.withToken(authUser.idToken);
+    const [fsExisting, d1Existing] = await Promise.all([
+      ownerClient.getDocument<Record<string, unknown>>('exams', targetId).catch(() => null),
+      getExamFromCacheD1(db, targetId)
+    ]);
+    const staticExisting = INITIAL_EXAMS.find(e => e.id === targetId) || null;
+    const existing = (fsExisting as unknown as Exam | null) || d1Existing || staticExisting;
+    if (!existing) {
+      throw new WorkerHttpError(404, 'EXAM_NOT_FOUND', 'Exam not found.');
+    }
+
+    const restoredExam: Exam = {
+      ...existing,
+      id: targetId,
+      isDeleted: false,
+      deletedAt: null,
+      deletedBy: null,
+      isActive: false,
+      published: false,
+      updatedAt: nowIso
+    };
+
+    const auditEntry: AuditLog = {
+      id: makeAuditId(nowMs),
+      userId: authUser.uid,
+      userName: authUser.email || 'Owner Admin',
+      action: 'RESTORE_EXAM',
+      details: `Restored exam ${targetId} from Trash`,
+      timestamp: nowIso
+    };
+
+    await ownerClient.commitWrites([
+      {
+        type: 'set',
+        collection: 'exams',
+        docId: targetId,
+        data: {
+          ...restoredExam,
+          isDeleted: false,
+          deletedAt: null,
+          deletedBy: null,
+          isActive: false,
+          published: false,
+          updatedAt: nowIso
+        },
+        merge: true
+      },
+      {
+        type: 'set',
+        collection: 'auditLogs',
+        docId: auditEntry.id,
+        data: { ...auditEntry }
+      }
+    ]);
+
+    await restoreExamD1(db, targetId, nowIso, restoredExam);
+    await writeAuditLogD1(db, auditEntry, true);
+
+    return { status: 200, payload: { success: true, exam: restoredExam } };
   }
 
   const examDeleteActionMatch = pathname.match(/^\/api\/admin\/exams\/([^/]+)\/delete$/);
@@ -3823,6 +4040,8 @@ export async function handlePaymentsAndAdminRoutes(
     });
     assertOwnerAdmin(authUser, env);
 
+    const permanent = ctx.url.searchParams.get('permanent') === 'true';
+    const confirm = ctx.url.searchParams.get('confirm') === 'true';
     const ownerClient = firestoreClient.withToken(authUser.idToken);
     const [fsExisting, d1Existing] = await Promise.all([
       ownerClient.getDocument<Record<string, unknown>>('exams', targetDeleteExamId).catch(() => null),
@@ -3831,7 +4050,64 @@ export async function handlePaymentsAndAdminRoutes(
     const staticExisting = INITIAL_EXAMS.find(e => e.id === targetDeleteExamId) || null;
     const existing = (fsExisting as unknown as Exam | null) || d1Existing || staticExisting;
 
-    if (!existing || existing.isDeleted) {
+    if (!existing) {
+      throw new WorkerHttpError(404, 'EXAM_NOT_FOUND', 'Exam not found.');
+    }
+
+    if (permanent) {
+      if (!confirm) {
+        throw new WorkerHttpError(
+          400,
+          'CONFIRMATION_REQUIRED',
+          'Permanent delete requires explicit confirmation (?permanent=true&confirm=true).'
+        );
+      }
+      const hasInProgress = await hasActiveInProgressExamAttemptsD1(db, targetDeleteExamId);
+      if (hasInProgress) {
+        throw new WorkerHttpError(
+          409,
+          'ACTIVE_ATTEMPTS_EXIST',
+          'এই পরীক্ষায় বর্তমানে চলমান (in-progress) পরীক্ষা রয়েছে। স্থায়ীভাবে মুছে ফেলা যাবে না।'
+        );
+      }
+
+      const auditEntry: AuditLog = {
+        id: makeAuditId(nowMs),
+        userId: authUser.uid,
+        userName: authUser.email || 'Owner Admin',
+        action: 'PERMANENT_DELETE_EXAM',
+        details: `Permanently deleted exam metadata ${targetDeleteExamId} (old examResults & leaderboard preserved)`,
+        timestamp: nowIso
+      };
+
+      await ownerClient
+        .commitWrites([
+          { type: 'delete', collection: 'exams', docId: targetDeleteExamId },
+          { type: 'set', collection: 'auditLogs', docId: auditEntry.id, data: { ...auditEntry } }
+        ])
+        .catch(() => undefined);
+
+      await permanentDeleteExamD1(db, targetDeleteExamId);
+      await pruneExamFromTrialConfigD1(
+        db,
+        targetDeleteExamId,
+        authUser.email || authUser.uid,
+        nowIso,
+        ownerClient
+      ).catch(() => undefined);
+      await writeAuditLogD1(db, auditEntry, true);
+
+      return {
+        status: 200,
+        payload: {
+          success: true,
+          examId: targetDeleteExamId,
+          permanent: true
+        }
+      };
+    }
+
+    if (existing.isDeleted) {
       throw new WorkerHttpError(404, 'EXAM_NOT_FOUND', 'Exam not found or already deleted.');
     }
 
@@ -3881,6 +4157,9 @@ export async function handlePaymentsAndAdminRoutes(
     ]);
 
     await softDeleteExamD1(db, targetDeleteExamId, nowIso, deletedBy, softDeletedExam);
+    await pruneExamFromTrialConfigD1(db, targetDeleteExamId, deletedBy, nowIso, ownerClient).catch(
+      () => undefined
+    );
     await writeAuditLogD1(db, auditEntry, true);
 
     return {
@@ -4126,6 +4405,391 @@ export async function handlePaymentsAndAdminRoutes(
         message: 'Bulk migrations run via the offline admin script (scripts/migrateFirestoreData.ts), not edge requests.'
       }
     };
+  }
+
+  // ---------------------------------------------------------
+  // 4. STUDENT PROFILE (UID-ISOLATED), TRIAL MODEL TESTS & ADMIN CONFIG
+  // ---------------------------------------------------------
+  const buildProfileAggregate = async (
+    authUser: DecodedAuthUser
+  ): Promise<StudentProfileAggregate> => {
+    const userClient = firestoreClient.withToken(authUser.idToken);
+    const isOwner = isOwnerUser(authUser, env);
+
+    const [
+      fsUserDoc,
+      accessResult,
+      trialModelTests,
+      examHistory,
+      allD1Payments,
+      practiceSummary,
+      favouritesList,
+      attemptSumRow,
+      pyqCntRow
+    ] = await Promise.all([
+      userClient.getDocument<Record<string, unknown>>('users', authUser.uid).catch(() => null),
+      resolveUserPackageAccessKeyless(db, userClient, authUser, env, nowMs),
+      getTrialModelTestStatusD1(db, authUser.uid, userClient),
+      listExamResultsByUserD1(db, authUser.uid).catch(() => [] as ExamResult[]),
+      listPaymentRequestsD1(db).catch(() => [] as PaymentRequest[]),
+      getSubjectPracticeProgressSummaryD1(db, authUser.uid),
+      listFavouriteQuestionsD1(db, authUser.uid).catch(() => []),
+      db
+        .prepare(
+          `SELECT COALESCE(SUM(attempt_count), 0) AS total_attempts
+           FROM edge_subject_practice_progress
+           WHERE user_id = ?1`
+        )
+        .bind(authUser.uid)
+        .first<{ total_attempts: number }>()
+        .catch(() => ({ total_attempts: 0 })),
+      db
+        .prepare(
+          `SELECT COUNT(*) AS cnt FROM edge_pyq_practice_attempts WHERE user_id = ?1`
+        )
+        .bind(authUser.uid)
+        .first<{ cnt: number }>()
+        .catch(() => ({ cnt: 0 }))
+    ]);
+
+    const syllabusProgress = await computeUserSyllabusProgressD1(
+      db,
+      authUser.uid,
+      accessResult.access
+    );
+
+    const profRecord = await resolveOrProvisionStudentProfileD1(db, {
+      uid: authUser.uid,
+      name:
+        (typeof fsUserDoc?.name === 'string' && fsUserDoc.name.trim()) ||
+        authUser.name ||
+        'শিক্ষার্থী',
+      email: (typeof fsUserDoc?.email === 'string' && fsUserDoc.email.trim()) || authUser.email || '',
+      phone: typeof fsUserDoc?.phone === 'string' ? fsUserDoc.phone : '',
+      photoUrl:
+        (typeof fsUserDoc?.photoUrl === 'string' && fsUserDoc.photoUrl) ||
+        (typeof fsUserDoc?.avatarUrl === 'string' && fsUserDoc.avatarUrl) ||
+        authUser.picture ||
+        '',
+      registeredAt:
+        timestampToIso(fsUserDoc?.createdAt) ||
+        accessResult.freeTrial?.registeredAt ||
+        nowIso,
+      nowIso
+    });
+
+    const uniquePracticed = practiceSummary.overall.uniqueAnswered;
+    const correctCount = practiceSummary.subjects.reduce((acc, s) => acc + (s.correctCount || 0), 0);
+    const totalAttempts = Math.max(uniquePracticed, Number(attemptSumRow?.total_attempts ?? 0));
+    const accuracyPercent =
+      uniquePracticed > 0 ? Math.min(100, Math.round((correctCount / uniquePracticed) * 100)) : 0;
+
+    const paymentHistory = allD1Payments
+      .filter(p => p.userId === authUser.uid)
+      .sort((a, b) => Date.parse(b.requestedAt) - Date.parse(a.requestedAt));
+
+    const effectivePaidOrComp =
+      Boolean(accessResult.subCheck.active && accessResult.subCheck.activeSubscription) ||
+      isComplimentaryAccessActive(accessResult.complimentaryAccess, nowMs);
+
+    const subscriptionStatus: 'free' | 'pro' | 'expired' = effectivePaidOrComp
+      ? 'pro'
+      : accessResult.freeTrial?.status === 'expired'
+      ? 'expired'
+      : 'free';
+
+    return {
+      uid: authUser.uid,
+      studentId: profRecord.studentId,
+      name: profRecord.name,
+      email: profRecord.email || authUser.email || '',
+      phone: profRecord.phone || '',
+      photoUrl: profRecord.photoUrl || '',
+      avatarUrl: profRecord.photoUrl || '',
+      role: isOwner ? 'admin' : fsUserDoc?.role === 'question_manager' ? 'question_manager' : 'student',
+      registeredAt: profRecord.registeredAt,
+      subscriptionStatus,
+      currentSubscription: accessResult.subCheck.activeSubscription || null,
+      complimentaryAccess: accessResult.complimentaryAccess || null,
+      freeTrial: accessResult.freeTrial || null,
+      trialModelTests,
+      paymentHistory,
+      examHistory,
+      academicProgress: {
+        subjects: practiceSummary.subjects,
+        overall: practiceSummary.overall
+      },
+      practiceStats: {
+        uniqueQuestionsPracticed: uniquePracticed,
+        totalAnsweredAttempts: totalAttempts,
+        correctCount,
+        accuracyPercent,
+        pyqAttemptsCount: Number(pyqCntRow?.cnt ?? 0)
+      },
+      favouritesCount: favouritesList.length,
+      syllabusProgress
+    };
+  };
+
+  if (pathname === '/api/profile' && method === 'GET') {
+    const authUser = await authenticateFirebaseRequest(ctx.request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    await validateAndTouchSessionD1(db, {
+      sessionId: ctx.request.headers.get('x-session-id') || '',
+      uid: authUser.uid,
+      nowIso
+    });
+
+    const requestedUid = (ctx.url.searchParams.get('userId') || '').trim();
+    if (requestedUid && requestedUid !== authUser.uid) {
+      throw new WorkerHttpError(403, 'FORBIDDEN', 'Cannot read another student profile.');
+    }
+
+    const profile = await buildProfileAggregate(authUser);
+    return { status: 200, payload: { profile } };
+  }
+
+  if (pathname === '/api/profile' && (method === 'PATCH' || method === 'PUT')) {
+    const authUser = await authenticateFirebaseRequest(ctx.request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    await validateAndTouchSessionD1(db, {
+      sessionId: ctx.request.headers.get('x-session-id') || '',
+      uid: authUser.uid,
+      nowIso
+    });
+
+    const requestedUid = (ctx.url.searchParams.get('userId') || '').trim();
+    if (requestedUid && requestedUid !== authUser.uid) {
+      throw new WorkerHttpError(403, 'FORBIDDEN', 'Cannot modify another student profile.');
+    }
+
+    const body = await parsePhase3JsonBody(ctx.request);
+    if (typeof body.uid === 'string' && body.uid.trim() && body.uid.trim() !== authUser.uid) {
+      throw new WorkerHttpError(403, 'FORBIDDEN', 'Cannot modify another student profile.');
+    }
+    if ('studentId' in body && body.studentId !== undefined) {
+      throw new WorkerHttpError(400, 'IMMUTABLE_FIELD', 'Unique Student ID cannot be modified.');
+    }
+    if ('role' in body && body.role !== undefined) {
+      throw new WorkerHttpError(400, 'IMMUTABLE_FIELD', 'User role cannot be modified.');
+    }
+
+    let nextName: string | undefined;
+    if (body.name !== undefined) {
+      if (typeof body.name !== 'string' || !body.name.trim() || body.name.trim().length > 100) {
+        throw new WorkerHttpError(400, 'INVALID_NAME', 'Name must be between 1 and 100 characters.');
+      }
+      nextName = body.name.trim();
+    }
+
+    let nextPhone: string | undefined;
+    if (body.phone !== undefined) {
+      if (typeof body.phone !== 'string' || body.phone.trim().length > 24) {
+        throw new WorkerHttpError(400, 'INVALID_PHONE', 'Invalid phone number.');
+      }
+      const cleanedPhone = body.phone.trim();
+      if (cleanedPhone && !/^[+\d\s-]{6,24}$/.test(cleanedPhone)) {
+        throw new WorkerHttpError(400, 'INVALID_PHONE', 'Invalid mobile number format.');
+      }
+      nextPhone = cleanedPhone;
+    }
+
+    const rawPhoto = body.photoUrl !== undefined ? body.photoUrl : body.avatarUrl;
+    let nextPhotoUrl: string | undefined;
+    if (rawPhoto !== undefined) {
+      if (typeof rawPhoto !== 'string' || rawPhoto.trim().length > 2048) {
+        throw new WorkerHttpError(400, 'INVALID_PHOTO_URL', 'Photo URL must be under 2048 characters.');
+      }
+      const trimmedPhoto = rawPhoto.trim();
+      if (
+        trimmedPhoto &&
+        !/^(https?:\/\/|\/)/i.test(trimmedPhoto)
+      ) {
+        throw new WorkerHttpError(400, 'INVALID_PHOTO_URL', 'Photo URL must start with https:// or /.');
+      }
+      nextPhotoUrl = trimmedPhoto;
+    }
+
+    await updateStudentProfileD1(db, {
+      uid: authUser.uid,
+      ...(nextName !== undefined ? { name: nextName } : {}),
+      ...(nextPhone !== undefined ? { phone: nextPhone } : {}),
+      ...(nextPhotoUrl !== undefined ? { photoUrl: nextPhotoUrl } : {}),
+      emailFallback: authUser.email || '',
+      nowIso
+    });
+
+    const userClient = firestoreClient.withToken(authUser.idToken);
+    const fsPatch: Record<string, unknown> = { updatedAt: nowIso };
+    if (nextName !== undefined) fsPatch.name = nextName;
+    if (nextPhone !== undefined) fsPatch.phone = nextPhone;
+    if (nextPhotoUrl !== undefined) {
+      fsPatch.photoUrl = nextPhotoUrl;
+      fsPatch.avatarUrl = nextPhotoUrl;
+    }
+    await userClient.setDocument('users', authUser.uid, fsPatch, { merge: true }).catch(() => undefined);
+
+    const profile = await buildProfileAggregate(authUser);
+    return { status: 200, payload: { success: true, profile } };
+  }
+
+  if (pathname === '/api/trial-model-tests/status' && method === 'GET') {
+    const authUser = await authenticateFirebaseRequest(ctx.request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    await validateAndTouchSessionD1(db, {
+      sessionId: ctx.request.headers.get('x-session-id') || '',
+      uid: authUser.uid,
+      nowIso
+    });
+    const userClient = firestoreClient.withToken(authUser.idToken);
+    const status = await getTrialModelTestStatusD1(db, authUser.uid, userClient);
+    return { status: 200, payload: { status } };
+  }
+
+  if (pathname === '/api/admin/trial-model-tests' && method === 'GET') {
+    const authUser = await authenticateFirebaseRequest(ctx.request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    assertOwnerAdmin(authUser, env);
+
+    const ownerClient = firestoreClient.withToken(authUser.idToken);
+    const config = await getTrialModelTestsConfigD1(db, ownerClient);
+    return { status: 200, payload: { config } };
+  }
+
+  if (pathname === '/api/admin/trial-model-tests' && method === 'POST') {
+    const authUser = await authenticateFirebaseRequest(ctx.request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    assertOwnerAdmin(authUser, env);
+
+    const body = await parsePhase3JsonBody(ctx.request);
+    const rawList = Array.isArray(body.examIds)
+      ? body.examIds
+      : Array.isArray(body.selectedExamIds)
+      ? body.selectedExamIds
+      : null;
+    if (!rawList) {
+      throw new WorkerHttpError(400, 'INVALID_REQUEST', 'examIds array is required.');
+    }
+
+    const dedupIds = Array.from(new Set(rawList.map(v => String(v ?? '').trim()).filter(Boolean)));
+    if (dedupIds.length > MAX_TRIAL_MODEL_TESTS) {
+      throw new WorkerHttpError(
+        400,
+        'MAX_TRIAL_EXAMS_EXCEEDED',
+        `ফ্রি ট্রায়ালের জন্য সর্বোচ্চ ${MAX_TRIAL_MODEL_TESTS}টি মডেল টেস্ট নির্বাচন করা যায়।`
+      );
+    }
+
+    const ownerClient = firestoreClient.withToken(authUser.idToken);
+    const [fsDocs, d1Exams] = await Promise.all([
+      ownerClient
+        .listDocuments<Record<string, unknown>>('exams', {
+          pageSize: 200,
+          maxPages: 5,
+          fallbackToRunQueryOn403: true
+        })
+        .catch(() => [] as Array<Record<string, unknown> & { id: string }>),
+      listExamsFromCacheD1(db).catch(() => [] as Exam[])
+    ]);
+
+    const examMap = new Map<string, Exam>();
+    for (const s of INITIAL_EXAMS) examMap.set(s.id, s);
+    for (const d of d1Exams) examMap.set(d.id, d);
+    for (const f of fsDocs) {
+      const e = f as unknown as Exam;
+      examMap.set(f.id, {
+        ...e,
+        id: f.id,
+        isActive: e.isActive !== undefined ? Boolean(e.isActive) : !e.isPaid,
+        isDeleted: Boolean(e.isDeleted)
+      });
+    }
+
+    for (const eid of dedupIds) {
+      const exam = examMap.get(eid);
+      if (
+        !exam ||
+        exam.isDeleted ||
+        exam.type !== 'full_mock' ||
+        isDemoFullMockExam(exam) ||
+        exam.published === false ||
+        exam.isActive === false
+      ) {
+        throw new WorkerHttpError(
+          400,
+          'INVALID_TRIAL_EXAM',
+          `Exam "${eid}" is not an active published regular Model Test.`
+        );
+      }
+    }
+
+    const updatedBy = authUser.email || authUser.uid;
+    const config = await saveTrialModelTestsConfigD1(db, {
+      examIds: dedupIds,
+      updatedBy,
+      nowIso
+    });
+
+    const auditEntry: AuditLog = {
+      id: makeAuditId(nowMs),
+      userId: authUser.uid,
+      userName: updatedBy,
+      action: 'TRIAL_MODEL_TESTS_UPDATED',
+      details: `Updated 72h Free Trial Model Tests (${config.examIds.length}/${MAX_TRIAL_MODEL_TESTS}): ${config.examIds.join(', ') || 'none'}`,
+      timestamp: nowIso
+    };
+
+    await ownerClient
+      .commitWrites([
+        {
+          type: 'set',
+          collection: 'config',
+          docId: 'trialModelTests',
+          data: {
+            examIds: config.examIds,
+            selectedExamIds: config.examIds,
+            maxAttempts: config.maxAttempts,
+            updatedAt: nowIso,
+            updatedBy
+          }
+        },
+        {
+          type: 'set',
+          collection: 'auditLogs',
+          docId: auditEntry.id,
+          data: { ...auditEntry }
+        }
+      ])
+      .catch(() => undefined);
+
+    await writeAuditLogD1(db, auditEntry, true);
+
+    return { status: 200, payload: { success: true, config } };
   }
 
   return null;

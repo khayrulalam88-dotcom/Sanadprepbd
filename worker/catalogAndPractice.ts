@@ -7,6 +7,7 @@ import {
   FREE_TOUR_ALLOWED_SUBJECT_IDS,
   getPackageAccessDenialMessage,
   getSubjectAccessDenialMessage,
+  hasExamLaunchAccess,
   hasPackageCapability,
   isSubjectAccessible
 } from '../src/utils/packageAccess.ts';
@@ -26,6 +27,7 @@ import {
   getExamFromCacheD1,
   getSubjectPracticeProgressSummaryD1,
   getSubjectPracticeQueueD1,
+  getTrialModelTestStatusD1,
   listExamsFromCacheD1,
   listFavouriteQuestionsD1,
   listPackagesCacheD1,
@@ -620,18 +622,29 @@ export async function handlePhase2Routes(
           env,
           nowMs
         );
-        if (!hasPackageCapability(access, 'fullMock')) {
+        const trialStatus = access.isTrialAccess
+          ? await getTrialModelTestStatusD1(db, authUser.uid, userClient)
+          : null;
+        const launchCheck = hasExamLaunchAccess(access, targetExam, trialStatus);
+        if (!launchCheck.allowed) {
+          if (launchCheck.reason === 'SUBJECT_LOCKED_IN_FREE_TOUR' && targetExam.subjectId) {
+            throw new WorkerHttpError(
+              403,
+              'SUBJECT_LOCKED_IN_FREE_TOUR',
+              getSubjectAccessDenialMessage(targetExam.subjectId, 'bn', Boolean(access.isTrialAccess))
+            );
+          }
+          if (launchCheck.reason === 'TRIAL_MODEL_TEST_LIMIT_REACHED') {
+            throw new WorkerHttpError(
+              403,
+              'TRIAL_MODEL_TEST_LIMIT_REACHED',
+              'ফ্রি ট্রায়ালে সর্বোচ্চ ৩টি মডেল টেস্টে অংশগ্রহণের সীমা পূর্ণ হয়েছে। সব মডেল টেস্ট আনলক করতে সাবস্ক্রিপশন নিন।'
+            );
+          }
           throw new WorkerHttpError(
             403,
             'SUBSCRIPTION_REQUIRED',
             getPackageAccessDenialMessage('fullMock', 'bn', subCheck.active)
-          );
-        }
-        if (targetExam.type === 'subject_test' && targetExam.subjectId && !isSubjectAccessible(access, targetExam.subjectId)) {
-          throw new WorkerHttpError(
-            403,
-            'SUBJECT_LOCKED_IN_FREE_TOUR',
-            getSubjectAccessDenialMessage(targetExam.subjectId, 'bn', Boolean(access.isTrialAccess))
           );
         }
       }

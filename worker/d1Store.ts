@@ -1,9 +1,14 @@
 import {
   FREE_TRIAL_DURATION_MS,
+  MAX_TRIAL_MODEL_TESTS,
+  type AdminExamAttemptSummary,
+  type AdminExamStats,
+  type CanonicalSubjectId,
   type ComplimentaryCanonicalPackageId,
   type ComplimentaryPackageAccess,
   type ComplimentaryPackageAuditEntry,
   type ComplimentaryPackageStatus,
+  type ContentCategoryKey,
   type Exam,
   type ExamAttempt,
   type ExamResult,
@@ -14,7 +19,11 @@ import {
   type SanitizedQuestion as PublicSanitizedQuestion,
   type SubjectPracticeProgressSummary,
   type SubjectPracticeQueueItem,
-  type SubscriptionPackage
+  type SubscriptionPackage,
+  type SyllabusCompletionRecord,
+  type SyllabusEntityType,
+  type TrialModelTestStatus,
+  type TrialModelTestsConfig
 } from '../src/types/index.ts';
 import { INITIAL_SUBJECTS } from '../src/data/mockData.ts';
 import { INITIAL_PACKAGES } from '../src/data/initialPackages.ts';
@@ -911,6 +920,7 @@ export async function resolveUserPackageAccessKeyless(
     reason?: string;
   };
   complimentaryAccess: ComplimentaryPackageAccess | null;
+  freeTrial: FreeTrialAccess | null;
 }> {
   if (isOwnerUser(authUser, env)) {
     return {
@@ -920,7 +930,8 @@ export async function resolveUserPackageAccessKeyless(
         activeSubscription: null,
         activePackageId: 'owner_admin'
       },
-      complimentaryAccess: null
+      complimentaryAccess: null,
+      freeTrial: null
     };
   }
 
@@ -952,7 +963,7 @@ export async function resolveUserPackageAccessKeyless(
     nowMs
   });
 
-  return { access, subCheck, complimentaryAccess };
+  return { access, subCheck, complimentaryAccess, freeTrial };
 }
 
 // --- 5. Exam Attempts, Results & Leaderboard ---
@@ -1182,7 +1193,7 @@ export async function commitExamSubmissionD1(
   params: {
     attempt: StoredExamAttempt;
     result: ExamResult;
-    leaderboardEntry: LeaderboardEntry;
+    leaderboardEntry?: LeaderboardEntry | null;
     auditEntry: AuditLog;
   }
 ): Promise<void> {
@@ -1214,32 +1225,37 @@ export async function commitExamSubmissionD1(
       ),
     db
       .prepare(
-        `INSERT INTO edge_leaderboard (
-           id, user_id, exam_id, score, time_spent_seconds, completed_at, payload_json, synced_to_firestore
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0)
-         ON CONFLICT(id) DO UPDATE SET
-           score = excluded.score,
-           time_spent_seconds = excluded.time_spent_seconds,
-           completed_at = excluded.completed_at,
-           payload_json = excluded.payload_json,
-           synced_to_firestore = 0`
-      )
-      .bind(
-        leaderboardEntry.id,
-        leaderboardEntry.userId,
-        leaderboardEntry.examId,
-        leaderboardEntry.score,
-        leaderboardEntry.timeSpentSeconds,
-        leaderboardEntry.completedAt,
-        JSON.stringify(leaderboardEntry)
-      ),
-    db
-      .prepare(
         `INSERT INTO edge_audit_logs (id, user_id, action, timestamp, payload_json, synced_to_firestore)
          VALUES (?1, ?2, ?3, ?4, ?5, 0)`
       )
       .bind(auditEntry.id, auditEntry.userId, auditEntry.action, auditEntry.timestamp, JSON.stringify(auditEntry))
   ];
+
+  if (leaderboardEntry) {
+    batchStatements.push(
+      db
+        .prepare(
+          `INSERT INTO edge_leaderboard (
+             id, user_id, exam_id, score, time_spent_seconds, completed_at, payload_json, synced_to_firestore
+           ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0)
+           ON CONFLICT(id) DO UPDATE SET
+             score = excluded.score,
+             time_spent_seconds = excluded.time_spent_seconds,
+             completed_at = excluded.completed_at,
+             payload_json = excluded.payload_json,
+             synced_to_firestore = 0`
+        )
+        .bind(
+          leaderboardEntry.id,
+          leaderboardEntry.userId,
+          leaderboardEntry.examId,
+          leaderboardEntry.score,
+          leaderboardEntry.timeSpentSeconds,
+          leaderboardEntry.completedAt,
+          JSON.stringify(leaderboardEntry)
+        )
+    );
+  }
 
   if (isDesignatedFixedModelTest(attempt.examId)) {
     await ensureDesignatedModelTestLocksTableD1(db);
@@ -2443,6 +2459,937 @@ export async function listUnsyncedFreeTrialsD1(
     throw err;
   }
 }
+
+// =========================================================================
+// 9. STUDENT PROFILES, TRIAL MODEL TESTS, ADMIN EXAM STATS & SYLLABUS
+// =========================================================================
+
+export interface StudentProfileD1Record {
+  uid: string;
+  studentId: string;
+  name: string;
+  email: string;
+  phone: string;
+  photoUrl: string;
+  registeredAt: string;
+  updatedAt: string;
+}
+
+const ensuredStudentProfileDbs = new WeakSet<D1Database>();
+const ensuredTrialModelTestDbs = new WeakSet<D1Database>();
+const ensuredSyllabusCompletionDbs = new WeakSet<D1Database>();
+
+export async function ensureStudentProfileTablesD1(db: D1Database): Promise<void> {
+  if (ensuredStudentProfileDbs.has(db)) return;
+  try {
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS edge_student_profiles (
+           uid TEXT PRIMARY KEY,
+           student_id TEXT NOT NULL UNIQUE,
+           name TEXT NOT NULL DEFAULT '',
+           email TEXT NOT NULL DEFAULT '',
+           phone TEXT NOT NULL DEFAULT '',
+           photo_url TEXT NOT NULL DEFAULT '',
+           registered_at TEXT NOT NULL,
+           updated_at TEXT NOT NULL
+         )`
+      )
+      .run();
+    await db
+      .prepare(
+        `CREATE INDEX IF NOT EXISTS idx_student_profiles_student_id ON edge_student_profiles (student_id)`
+      )
+      .run()
+      .catch(() => undefined);
+    ensuredStudentProfileDbs.add(db);
+  } catch {
+    // Ignore in read-only test harnesses
+  }
+}
+
+export function generateCandidateStudentIdFromUid(uid: string, offset = 0): string {
+  const input = offset === 0 ? uid : `${uid}#${offset}`;
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const sixDigits = 100000 + ((hash >>> 0) % 900000);
+  return `SPB-${sixDigits}`;
+}
+
+export async function resolveOrProvisionStudentProfileD1(
+  db: D1Database,
+  params: {
+    uid: string;
+    name?: string;
+    email?: string;
+    phone?: string;
+    photoUrl?: string;
+    registeredAt?: string;
+    nowIso?: string;
+  }
+): Promise<StudentProfileD1Record> {
+  await ensureStudentProfileTablesD1(db);
+  const nowIso = params.nowIso || new Date().toISOString();
+  const existing = await db
+    .prepare(`SELECT * FROM edge_student_profiles WHERE uid = ?1`)
+    .bind(params.uid)
+    .first<{
+      uid: string;
+      student_id: string;
+      name: string;
+      email: string;
+      phone: string;
+      photo_url: string;
+      registered_at: string;
+      updated_at: string;
+    }>()
+    .catch(() => null);
+
+  if (existing) {
+    const nextName = existing.name || (params.name || '').trim() || 'শিক্ষার্থী';
+    const nextEmail = existing.email || (params.email || '').trim();
+    const nextPhone = existing.phone || (params.phone || '').trim();
+    const nextPhotoUrl = existing.photo_url || (params.photoUrl || '').trim();
+    if (
+      nextName !== existing.name ||
+      nextEmail !== existing.email ||
+      nextPhone !== existing.phone ||
+      nextPhotoUrl !== existing.photo_url
+    ) {
+      await db
+        .prepare(
+          `UPDATE edge_student_profiles
+           SET name = ?1, email = ?2, phone = ?3, photo_url = ?4, updated_at = ?5
+           WHERE uid = ?6`
+        )
+        .bind(nextName, nextEmail, nextPhone, nextPhotoUrl, nowIso, params.uid)
+        .run()
+        .catch(() => undefined);
+    }
+    return {
+      uid: existing.uid,
+      studentId: existing.student_id,
+      name: nextName,
+      email: nextEmail,
+      phone: nextPhone,
+      photoUrl: nextPhotoUrl,
+      registeredAt: existing.registered_at || params.registeredAt || nowIso,
+      updatedAt: existing.updated_at || nowIso
+    };
+  }
+
+  const cleanName = (params.name || '').trim() || 'শিক্ষার্থী';
+  const cleanEmail = (params.email || '').trim();
+  const cleanPhone = (params.phone || '').trim();
+  const cleanPhotoUrl = (params.photoUrl || '').trim();
+  const registeredAt = params.registeredAt || nowIso;
+
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const candidateId = generateCandidateStudentIdFromUid(params.uid, attempt);
+    try {
+      await db
+        .prepare(
+          `INSERT INTO edge_student_profiles (
+             uid, student_id, name, email, phone, photo_url, registered_at, updated_at
+           ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`
+        )
+        .bind(
+          params.uid,
+          candidateId,
+          cleanName,
+          cleanEmail,
+          cleanPhone,
+          cleanPhotoUrl,
+          registeredAt,
+          nowIso
+        )
+        .run();
+      return {
+        uid: params.uid,
+        studentId: candidateId,
+        name: cleanName,
+        email: cleanEmail,
+        phone: cleanPhone,
+        photoUrl: cleanPhotoUrl,
+        registeredAt,
+        updatedAt: nowIso
+      };
+    } catch (err) {
+      if (isUniqueConstraintError(err)) {
+        const raced = await db
+          .prepare(`SELECT * FROM edge_student_profiles WHERE uid = ?1`)
+          .bind(params.uid)
+          .first<{
+            uid: string;
+            student_id: string;
+            name: string;
+            email: string;
+            phone: string;
+            photo_url: string;
+            registered_at: string;
+            updated_at: string;
+          }>()
+          .catch(() => null);
+        if (raced) {
+          return {
+            uid: raced.uid,
+            studentId: raced.student_id,
+            name: raced.name,
+            email: raced.email,
+            phone: raced.phone,
+            photoUrl: raced.photo_url,
+            registeredAt: raced.registered_at,
+            updatedAt: raced.updated_at
+          };
+        }
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  const fallbackId = generateCandidateStudentIdFromUid(`${params.uid}_${nowIso}`, 99);
+  return {
+    uid: params.uid,
+    studentId: fallbackId,
+    name: cleanName,
+    email: cleanEmail,
+    phone: cleanPhone,
+    photoUrl: cleanPhotoUrl,
+    registeredAt,
+    updatedAt: nowIso
+  };
+}
+
+export async function updateStudentProfileD1(
+  db: D1Database,
+  params: {
+    uid: string;
+    name?: string;
+    phone?: string;
+    photoUrl?: string;
+    emailFallback?: string;
+    nowIso?: string;
+  }
+): Promise<StudentProfileD1Record> {
+  const nowIso = params.nowIso || new Date().toISOString();
+  const current = await resolveOrProvisionStudentProfileD1(db, {
+    uid: params.uid,
+    email: params.emailFallback,
+    nowIso
+  });
+
+  const nextName = params.name !== undefined ? params.name.trim() : current.name;
+  const nextPhone = params.phone !== undefined ? params.phone.trim() : current.phone;
+  const nextPhotoUrl = params.photoUrl !== undefined ? params.photoUrl.trim() : current.photoUrl;
+
+  await db
+    .prepare(
+      `UPDATE edge_student_profiles
+       SET name = ?1, phone = ?2, photo_url = ?3, updated_at = ?4
+       WHERE uid = ?5`
+    )
+    .bind(nextName, nextPhone, nextPhotoUrl, nowIso, params.uid)
+    .run();
+
+  return {
+    ...current,
+    name: nextName,
+    phone: nextPhone,
+    photoUrl: nextPhotoUrl,
+    updatedAt: nowIso
+  };
+}
+
+export async function listStudentProfilesMapD1(
+  db: D1Database
+): Promise<Map<string, StudentProfileD1Record>> {
+  const map = new Map<string, StudentProfileD1Record>();
+  try {
+    await ensureStudentProfileTablesD1(db);
+    const res = await db
+      .prepare(`SELECT * FROM edge_student_profiles ORDER BY updated_at DESC LIMIT 1000`)
+      .all<{
+        uid: string;
+        student_id: string;
+        name: string;
+        email: string;
+        phone: string;
+        photo_url: string;
+        registered_at: string;
+        updated_at: string;
+      }>();
+    for (const r of res.results) {
+      map.set(r.uid, {
+        uid: r.uid,
+        studentId: r.student_id,
+        name: r.name || '',
+        email: r.email || '',
+        phone: r.phone || '',
+        photoUrl: r.photo_url || '',
+        registeredAt: r.registered_at || '',
+        updatedAt: r.updated_at || ''
+      });
+    }
+  } catch {
+    // Ignore in legacy test schemas
+  }
+  return map;
+}
+
+export async function ensureTrialModelTestTablesD1(db: D1Database): Promise<void> {
+  if (ensuredTrialModelTestDbs.has(db)) return;
+  try {
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS edge_trial_exam_config (
+           id TEXT PRIMARY KEY,
+           exam_ids_json TEXT NOT NULL DEFAULT '[]',
+           max_attempts INTEGER NOT NULL DEFAULT 3,
+           updated_at TEXT NOT NULL,
+           updated_by TEXT NOT NULL DEFAULT ''
+         )`
+      )
+      .run();
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS edge_trial_exam_reservations (
+           user_id TEXT NOT NULL,
+           exam_id TEXT NOT NULL,
+           attempt_id TEXT NOT NULL,
+           status TEXT NOT NULL DEFAULT 'in_progress',
+           created_at TEXT NOT NULL,
+           updated_at TEXT NOT NULL,
+           PRIMARY KEY (user_id, exam_id)
+         )`
+      )
+      .run();
+    await db
+      .prepare(
+        `CREATE INDEX IF NOT EXISTS idx_trial_exam_reservations_user ON edge_trial_exam_reservations (user_id, status)`
+      )
+      .run()
+      .catch(() => undefined);
+    ensuredTrialModelTestDbs.add(db);
+  } catch {
+    // Ignore in read-only test harnesses
+  }
+}
+
+export async function getTrialModelTestsConfigD1(
+  db: D1Database,
+  firestoreClient?: FirestoreRestClient | null
+): Promise<TrialModelTestsConfig> {
+  await ensureTrialModelTestTablesD1(db);
+  try {
+    const row = await db
+      .prepare(`SELECT exam_ids_json, max_attempts, updated_at, updated_by FROM edge_trial_exam_config WHERE id = 'default'`)
+      .first<{
+        exam_ids_json: string;
+        max_attempts: number;
+        updated_at: string;
+        updated_by: string;
+      }>();
+    if (row) {
+      const examIds = parseJsonStringArray(row.exam_ids_json).slice(0, MAX_TRIAL_MODEL_TESTS);
+      return {
+        examIds,
+        maxAttempts: Math.max(1, Number(row.max_attempts || MAX_TRIAL_MODEL_TESTS)),
+        updatedAt: row.updated_at || '',
+        updatedBy: row.updated_by || ''
+      };
+    }
+  } catch {
+    // Fallback to Firestore if available
+  }
+
+  if (firestoreClient) {
+    try {
+      const fsDoc = await firestoreClient.getDocument<Record<string, unknown>>('config', 'trialModelTests');
+      if (fsDoc) {
+        const rawSource = Array.isArray(fsDoc.examIds)
+          ? fsDoc.examIds
+          : Array.isArray(fsDoc.selectedExamIds)
+          ? fsDoc.selectedExamIds
+          : [];
+        const rawIds = Array.from(new Set(rawSource.map(id => String(id ?? '').trim()).filter(Boolean)));
+        const cfg: TrialModelTestsConfig = {
+          examIds: rawIds.slice(0, MAX_TRIAL_MODEL_TESTS),
+          maxAttempts: MAX_TRIAL_MODEL_TESTS,
+          updatedAt: timestampToIso(fsDoc.updatedAt) || String(fsDoc.updatedAt || ''),
+          updatedBy: String(fsDoc.updatedBy || '')
+        };
+        await saveTrialModelTestsConfigD1(db, {
+          examIds: cfg.examIds,
+          updatedBy: cfg.updatedBy || '',
+          nowIso: cfg.updatedAt || new Date().toISOString()
+        }).catch(() => undefined);
+        return cfg;
+      }
+    } catch {
+      // Ignore permission denied on non-owner config read
+    }
+  }
+
+  return {
+    examIds: [],
+    maxAttempts: MAX_TRIAL_MODEL_TESTS,
+    updatedAt: '',
+    updatedBy: ''
+  };
+}
+
+export async function saveTrialModelTestsConfigD1(
+  db: D1Database,
+  params: { examIds: string[]; updatedBy: string; nowIso: string }
+): Promise<TrialModelTestsConfig> {
+  await ensureTrialModelTestTablesD1(db);
+  const cleaned = Array.from(
+    new Set(params.examIds.map(id => String(id ?? '').trim()).filter(Boolean))
+  ).slice(0, MAX_TRIAL_MODEL_TESTS);
+  await db
+    .prepare(
+      `INSERT INTO edge_trial_exam_config (id, exam_ids_json, max_attempts, updated_at, updated_by)
+       VALUES ('default', ?1, ?2, ?3, ?4)
+       ON CONFLICT(id) DO UPDATE SET
+         exam_ids_json = excluded.exam_ids_json,
+         max_attempts = excluded.max_attempts,
+         updated_at = excluded.updated_at,
+         updated_by = excluded.updated_by`
+    )
+    .bind(JSON.stringify(cleaned), MAX_TRIAL_MODEL_TESTS, params.nowIso, params.updatedBy)
+    .run();
+  return {
+    examIds: cleaned,
+    maxAttempts: MAX_TRIAL_MODEL_TESTS,
+    updatedAt: params.nowIso,
+    updatedBy: params.updatedBy
+  };
+}
+
+export async function pruneExamFromTrialConfigD1(
+  db: D1Database,
+  examId: string,
+  updatedBy: string,
+  nowIso: string,
+  ownerClient?: FirestoreRestClient | null
+): Promise<TrialModelTestsConfig | null> {
+  const current = await getTrialModelTestsConfigD1(db, ownerClient);
+  if (!current.examIds.includes(examId)) return null;
+  const nextIds = current.examIds.filter(id => id !== examId);
+  const nextConfig = await saveTrialModelTestsConfigD1(db, {
+    examIds: nextIds,
+    updatedBy,
+    nowIso
+  });
+  if (ownerClient) {
+    await ownerClient
+      .setDocument('config', 'trialModelTests', {
+        examIds: nextConfig.examIds,
+        selectedExamIds: nextConfig.examIds,
+        maxAttempts: nextConfig.maxAttempts,
+        updatedAt: nowIso,
+        updatedBy
+      })
+      .catch(() => undefined);
+  }
+  return nextConfig;
+}
+
+export interface TrialExamReservationRecord {
+  userId: string;
+  examId: string;
+  attemptId: string;
+  status: 'in_progress' | 'submitted' | 'timed_out';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function listTrialExamReservationsForUserD1(
+  db: D1Database,
+  userId: string
+): Promise<TrialExamReservationRecord[]> {
+  await ensureTrialModelTestTablesD1(db);
+  try {
+    const res = await db
+      .prepare(
+        `SELECT user_id, exam_id, attempt_id, status, created_at, updated_at
+         FROM edge_trial_exam_reservations
+         WHERE user_id = ?1
+         ORDER BY created_at ASC`
+      )
+      .bind(userId)
+      .all<{
+        user_id: string;
+        exam_id: string;
+        attempt_id: string;
+        status: 'in_progress' | 'submitted' | 'timed_out';
+        created_at: string;
+        updated_at: string;
+      }>();
+    return res.results.map(r => ({
+      userId: r.user_id,
+      examId: r.exam_id,
+      attemptId: r.attempt_id,
+      status: r.status,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function getTrialModelTestStatusD1(
+  db: D1Database,
+  userId: string,
+  firestoreClient?: FirestoreRestClient | null
+): Promise<TrialModelTestStatus> {
+  const [config, reservations] = await Promise.all([
+    getTrialModelTestsConfigD1(db, firestoreClient),
+    listTrialExamReservationsForUserD1(db, userId)
+  ]);
+  const maxAttempts = config.maxAttempts || MAX_TRIAL_MODEL_TESTS;
+  const attemptsUsed = reservations.length;
+  const attemptsRemaining = Math.max(0, maxAttempts - attemptsUsed);
+  const inProgress = reservations.find(r => r.status === 'in_progress');
+  return {
+    selectedExamIds: config.examIds,
+    maxAttempts,
+    attemptsUsed,
+    attemptsRemaining,
+    attemptedExamIds: reservations.map(r => r.examId),
+    inProgressExamId: inProgress?.examId || null
+  };
+}
+
+export async function acquireTrialExamReservationD1(
+  db: D1Database,
+  params: {
+    userId: string;
+    examId: string;
+    attemptId: string;
+    maxAttempts?: number;
+    nowIso: string;
+  }
+): Promise<{
+  acquired: boolean;
+  reason?: 'LIMIT_REACHED' | 'ALREADY_ATTEMPTED' | 'IN_PROGRESS';
+  existingAttemptId?: string;
+}> {
+  await ensureTrialModelTestTablesD1(db);
+  const maxAttempts = Math.max(1, params.maxAttempts ?? MAX_TRIAL_MODEL_TESTS);
+
+  const existingForExam = await db
+    .prepare(
+      `SELECT attempt_id, status FROM edge_trial_exam_reservations
+       WHERE user_id = ?1 AND exam_id = ?2`
+    )
+    .bind(params.userId, params.examId)
+    .first<{ attempt_id: string; status: string }>();
+
+  if (existingForExam) {
+    if (existingForExam.status === 'in_progress') {
+      return {
+        acquired: false,
+        reason: 'IN_PROGRESS',
+        existingAttemptId: existingForExam.attempt_id
+      };
+    }
+    return {
+      acquired: false,
+      reason: 'ALREADY_ATTEMPTED',
+      existingAttemptId: existingForExam.attempt_id
+    };
+  }
+
+  const countRow = await db
+    .prepare(`SELECT COUNT(*) AS cnt FROM edge_trial_exam_reservations WHERE user_id = ?1`)
+    .bind(params.userId)
+    .first<{ cnt: number }>();
+  if (Number(countRow?.cnt ?? 0) >= maxAttempts) {
+    return { acquired: false, reason: 'LIMIT_REACHED' };
+  }
+
+  await db
+    .prepare(
+      `INSERT INTO edge_trial_exam_reservations (
+         user_id, exam_id, attempt_id, status, created_at, updated_at
+       ) VALUES (?1, ?2, ?3, 'in_progress', ?4, ?4)
+       ON CONFLICT(user_id, exam_id) DO NOTHING`
+    )
+    .bind(params.userId, params.examId, params.attemptId, params.nowIso)
+    .run();
+
+  const [afterRow, afterCount] = await Promise.all([
+    db
+      .prepare(
+        `SELECT attempt_id, status FROM edge_trial_exam_reservations WHERE user_id = ?1 AND exam_id = ?2`
+      )
+      .bind(params.userId, params.examId)
+      .first<{ attempt_id: string; status: string }>(),
+    db
+      .prepare(`SELECT COUNT(*) AS cnt FROM edge_trial_exam_reservations WHERE user_id = ?1`)
+      .bind(params.userId)
+      .first<{ cnt: number }>()
+  ]);
+
+  if (!afterRow || afterRow.attempt_id !== params.attemptId) {
+    return {
+      acquired: false,
+      reason: afterRow?.status === 'in_progress' ? 'IN_PROGRESS' : 'ALREADY_ATTEMPTED',
+      existingAttemptId: afterRow?.attempt_id
+    };
+  }
+
+  if (Number(afterCount?.cnt ?? 0) > maxAttempts) {
+    await db
+      .prepare(
+        `DELETE FROM edge_trial_exam_reservations
+         WHERE user_id = ?1 AND exam_id = ?2 AND attempt_id = ?3`
+      )
+      .bind(params.userId, params.examId, params.attemptId)
+      .run()
+      .catch(() => undefined);
+    return { acquired: false, reason: 'LIMIT_REACHED' };
+  }
+
+  return { acquired: true };
+}
+
+export async function markTrialExamReservationStatusD1(
+  db: D1Database,
+  params: { userId: string; examId: string; status: 'submitted' | 'timed_out'; nowIso: string }
+): Promise<void> {
+  await ensureTrialModelTestTablesD1(db);
+  await db
+    .prepare(
+      `UPDATE edge_trial_exam_reservations
+       SET status = ?1, updated_at = ?2
+       WHERE user_id = ?3 AND exam_id = ?4`
+    )
+    .bind(params.status, params.nowIso, params.userId, params.examId)
+    .run()
+    .catch(() => undefined);
+}
+
+export async function releaseTrialExamReservationD1(
+  db: D1Database,
+  userId: string,
+  examId: string,
+  attemptId: string
+): Promise<void> {
+  await ensureTrialModelTestTablesD1(db);
+  await db
+    .prepare(
+      `DELETE FROM edge_trial_exam_reservations
+       WHERE user_id = ?1 AND exam_id = ?2 AND attempt_id = ?3 AND status = 'in_progress'`
+    )
+    .bind(userId, examId, attemptId)
+    .run()
+    .catch(() => undefined);
+}
+
+export async function listExamAttemptStatsByExamD1(
+  db: D1Database
+): Promise<Map<string, AdminExamStats>> {
+  const stats = new Map<string, AdminExamStats>();
+  try {
+    const [attemptRes, resultRes] = await Promise.all([
+      db
+        .prepare(
+          `SELECT exam_id,
+                  COUNT(*) AS attempt_cnt,
+                  COALESCE(SUM(CASE WHEN status = 'in_progress' THEN 1 ELSE 0 END), 0) AS in_progress_cnt,
+                  COALESCE(SUM(CASE WHEN status = 'timed_out' THEN 1 ELSE 0 END), 0) AS timed_out_cnt
+           FROM edge_exam_attempts
+           GROUP BY exam_id`
+        )
+        .all<{ exam_id: string; attempt_cnt: number; in_progress_cnt: number; timed_out_cnt: number }>(),
+      db
+        .prepare(`SELECT exam_id, payload_json FROM edge_exam_results`)
+        .all<{ exam_id: string; payload_json: string }>()
+    ]);
+
+    for (const row of attemptRes.results) {
+      stats.set(row.exam_id, {
+        totalAttempts: Number(row.attempt_cnt || 0),
+        completedCount: 0,
+        inProgressCount: Number(row.in_progress_cnt || 0),
+        timedOutCount: Number(row.timed_out_cnt || 0),
+        avgScore: 0,
+        passRate: 0,
+        highestScore: 0
+      });
+    }
+
+    const resAcc = new Map<
+      string,
+      { scoreSum: number; passCount: number; count: number; highest: number }
+    >();
+    for (const row of resultRes.results) {
+      const parsed = safeJsonParse<ExamResult>(row.payload_json);
+      if (!parsed) continue;
+      const cur = resAcc.get(row.exam_id) || { scoreSum: 0, passCount: 0, count: 0, highest: -Infinity };
+      const score = Number(parsed.finalScore ?? 0);
+      cur.scoreSum += score;
+      if (parsed.passed) cur.passCount += 1;
+      if (score > cur.highest) cur.highest = score;
+      cur.count += 1;
+      resAcc.set(row.exam_id, cur);
+    }
+
+    for (const [examId, acc] of resAcc.entries()) {
+      const existing = stats.get(examId) || {
+        totalAttempts: acc.count,
+        completedCount: 0,
+        inProgressCount: 0,
+        timedOutCount: 0,
+        avgScore: 0,
+        passRate: 0,
+        highestScore: 0
+      };
+      existing.completedCount = acc.count;
+      existing.totalAttempts = Math.max(existing.totalAttempts, acc.count + existing.inProgressCount);
+      existing.avgScore = acc.count > 0 ? Math.round((acc.scoreSum / acc.count) * 100) / 100 : 0;
+      existing.passRate = acc.count > 0 ? Math.round((acc.passCount / acc.count) * 1000) / 10 : 0;
+      existing.highestScore = acc.count > 0 && Number.isFinite(acc.highest) ? acc.highest : 0;
+      stats.set(examId, existing);
+    }
+  } catch {
+    // ignore missing schema
+  }
+  return stats;
+}
+
+export async function listExamAttemptsByExamD1(
+  db: D1Database,
+  examId: string,
+  limit = 200
+): Promise<AdminExamAttemptSummary[]> {
+  const safeLimit = Math.max(1, Math.min(500, limit));
+  const [attemptRes, resultRes] = await Promise.all([
+    db
+      .prepare(
+        `SELECT payload_json FROM edge_exam_attempts
+         WHERE exam_id = ?1
+         ORDER BY start_time DESC
+         LIMIT ?2`
+      )
+      .bind(examId, safeLimit)
+      .all<{ payload_json: string }>()
+      .catch(() => ({ results: [] as Array<{ payload_json: string }> })),
+    db
+      .prepare(
+        `SELECT payload_json FROM edge_exam_results
+         WHERE exam_id = ?1
+         ORDER BY submitted_at DESC
+         LIMIT ?2`
+      )
+      .bind(examId, safeLimit)
+      .all<{ payload_json: string }>()
+      .catch(() => ({ results: [] as Array<{ payload_json: string }> }))
+  ]);
+
+  const resultByAttemptId = new Map<string, ExamResult>();
+  for (const row of resultRes.results) {
+    const parsed = safeJsonParse<ExamResult>(row.payload_json);
+    if (parsed?.attemptId) resultByAttemptId.set(parsed.attemptId, parsed);
+  }
+
+  const out: AdminExamAttemptSummary[] = [];
+  const seenAttemptIds = new Set<string>();
+  for (const row of attemptRes.results) {
+    const a = safeJsonParse<StoredExamAttempt>(row.payload_json);
+    if (!a?.id) continue;
+    seenAttemptIds.add(a.id);
+    const res = resultByAttemptId.get(a.id);
+    out.push({
+      attemptId: a.id,
+      examId: a.examId,
+      userId: a.userId,
+      studentName: a.studentName || 'শিক্ষার্থী',
+      status: a.status,
+      startTime: a.startTime,
+      submittedTime: res?.submittedAt || a.submittedTime || null,
+      finalScore: res?.finalScore ?? null,
+      totalQuestions: res?.totalQuestions ?? null,
+      percentage: res?.percentage ?? null,
+      passed: res?.passed ?? null,
+      timeSpentSeconds: res?.timeSpentSeconds ?? null
+    });
+  }
+
+  for (const res of resultByAttemptId.values()) {
+    if (seenAttemptIds.has(res.attemptId)) continue;
+    out.push({
+      attemptId: res.attemptId,
+      examId: res.examId,
+      userId: res.userId,
+      studentName: res.studentName || 'শিক্ষার্থী',
+      status: 'submitted',
+      startTime: res.submittedAt,
+      submittedTime: res.submittedAt,
+      finalScore: res.finalScore,
+      totalQuestions: res.totalQuestions,
+      percentage: res.percentage,
+      passed: res.passed,
+      timeSpentSeconds: res.timeSpentSeconds
+    });
+  }
+
+  out.sort((a, b) => Date.parse(b.submittedTime || b.startTime) - Date.parse(a.submittedTime || a.startTime));
+  return out;
+}
+
+export async function hasActiveInProgressExamAttemptsD1(db: D1Database, examId: string): Promise<boolean> {
+  try {
+    const row = await db
+      .prepare(`SELECT id FROM edge_exam_attempts WHERE exam_id = ?1 AND status = 'in_progress' LIMIT 1`)
+      .bind(examId)
+      .first<{ id: string }>();
+    return Boolean(row?.id);
+  } catch {
+    return false;
+  }
+}
+
+export async function restoreExamD1(
+  db: D1Database,
+  examId: string,
+  nowIso: string,
+  existingExam?: Exam | null
+): Promise<Exam | null> {
+  const base = existingExam || (await getExamFromCacheD1(db, examId));
+  if (!base) return null;
+  const restored: Exam = {
+    ...base,
+    id: examId,
+    isDeleted: false,
+    deletedAt: null,
+    deletedBy: null,
+    isActive: false,
+    published: false,
+    updatedAt: nowIso
+  };
+  await upsertExamCacheD1(db, restored, nowIso);
+  return restored;
+}
+
+export async function permanentDeleteExamD1(db: D1Database, examId: string): Promise<void> {
+  await db.batch([
+    db.prepare(`DELETE FROM edge_exams_cache WHERE id = ?1`).bind(examId),
+    db.prepare(`DELETE FROM edge_exam_question_snapshots WHERE exam_id = ?1`).bind(examId),
+    db.prepare(`DELETE FROM edge_exam_question_key_snapshots WHERE exam_id = ?1`).bind(examId)
+  ]);
+}
+
+export async function ensureSyllabusCompletionTableD1(db: D1Database): Promise<void> {
+  if (ensuredSyllabusCompletionDbs.has(db)) return;
+  try {
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS edge_syllabus_completions (
+           user_id TEXT NOT NULL,
+           item_key TEXT NOT NULL,
+           entity_type TEXT NOT NULL,
+           entity_id TEXT NOT NULL,
+           subject_id TEXT NOT NULL,
+           content_category TEXT NOT NULL,
+           completed INTEGER NOT NULL DEFAULT 1,
+           completed_at TEXT NOT NULL,
+           updated_at TEXT NOT NULL,
+           PRIMARY KEY (user_id, item_key)
+         )`
+      )
+      .run();
+    await db
+      .prepare(
+        `CREATE INDEX IF NOT EXISTS idx_syllabus_completions_user_subject ON edge_syllabus_completions (user_id, subject_id, completed)`
+      )
+      .run()
+      .catch(() => undefined);
+    ensuredSyllabusCompletionDbs.add(db);
+  } catch {
+    // Ignore in read-only test harnesses
+  }
+}
+
+export async function listSyllabusCompletionsByUserD1(
+  db: D1Database,
+  userId: string
+): Promise<SyllabusCompletionRecord[]> {
+  await ensureSyllabusCompletionTableD1(db);
+  try {
+    const res = await db
+      .prepare(
+        `SELECT user_id, item_key, entity_type, entity_id, subject_id, content_category, completed, completed_at, updated_at
+         FROM edge_syllabus_completions
+         WHERE user_id = ?1
+         ORDER BY updated_at DESC`
+      )
+      .bind(userId)
+      .all<{
+        user_id: string;
+        item_key: string;
+        entity_type: SyllabusEntityType;
+        entity_id: string;
+        subject_id: CanonicalSubjectId;
+        content_category: ContentCategoryKey;
+        completed: number;
+        completed_at: string;
+        updated_at: string;
+      }>();
+    return res.results.map(r => ({
+      userId: r.user_id,
+      itemKey: r.item_key,
+      entityType: r.entity_type,
+      entityId: r.entity_id,
+      subjectId: r.subject_id,
+      contentCategory: r.content_category,
+      completed: Number(r.completed) === 1,
+      completedAt: r.completed_at,
+      updatedAt: r.updated_at
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function upsertSyllabusCompletionD1(
+  db: D1Database,
+  record: SyllabusCompletionRecord
+): Promise<void> {
+  await ensureSyllabusCompletionTableD1(db);
+  await db
+    .prepare(
+      `INSERT INTO edge_syllabus_completions (
+         user_id, item_key, entity_type, entity_id, subject_id, content_category, completed, completed_at, updated_at
+       ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+       ON CONFLICT(user_id, item_key) DO UPDATE SET
+         subject_id = excluded.subject_id,
+         content_category = excluded.content_category,
+         completed = excluded.completed,
+         completed_at = excluded.completed_at,
+         updated_at = excluded.updated_at`
+    )
+    .bind(
+      record.userId,
+      record.itemKey,
+      record.entityType,
+      record.entityId,
+      record.subjectId,
+      record.contentCategory,
+      record.completed ? 1 : 0,
+      record.completedAt,
+      record.updatedAt
+    )
+    .run();
+}
+
 
 export async function markFreeTrialsSyncedD1(db: D1Database, uids: string[]): Promise<void> {
   if (uids.length === 0) return;

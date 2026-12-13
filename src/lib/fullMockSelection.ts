@@ -84,6 +84,18 @@ export function isGenuineActiveFullMock(exam: Exam): boolean {
   return true;
 }
 
+/**
+ * Checks whether an exam is eligible to appear in official leaderboard rankings.
+ * Excludes subject tests, custom tests, demo tests, unpublished/inactive exams, and deleted exams.
+ */
+export function isLeaderboardEligibleExam(exam: Exam | null | undefined): boolean {
+  if (!exam || exam.type !== 'full_mock' || exam.isDeleted === true) return false;
+  if (exam.published === false) return false;
+  if (exam.isActive !== true) return false;
+  if (isDemoFullMockExam(exam)) return false;
+  return true;
+}
+
 export interface FullMockExamListResult {
   exams: Exam[];
   reason?: FullMockSelectionReason;

@@ -10,6 +10,7 @@ import { LandingPage } from './components/LandingPage';
 import { Logo } from './components/Logo';
 import { PWAStatusAndUpdateBanner } from './components/PWAStatusAndUpdateBanner';
 import { MobileBottomNav } from './components/MobileBottomNav';
+import { PortalSidebar } from './components/PortalSidebar';
 import { AlertTriangle, X } from 'lucide-react';
 
 const Dashboard = lazy(() =>
@@ -87,6 +88,21 @@ const VivaModeView = lazy(() =>
 const ProfileView = lazy(() =>
   import('./components/ProfileView').then(m => ({ default: m.ProfileView }))
 );
+const SyllabusProgressView = lazy(() =>
+  import('./components/SyllabusProgressView').then(m => ({ default: m.SyllabusProgressView }))
+);
+const LeaderboardView = lazy(() =>
+  import('./components/LeaderboardView').then(m => ({ default: m.LeaderboardView }))
+);
+const SubscriptionView = lazy(() =>
+  import('./components/SubscriptionView').then(m => ({ default: m.SubscriptionView }))
+);
+const NoticesView = lazy(() =>
+  import('./components/NoticesView').then(m => ({ default: m.NoticesView }))
+);
+const SettingsView = lazy(() =>
+  import('./components/SettingsView').then(m => ({ default: m.SettingsView }))
+);
 
 const ScreenLoaderFallback: React.FC = () => (
   <div className="py-20 text-center text-sm font-semibold text-slate-500 dark:text-slate-400">
@@ -99,6 +115,7 @@ const MainContent: React.FC = () => {
     activeScreen,
     language,
     t,
+    isLoggedIn,
     setActiveScreen,
     showCustomTestModal,
     setShowCustomTestModal,
@@ -119,6 +136,7 @@ const MainContent: React.FC = () => {
     activeAttempt
   } = useApp();
   const [showPolicyModal, setShowPolicyModal] = useState<'privacy' | 'terms' | null>(null);
+  const [mobilePortalDrawerOpen, setMobilePortalDrawerOpen] = useState(false);
 
   useBackDismissibleModal('login_modal', showLoginModal, () => setShowLoginModal(false));
   useBackDismissibleModal('payment_modal', showPaymentModal, () => setShowPaymentModal(false));
@@ -128,14 +146,27 @@ const MainContent: React.FC = () => {
   useBackDismissibleModal('firebase_guide_modal', showFirebaseGuide, () => setShowFirebaseGuide(false));
   useBackDismissibleModal('test_runner_modal', showTestRunner, () => setShowTestRunner(false));
   useBackDismissibleModal('policy_modal', Boolean(showPolicyModal), () => setShowPolicyModal(null));
+  useBackDismissibleModal('mobile_portal_drawer', mobilePortalDrawerOpen, () =>
+    setMobilePortalDrawerOpen(false)
+  );
 
   const hideMobileBottomNav =
     (activeScreen === 'exam' && activeAttempt?.status === 'in_progress') ||
     activeScreen === 'admin_login';
 
+  const showPortalSidebar =
+    isLoggedIn &&
+    activeScreen !== 'landing' &&
+    activeScreen !== 'admin_login' &&
+    !(activeScreen === 'exam' && activeAttempt?.status === 'in_progress');
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F5F7FA] dark:bg-slate-950 text-[#243447] dark:text-slate-100 transition-colors">
-      <Navbar />
+      <Navbar
+        onOpenPortalDrawer={
+          showPortalSidebar ? () => setMobilePortalDrawerOpen(true) : undefined
+        }
+      />
       <PWAStatusAndUpdateBanner />
 
       {examLaunchError && (
@@ -157,32 +188,72 @@ const MainContent: React.FC = () => {
         </div>
       )}
 
-      <main className={`flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 ${hideMobileBottomNav ? '' : 'pb-16 md:pb-0'}`}>
-        {activeScreen === 'landing' ? (
-          <LandingPage />
-        ) : (
-          <Suspense fallback={<ScreenLoaderFallback />}>
-            {activeScreen === 'dashboard' && <Dashboard />}
-            {activeScreen === 'tests' && <FullMockExamsView />}
-            {activeScreen === 'exam' && <ExamScreen />}
-            {activeScreen === 'practice' && <PracticeScreen />}
-            {activeScreen === 'previous_year_practice' && <PreviousYearPracticeScreen />}
-            {activeScreen === 'result' && <ResultsScreen />}
-            {activeScreen === 'subjects' && <SubjectsView />}
-            {activeScreen === 'favourites' && <FavouritesView />}
-            {activeScreen === 'question_bank' && <QuestionBankView />}
-            {activeScreen === 'history' && <HistoryView />}
-            {activeScreen === 'study_materials' && <StudyMaterialsView />}
-            {activeScreen === 'drafting' && <DraftingView />}
-            {activeScreen === 'problem_solution' && <ProblemSolutionView />}
-            {activeScreen === 'written_mode' && <WrittenModeView />}
-            {activeScreen === 'viva_mode' && <VivaModeView />}
-            {activeScreen === 'profile' && <ProfileView />}
-            {activeScreen === 'admin_login' && <AdminLoginPage />}
-            {activeScreen === 'admin' && <AdminPanel />}
-          </Suspense>
-        )}
-      </main>
+      {showPortalSidebar ? (
+        <div className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-5 sm:pt-7 flex items-start gap-6">
+          <PortalSidebar
+            mobileDrawerOpen={mobilePortalDrawerOpen}
+            onCloseMobileDrawer={() => setMobilePortalDrawerOpen(false)}
+          />
+          <main className={`flex-1 min-w-0 ${hideMobileBottomNav ? '' : 'pb-16 md:pb-0'}`}>
+            <Suspense fallback={<ScreenLoaderFallback />}>
+              {activeScreen === 'dashboard' && <Dashboard />}
+              {activeScreen === 'tests' && <FullMockExamsView />}
+              {activeScreen === 'exam' && <ExamScreen />}
+              {activeScreen === 'practice' && <PracticeScreen />}
+              {activeScreen === 'previous_year_practice' && <PreviousYearPracticeScreen />}
+              {activeScreen === 'result' && <ResultsScreen />}
+              {activeScreen === 'subjects' && <SubjectsView />}
+              {activeScreen === 'favourites' && <FavouritesView />}
+              {activeScreen === 'question_bank' && <QuestionBankView />}
+              {activeScreen === 'history' && <HistoryView />}
+              {activeScreen === 'study_materials' && <StudyMaterialsView />}
+              {activeScreen === 'drafting' && <DraftingView />}
+              {activeScreen === 'problem_solution' && <ProblemSolutionView />}
+              {activeScreen === 'written_mode' && <WrittenModeView />}
+              {activeScreen === 'viva_mode' && <VivaModeView />}
+              {activeScreen === 'profile' && <ProfileView />}
+              {activeScreen === 'syllabus_progress' && <SyllabusProgressView />}
+              {activeScreen === 'leaderboard' && <LeaderboardView />}
+              {activeScreen === 'subscription' && <SubscriptionView />}
+              {activeScreen === 'notices' && <NoticesView />}
+              {activeScreen === 'settings' && <SettingsView />}
+              {activeScreen === 'admin' && <AdminPanel />}
+            </Suspense>
+          </main>
+        </div>
+      ) : (
+        <main className={`flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 ${hideMobileBottomNav ? '' : 'pb-16 md:pb-0'}`}>
+          {activeScreen === 'landing' ? (
+            <LandingPage />
+          ) : (
+            <Suspense fallback={<ScreenLoaderFallback />}>
+              {activeScreen === 'dashboard' && <Dashboard />}
+              {activeScreen === 'tests' && <FullMockExamsView />}
+              {activeScreen === 'exam' && <ExamScreen />}
+              {activeScreen === 'practice' && <PracticeScreen />}
+              {activeScreen === 'previous_year_practice' && <PreviousYearPracticeScreen />}
+              {activeScreen === 'result' && <ResultsScreen />}
+              {activeScreen === 'subjects' && <SubjectsView />}
+              {activeScreen === 'favourites' && <FavouritesView />}
+              {activeScreen === 'question_bank' && <QuestionBankView />}
+              {activeScreen === 'history' && <HistoryView />}
+              {activeScreen === 'study_materials' && <StudyMaterialsView />}
+              {activeScreen === 'drafting' && <DraftingView />}
+              {activeScreen === 'problem_solution' && <ProblemSolutionView />}
+              {activeScreen === 'written_mode' && <WrittenModeView />}
+              {activeScreen === 'viva_mode' && <VivaModeView />}
+              {activeScreen === 'profile' && <ProfileView />}
+              {activeScreen === 'syllabus_progress' && <SyllabusProgressView />}
+              {activeScreen === 'leaderboard' && <LeaderboardView />}
+              {activeScreen === 'subscription' && <SubscriptionView />}
+              {activeScreen === 'notices' && <NoticesView />}
+              {activeScreen === 'settings' && <SettingsView />}
+              {activeScreen === 'admin_login' && <AdminLoginPage />}
+              {activeScreen === 'admin' && <AdminPanel />}
+            </Suspense>
+          )}
+        </main>
+      )}
 
       {/* Global Modals */}
       <Suspense fallback={null}>
@@ -322,7 +393,11 @@ const MainContent: React.FC = () => {
         </div>
       </footer>
 
-      <MobileBottomNav />
+      <MobileBottomNav
+        onOpenPortalDrawer={
+          showPortalSidebar ? () => setMobilePortalDrawerOpen(true) : undefined
+        }
+      />
     </div>
   );
 };

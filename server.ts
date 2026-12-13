@@ -35,21 +35,31 @@ import type {
   ComplimentaryPackageAccess,
   ComplimentaryPackageAuditEntry,
   AdminStudentSearchItem,
-  FreeTrialAccess
+  FreeTrialAccess,
+  AdminExamAttemptSummary,
+  AdminExamWithStats,
+  StudentProfileAggregate,
+  SyllabusCompletionRecord
 } from './src/types/index.ts';
 import { INITIAL_PACKAGES } from './src/data/initialPackages.ts';
 import { INITIAL_SUBJECTS } from './src/data/mockData.ts';
 import { INITIAL_EXAMS, SUBJECT_PRACTICE_TESTS } from './src/data/initialExams.ts';
-import { isDesignatedFixedModelTest } from './src/lib/fullMockSelection.ts';
+import {
+  isDemoFullMockExam,
+  isDesignatedFixedModelTest,
+  isLeaderboardEligibleExam
+} from './src/lib/fullMockSelection.ts';
 import { mergeDefaultSubjectTimedExams } from './src/lib/subjectTimedExams.ts';
 import {
   FREE_TOUR_ALLOWED_SUBJECT_IDS,
   getPackageAccessDenialMessage,
   getSubjectAccessDenialMessage,
+  hasExamLaunchAccess,
   hasPackageCapability,
   isCanonicalComplimentaryPackageId,
   isComplimentaryAccessActive,
   isSubjectAccessible,
+  MAX_TRIAL_MODEL_TESTS,
   type PackageAccessProfile
 } from './src/utils/packageAccess.ts';
 import {
@@ -113,6 +123,16 @@ import {
   ExamSnapshotValidationError,
   loadExamSnapshotQuestionsExpress,
   loadExamSnapshotQuestionsAndKeysExpress,
+  resolveOrProvisionStudentProfileExpress,
+  updateStudentProfileExpress,
+  getTrialModelTestsConfigExpress,
+  saveTrialModelTestsConfigExpress,
+  pruneExamFromTrialConfigExpress,
+  getTrialModelTestStatusExpress,
+  acquireTrialExamReservationExpress,
+  markTrialExamReservationStatusExpress,
+  releaseTrialExamReservationExpress,
+  computeSyllabusProgressExpress,
   type MemoryMirror
 } from './server/services/firestoreBackend.ts';
 import { registerUnifiedAdminRoutes } from './server/routes/unifiedAdminRoutes.ts';
@@ -574,6 +594,7 @@ export function createSanadPrepApp(options?: {
           callback(new HttpError(403, 'CORS_ORIGIN_NOT_ALLOWED', 'Origin not allowed by CORS policy.'));
         }
       },
+      methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'Authorization', 'X-Session-Id'],
       credentials: true
     })(req, res, next);
@@ -887,15 +908,31 @@ export function createSanadPrepApp(options?: {
 
   app.get('/api/leaderboard', async (req, res) => {
     try {
-      const examId = typeof req.query.examId === 'string' ? req.query.examId : undefined;
+      const examId = typeof req.query.examId === 'string' ? req.query.examId.trim() : undefined;
       let entries: LeaderboardEntry[];
+      const examMap = new Map<string, Exam>();
+      for (const s of [...INITIAL_EXAMS, ...SUBJECT_PRACTICE_TESTS]) {
+        examMap.set(s.id, s);
+      }
+
       if (useFirestore()) {
-        const qRef =
-          examId && examId !== 'all'
+        const [snap, examSnap] = await Promise.all([
+          (examId && examId !== 'all'
             ? db.collection('leaderboard').where('examId', '==', examId)
-            : db.collection('leaderboard');
-        const snap = await qRef.get();
+            : db.collection('leaderboard')
+          ).get(),
+          db.collection('exams').get().catch(() => null)
+        ]);
         entries = snap.docs.map(d => d.data() as LeaderboardEntry);
+        examSnap?.forEach(d => {
+          const raw = d.data() as Exam;
+          examMap.set(d.id, {
+            ...raw,
+            id: d.id,
+            isActive: raw.isActive !== undefined ? Boolean(raw.isActive) : !raw.isPaid,
+            isDeleted: Boolean(raw.isDeleted)
+          });
+        });
       } else {
         if (!allowMemoryFallback) {
           return res.status(503).json({ error: 'FIRESTORE_UNAVAILABLE' });
@@ -904,10 +941,45 @@ export function createSanadPrepApp(options?: {
         if (examId && examId !== 'all') {
           entries = entries.filter(e => e.examId === examId);
         }
+        for (const e of mirror.exams) {
+          examMap.set(e.id, e);
+        }
       }
 
-      entries.sort((a, b) => b.score - a.score || a.timeSpentSeconds - b.timeSpentSeconds);
-      const top50 = entries
+      const isEligibleEntry = (entry: LeaderboardEntry): boolean => {
+        const eId = String(entry.examId || '').trim();
+        if (!eId) return false;
+        const resolved = examMap.get(eId);
+        if (resolved) {
+          if (resolved.isDeleted) {
+            return resolved.type === 'full_mock' && !isDemoFullMockExam(resolved);
+          }
+          return isLeaderboardEligibleExam(resolved);
+        }
+        if (/^(sub_test_|free_demo|custom_)/i.test(eId) || /demo/i.test(eId)) {
+          return false;
+        }
+        return true;
+      };
+
+      const deduped = new Map<string, LeaderboardEntry>();
+      for (const entry of entries) {
+        if (!isEligibleEntry(entry)) continue;
+        const key = `${entry.userId || entry.studentName}::${entry.examId}`;
+        const prev = deduped.get(key);
+        if (
+          !prev ||
+          entry.score > prev.score ||
+          (entry.score === prev.score && entry.timeSpentSeconds < prev.timeSpentSeconds)
+        ) {
+          deduped.set(key, entry);
+        }
+      }
+
+      const sorted = Array.from(deduped.values()).sort(
+        (a, b) => b.score - a.score || a.timeSpentSeconds - b.timeSpentSeconds
+      );
+      const top50 = sorted
         .slice(0, 50)
         .map((e, i) => toPublicLeaderboardEntry(e as unknown as Record<string, unknown>, i + 1));
       return res.json({ leaderboard: top50 });
@@ -953,33 +1025,49 @@ export function createSanadPrepApp(options?: {
         if (!targetExam || targetExam.isDeleted || (targetExam.type as string) === 'free_demo') {
           return res.status(404).json({ error: 'EXAM_NOT_FOUND', message: 'Exam not found.' });
         }
-        if (!isOwner) {
-          const { access, subCheck } = await resolveExpressPackageAccess(
-            uid,
-            false,
-            mirror,
-            db,
-            allowMemoryFallback,
-            useFirestore()
-          );
-          if (!hasPackageCapability(access, 'fullMock')) {
-            return res.status(403).json({
-              error: 'SUBSCRIPTION_REQUIRED',
-              message: getPackageAccessDenialMessage('fullMock', 'bn', subCheck.active)
-            });
-          }
-          if (targetExam.type === 'subject_test' && targetExam.subjectId && !isSubjectAccessible(access, targetExam.subjectId)) {
-            return res.status(403).json({
-              error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
-              message: getSubjectAccessDenialMessage(targetExam.subjectId, 'bn', Boolean(access.isTrialAccess))
-            });
-          }
-        }
         if ((targetExam.isActive === false || targetExam.published === false) && !isOwner) {
           return res.status(403).json({
             error: 'EXAM_INACTIVE',
             message: 'এই পরীক্ষাটি এখনো অ্যাডমিন কর্তৃক চালু করা হয়নি।'
           });
+        }
+        if (!isOwner) {
+          const [{ access, subCheck }, trialStatus] = await Promise.all([
+            resolveExpressPackageAccess(
+              uid,
+              false,
+              mirror,
+              db,
+              allowMemoryFallback,
+              useFirestore()
+            ),
+            getTrialModelTestStatusExpress({
+              uid,
+              mirror,
+              db,
+              useFirestoreDb: useFirestore(),
+              allowMemoryFallback
+            })
+          ]);
+          const launchCheck = hasExamLaunchAccess(access, targetExam, trialStatus);
+          if (!launchCheck.allowed) {
+            if (launchCheck.reason === 'SUBJECT_LOCKED_IN_FREE_TOUR') {
+              return res.status(403).json({
+                error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
+                message: getSubjectAccessDenialMessage(targetExam.subjectId, 'bn', Boolean(access.isTrialAccess))
+              });
+            }
+            if (launchCheck.reason === 'TRIAL_MODEL_TEST_LIMIT_REACHED') {
+              return res.status(403).json({
+                error: 'TRIAL_MODEL_TEST_LIMIT_REACHED',
+                message: `৭২ ঘণ্টার ফ্রি ট্রায়ালে আপনি সর্বোচ্চ ${trialStatus.maxAttempts}টি মডেল টেস্টে অংশগ্রহণের সীমা পূর্ণ করেছেন। পূর্ণ অ্যাক্সেস পেতে প্যাকেজ গ্রহণ করুন।`
+              });
+            }
+            return res.status(403).json({
+              error: 'SUBSCRIPTION_REQUIRED',
+              message: getPackageAccessDenialMessage('fullMock', 'bn', subCheck.active)
+            });
+          }
         }
 
         const isSnapshotExam =
@@ -1670,7 +1758,7 @@ export function createSanadPrepApp(options?: {
         mirror.userActiveSessions[userId] = sessionId;
       }
 
-      const [subStatus, complimentaryAccess, freeTrial] = await Promise.all([
+      const [subStatus, complimentaryAccess, freeTrial, profileRecord, trialModelTestStatus] = await Promise.all([
         checkUserHasActiveSubscription(
           userId,
           mirror,
@@ -1694,6 +1782,23 @@ export function createSanadPrepApp(options?: {
           db,
           allowMemoryFallback,
           useFirestoreDb: useFirestore()
+        }),
+        resolveOrProvisionStudentProfileExpress({
+          uid: userId,
+          email: userEmail,
+          name: userName,
+          registeredAt: nowIso,
+          mirror,
+          db,
+          useFirestoreDb: useFirestore(),
+          allowMemoryFallback
+        }),
+        getTrialModelTestStatusExpress({
+          uid: userId,
+          mirror,
+          db,
+          useFirestoreDb: useFirestore(),
+          allowMemoryFallback
         })
       ]);
       return res.json({
@@ -1702,7 +1807,10 @@ export function createSanadPrepApp(options?: {
         session: newSession,
         activeSubscription: subStatus.activeSubscription,
         complimentaryAccess,
-        freeTrial
+        freeTrial,
+        studentId: profileRecord.studentId,
+        profile: profileRecord,
+        trialModelTestStatus
       });
     } catch (err) {
       return sendRouteError(res, 'POST /api/auth/session', err, 'SESSION_CREATE_FAILED', 'Failed to establish session.');
@@ -1712,7 +1820,7 @@ export function createSanadPrepApp(options?: {
   app.get('/api/auth/session/status', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {
     try {
       const uid = req.authUser!.uid;
-      const [subStatus, complimentaryAccess, freeTrial] = await Promise.all([
+      const [subStatus, complimentaryAccess, freeTrial, profileRecord, trialModelTestStatus] = await Promise.all([
         checkUserHasActiveSubscription(
           uid,
           mirror,
@@ -1734,6 +1842,22 @@ export function createSanadPrepApp(options?: {
           db,
           allowMemoryFallback,
           useFirestoreDb: useFirestore()
+        }),
+        resolveOrProvisionStudentProfileExpress({
+          uid,
+          email: req.authUser!.email || '',
+          name: req.authUser!.name || '',
+          mirror,
+          db,
+          useFirestoreDb: useFirestore(),
+          allowMemoryFallback
+        }),
+        getTrialModelTestStatusExpress({
+          uid,
+          mirror,
+          db,
+          useFirestoreDb: useFirestore(),
+          allowMemoryFallback
         })
       ]);
       return res.json({
@@ -1741,7 +1865,10 @@ export function createSanadPrepApp(options?: {
         session: req.session || null,
         activeSubscription: subStatus.activeSubscription,
         complimentaryAccess,
-        freeTrial
+        freeTrial,
+        studentId: profileRecord.studentId,
+        profile: profileRecord,
+        trialModelTestStatus
       });
     } catch (err) {
       return sendRouteError(res, 'GET /api/auth/session/status', err);
@@ -3893,9 +4020,255 @@ export function createSanadPrepApp(options?: {
         if (idx >= 0) mirror.exams[idx] = normalized;
         else mirror.exams.unshift(normalized);
       }
+      if (!willBeLive) {
+        await pruneExamFromTrialConfigExpress({
+          examId: normalized.id,
+          updatedBy: req.authUser!.email || req.authUser!.uid,
+          mirror,
+          db,
+          useFirestoreDb: useFirestore(),
+          allowMemoryFallback
+        }).catch(() => undefined);
+      }
+
       return res.json({ success: true, exam: normalized });
     } catch (err) {
       return sendRouteError(res, 'POST /api/admin/exams/save', err);
+    }
+  });
+
+  app.get('/api/admin/exams', requireFirebaseAuth, requireOwnerAdmin, async (_req, res) => {
+    try {
+      const merged = new Map<string, Exam>();
+      for (const s of [...INITIAL_EXAMS, ...SUBJECT_PRACTICE_TESTS]) {
+        merged.set(s.id, s);
+      }
+      const attemptsByExam = new Map<string, Array<{ status: string; score?: number; passed?: boolean }>>();
+
+      if (useFirestore()) {
+        const [examSnap, attemptSnap, resSnap] = await Promise.all([
+          db.collection('exams').get(),
+          db.collection('examAttempts').get().catch(() => null),
+          db.collection('examResults').get().catch(() => null)
+        ]);
+        examSnap.forEach(d => {
+          const e = d.data() as Exam;
+          merged.set(d.id, {
+            ...e,
+            id: d.id,
+            isActive: e.isActive !== undefined ? Boolean(e.isActive) : !e.isPaid,
+            isDeleted: Boolean(e.isDeleted)
+          });
+        });
+        const resultByAttempt = new Map<string, { finalScore: number; passed: boolean }>();
+        resSnap?.forEach(d => {
+          const r = d.data() as ExamResult;
+          if (r.attemptId) {
+            resultByAttempt.set(r.attemptId, {
+              finalScore: Number(r.finalScore ?? 0),
+              passed: Boolean(r.passed)
+            });
+          }
+        });
+        attemptSnap?.forEach(d => {
+          const a = d.data() as ExamAttempt;
+          if (!a.examId) return;
+          const resMeta = resultByAttempt.get(d.id);
+          const list = attemptsByExam.get(a.examId) || [];
+          list.push({
+            status: a.status,
+            ...(resMeta ? { score: resMeta.finalScore, passed: resMeta.passed } : {})
+          });
+          attemptsByExam.set(a.examId, list);
+        });
+      } else {
+        if (!allowMemoryFallback) {
+          return res.status(503).json({ error: 'FIRESTORE_UNAVAILABLE' });
+        }
+        for (const e of mirror.exams) {
+          merged.set(e.id, e);
+        }
+        const resultByAttempt = new Map<string, { finalScore: number; passed: boolean }>();
+        for (const r of mirror.examResults) {
+          if (r.attemptId) {
+            resultByAttempt.set(r.attemptId, {
+              finalScore: Number(r.finalScore ?? 0),
+              passed: Boolean(r.passed)
+            });
+          }
+        }
+        for (const a of Object.values(mirror.examAttempts)) {
+          const resMeta = resultByAttempt.get(a.id);
+          const list = attemptsByExam.get(a.examId) || [];
+          list.push({
+            status: a.status,
+            ...(resMeta ? { score: resMeta.finalScore, passed: resMeta.passed } : {})
+          });
+          attemptsByExam.set(a.examId, list);
+        }
+      }
+
+      const examsWithStats: AdminExamWithStats[] = Array.from(merged.values())
+        .filter(e => (e.type as string) !== 'free_demo')
+        .map(e => {
+          const rows = attemptsByExam.get(e.id) || [];
+          const completed = rows.filter(r => r.status === 'submitted' || r.status === 'timed_out');
+          const scored = rows.filter(r => typeof r.score === 'number');
+          const avgScore =
+            scored.length > 0
+              ? Math.round((scored.reduce((s, r) => s + Number(r.score || 0), 0) / scored.length) * 100) / 100
+              : 0;
+          const passRate =
+            scored.length > 0
+              ? Math.round((scored.filter(r => r.passed).length / scored.length) * 100)
+              : 0;
+          const highestScore =
+            scored.length > 0 ? Math.max(...scored.map(r => Number(r.score || 0))) : 0;
+
+          return {
+            ...e,
+            stats: {
+              totalAttempts: rows.length,
+              completedCount: rows.filter(r => r.status === 'submitted').length,
+              inProgressCount: rows.filter(r => r.status === 'in_progress').length,
+              timedOutCount: rows.filter(r => r.status === 'timed_out').length,
+              avgScore,
+              passRate,
+              highestScore
+            }
+          };
+        });
+
+      examsWithStats.sort((a, b) => {
+        if (Boolean(a.isDeleted) !== Boolean(b.isDeleted)) return a.isDeleted ? 1 : -1;
+        if (a.type === 'full_mock' && b.type !== 'full_mock') return -1;
+        if (a.type !== 'full_mock' && b.type === 'full_mock') return 1;
+        return String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || ''));
+      });
+
+      return res.json({ exams: examsWithStats });
+    } catch (err) {
+      return sendRouteError(res, 'GET /api/admin/exams', err);
+    }
+  });
+
+  app.get('/api/admin/exams/:id/attempts', requireFirebaseAuth, requireOwnerAdmin, async (req, res) => {
+    try {
+      const examId = decodeURIComponent(String(req.params.id || '')).trim();
+      const rawAttempts: ExamAttempt[] = [];
+      const resultMap = new Map<string, ExamResult>();
+      const profMap = new Map<string, { email?: string; studentId?: string }>();
+
+      if (useFirestore()) {
+        const [aSnap, rSnap, pSnap] = await Promise.all([
+          db.collection('examAttempts').where('examId', '==', examId).get(),
+          db.collection('examResults').where('examId', '==', examId).get().catch(() => null),
+          db.collection('studentProfiles').get().catch(() => null)
+        ]);
+        aSnap.forEach(d => rawAttempts.push({ ...(d.data() as ExamAttempt), id: d.id }));
+        rSnap?.forEach(d => {
+          const r = d.data() as ExamResult;
+          if (r.attemptId) resultMap.set(r.attemptId, r);
+        });
+        pSnap?.forEach(d => {
+          const p = d.data() as Record<string, unknown>;
+          profMap.set(d.id, {
+            email: typeof p.email === 'string' ? p.email : undefined,
+            studentId: typeof p.studentId === 'string' ? p.studentId : undefined
+          });
+        });
+      } else {
+        if (!allowMemoryFallback) {
+          return res.status(503).json({ error: 'FIRESTORE_UNAVAILABLE' });
+        }
+        Object.values(mirror.examAttempts)
+          .filter(a => a.examId === examId)
+          .forEach(a => rawAttempts.push(a));
+        mirror.examResults
+          .filter(r => r.examId === examId)
+          .forEach(r => {
+            if (r.attemptId) resultMap.set(r.attemptId, r);
+          });
+        Object.values(mirror.studentProfiles).forEach(p => {
+          profMap.set(p.uid, { email: p.email, studentId: p.studentId });
+        });
+      }
+
+      const attempts: AdminExamAttemptSummary[] = rawAttempts
+        .map(a => {
+          const r = resultMap.get(a.id);
+          const p = profMap.get(a.userId);
+          return {
+            attemptId: a.id,
+            examId: a.examId,
+            userId: a.userId,
+            studentName: a.studentName || 'শিক্ষার্থী',
+            ...(p?.email ? { studentEmail: p.email } : {}),
+            ...(p?.studentId ? { studentId: p.studentId } : {}),
+            status: a.status,
+            startTime: a.startTime,
+            ...(a.submittedTime || r?.submittedAt ? { submittedTime: a.submittedTime || r?.submittedAt } : {}),
+            ...(r ? { finalScore: r.finalScore, totalQuestions: r.totalQuestions, percentage: r.percentage, passed: r.passed, timeSpentSeconds: r.timeSpentSeconds } : {})
+          };
+        })
+        .sort((a, b) => Date.parse(b.startTime) - Date.parse(a.startTime));
+
+      return res.json({ examId, attempts });
+    } catch (err) {
+      return sendRouteError(res, 'GET /api/admin/exams/:id/attempts', err);
+    }
+  });
+
+  app.post('/api/admin/exams/:id/restore', requireFirebaseAuth, requireOwnerAdmin, async (req: AuthenticatedRequest, res) => {
+    try {
+      const targetId = decodeURIComponent(String(req.params.id || '')).trim();
+      const existing = await getAuthoritativeExam(
+        targetId,
+        mirror,
+        db,
+        allowMemoryFallback,
+        useFirestore()
+      );
+      if (!existing) {
+        return res.status(404).json({ error: 'EXAM_NOT_FOUND', message: 'Exam not found.' });
+      }
+      const nowIso = new Date().toISOString();
+      const restoredExam: Exam = {
+        ...existing,
+        id: targetId,
+        isDeleted: false,
+        deletedAt: null,
+        deletedBy: null,
+        isActive: false,
+        published: false,
+        updatedAt: nowIso
+      };
+
+      if (useFirestore()) {
+        const batch = db.batch();
+        batch.set(db.collection('exams').doc(targetId), restoredExam, { merge: true });
+        const auditEntry: AuditLog = {
+          id: `log_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+          userId: req.authUser!.uid,
+          userName: req.authUser!.email || 'Owner Admin',
+          action: 'RESTORE_EXAM',
+          details: `Restored exam ${targetId} from Trash`,
+          timestamp: nowIso
+        };
+        batch.set(db.collection('auditLogs').doc(auditEntry.id), auditEntry);
+        await batch.commit();
+      } else {
+        if (!allowMemoryFallback) {
+          return res.status(503).json({ error: 'FIRESTORE_UNAVAILABLE' });
+        }
+        const idx = mirror.exams.findIndex(e => e.id === targetId);
+        if (idx >= 0) mirror.exams[idx] = restoredExam;
+        else mirror.exams.unshift(restoredExam);
+      }
+
+      return res.json({ success: true, exam: restoredExam });
+    } catch (err) {
+      return sendRouteError(res, 'POST /api/admin/exams/:id/restore', err);
     }
   });
 
@@ -3905,6 +4278,8 @@ export function createSanadPrepApp(options?: {
       if (!targetId) {
         return res.status(400).json({ error: 'INVALID_EXAM_ID', message: 'Valid exam id is required.' });
       }
+      const permanent = req.query.permanent === 'true';
+      const confirm = req.query.confirm === 'true';
       const existing = await getAuthoritativeExam(
         targetId,
         mirror,
@@ -3912,11 +4287,85 @@ export function createSanadPrepApp(options?: {
         allowMemoryFallback,
         useFirestore()
       );
-      if (!existing || existing.isDeleted) {
+      if (!existing) {
         return res.status(404).json({ error: 'EXAM_NOT_FOUND', message: 'Exam not found or already deleted.' });
       }
+
       const nowIso = new Date().toISOString();
-      const deletedBy = req.authUser!.email || req.authUser!.uid;
+      const actor = req.authUser!.email || req.authUser!.uid;
+
+      if (permanent) {
+        if (!confirm) {
+          return res.status(400).json({
+            error: 'CONFIRMATION_REQUIRED',
+            message: 'Permanent delete requires explicit confirmation (?permanent=true&confirm=true).'
+          });
+        }
+        let hasInProgress = false;
+        if (useFirestore()) {
+          const inProgSnap = await db
+            .collection('examAttempts')
+            .where('examId', '==', targetId)
+            .where('status', '==', 'in_progress')
+            .limit(1)
+            .get();
+          hasInProgress = !inProgSnap.empty;
+        } else {
+          hasInProgress = Object.values(mirror.examAttempts).some(
+            a => a.examId === targetId && a.status === 'in_progress'
+          );
+        }
+        if (hasInProgress) {
+          return res.status(409).json({
+            error: 'ACTIVE_ATTEMPTS_EXIST',
+            message: 'এই পরীক্ষায় বর্তমানে চলমান (in-progress) পরীক্ষা রয়েছে। স্থায়ীভাবে মুছে ফেলা যাবে না।'
+          });
+        }
+
+        if (useFirestore()) {
+          const batch = db.batch();
+          batch.delete(db.collection('exams').doc(targetId));
+          const auditEntry: AuditLog = {
+            id: `log_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+            userId: req.authUser!.uid,
+            userName: actor,
+            action: 'PERMANENT_DELETE_EXAM',
+            details: `Permanently deleted exam metadata ${targetId} (old examResults & leaderboard preserved)`,
+            timestamp: nowIso
+          };
+          batch.set(db.collection('auditLogs').doc(auditEntry.id), auditEntry);
+          await batch.commit();
+        } else {
+          if (!allowMemoryFallback) {
+            return res.status(503).json({ error: 'FIRESTORE_UNAVAILABLE' });
+          }
+          mirror.exams = mirror.exams.filter(e => e.id !== targetId);
+          mirror.auditLogs.unshift({
+            id: `log_${Date.now()}`,
+            userId: req.authUser!.uid,
+            userName: actor,
+            action: 'PERMANENT_DELETE_EXAM',
+            details: `Permanently deleted exam metadata ${targetId} (old examResults & leaderboard preserved)`,
+            timestamp: nowIso
+          });
+        }
+
+        await pruneExamFromTrialConfigExpress({
+          examId: targetId,
+          updatedBy: actor,
+          mirror,
+          db,
+          useFirestoreDb: useFirestore(),
+          allowMemoryFallback
+        }).catch(() => undefined);
+
+        return res.json({ success: true, examId: targetId, permanent: true });
+      }
+
+      if (existing.isDeleted) {
+        return res.status(404).json({ error: 'EXAM_NOT_FOUND', message: 'Exam not found or already deleted.' });
+      }
+      const deletedBy = actor;
       const softDeletedExam: Exam = {
         ...existing,
         id: targetId,
@@ -3969,6 +4418,15 @@ export function createSanadPrepApp(options?: {
           timestamp: nowIso
         });
       }
+
+      await pruneExamFromTrialConfigExpress({
+        examId: targetId,
+        updatedBy: deletedBy,
+        mirror,
+        db,
+        useFirestoreDb: useFirestore(),
+        allowMemoryFallback
+      }).catch(() => undefined);
 
       return res.json({
         success: true,
@@ -4295,6 +4753,7 @@ export function createSanadPrepApp(options?: {
         if (!existing) {
           studentMap.set(cleanUid, {
             uid: cleanUid,
+            ...(seed.studentId ? { studentId: seed.studentId } : {}),
             name: seed.name || 'শিক্ষার্থী',
             email: seed.email || '',
             phone: seed.phone || '',
@@ -4306,6 +4765,7 @@ export function createSanadPrepApp(options?: {
             effectiveAccessSource: 'free'
           });
         } else {
+          if (seed.studentId && !existing.studentId) existing.studentId = seed.studentId;
           if (seed.name && (!existing.name || existing.name === 'শিক্ষার্থী')) existing.name = seed.name;
           if (seed.email && !existing.email) existing.email = seed.email;
           if (seed.phone && !existing.phone) existing.phone = seed.phone;
@@ -4318,8 +4778,9 @@ export function createSanadPrepApp(options?: {
       };
 
       if (useFirestore()) {
-        const [userSnap, subSnap, compSnap, trialSnap, paySnap] = await Promise.all([
+        const [userSnap, profSnap, subSnap, compSnap, trialSnap, paySnap] = await Promise.all([
           db.collection('users').get().catch(() => null),
+          db.collection('studentProfiles').get().catch(() => null),
           db.collection('subscriptions').get().catch(() => null),
           db.collection('complimentaryAccess').get().catch(() => null),
           db.collection('freeTrials').get().catch(() => null),
@@ -4333,6 +4794,15 @@ export function createSanadPrepApp(options?: {
             phone: String(u.phone || ''),
             role: u.role === 'question_manager' ? 'question_manager' : 'student',
             registeredAt: timestampToIso(u.createdAt) ?? null
+          });
+        });
+        profSnap?.forEach(d => {
+          const p = d.data() || {};
+          upsertSeed(d.id, {
+            studentId: typeof p.studentId === 'string' ? p.studentId : undefined,
+            name: typeof p.name === 'string' ? p.name : undefined,
+            email: typeof p.email === 'string' ? p.email : undefined,
+            phone: typeof p.phone === 'string' ? p.phone : undefined
           });
         });
         paySnap?.forEach(d => {
@@ -4474,6 +4944,15 @@ export function createSanadPrepApp(options?: {
             });
           }
         });
+        Object.values(mirror.studentProfiles).forEach(p => {
+          upsertSeed(p.uid, {
+            studentId: p.studentId,
+            name: p.name,
+            email: p.email,
+            phone: p.phone,
+            registeredAt: p.registeredAt
+          });
+        });
       }
 
       let students = Array.from(studentMap.values()).map(s => {
@@ -4503,7 +4982,7 @@ export function createSanadPrepApp(options?: {
       });
 
       if (rawQuery) {
-        students = students.filter(s => `${s.uid} ${s.name} ${s.email} ${s.phone}`.toLowerCase().includes(rawQuery));
+        students = students.filter(s => `${s.uid} ${s.studentId || ''} ${s.name} ${s.email} ${s.phone}`.toLowerCase().includes(rawQuery));
       }
       students.sort((a, b) => {
         const rank = (t: AdminStudentSearchItem['effectiveAccessSource']) =>
@@ -5122,34 +5601,55 @@ export function createSanadPrepApp(options?: {
         });
       }
 
-      if (!isOwner) {
-        const { access, subCheck } = await resolveExpressPackageAccess(
-          targetUserId,
-          false,
-          mirror,
-          db,
-          allowMemoryFallback,
-          useFirestore()
-        );
-        if (!hasPackageCapability(access, 'fullMock')) {
-          return res.status(403).json({
-            error: 'SUBSCRIPTION_REQUIRED',
-            message: getPackageAccessDenialMessage('fullMock', 'bn', subCheck.active)
-          });
-        }
-        if (exam.type === 'subject_test' && exam.subjectId && !isSubjectAccessible(access, exam.subjectId)) {
-          return res.status(403).json({
-            error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
-            message: getSubjectAccessDenialMessage(exam.subjectId, 'bn', Boolean(access.isTrialAccess))
-          });
-        }
-      }
-
       if ((exam.isActive === false || exam.published === false) && !isOwner) {
         return res.status(403).json({
           error: 'EXAM_INACTIVE',
           message: 'এই পরীক্ষাটি এখনো অ্যাডমিন কর্তৃক চালু করা হয়নি।'
         });
+      }
+
+      let isTrialFullMockLaunch = false;
+      let trialMaxAttempts = MAX_TRIAL_MODEL_TESTS;
+
+      if (!isOwner) {
+        const [{ access, subCheck }, trialStatus] = await Promise.all([
+          resolveExpressPackageAccess(
+            targetUserId,
+            false,
+            mirror,
+            db,
+            allowMemoryFallback,
+            useFirestore()
+          ),
+          getTrialModelTestStatusExpress({
+            uid: targetUserId,
+            mirror,
+            db,
+            useFirestoreDb: useFirestore(),
+            allowMemoryFallback
+          })
+        ]);
+        const launchCheck = hasExamLaunchAccess(access, exam, trialStatus);
+        if (!launchCheck.allowed) {
+          if (launchCheck.reason === 'SUBJECT_LOCKED_IN_FREE_TOUR') {
+            return res.status(403).json({
+              error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
+              message: getSubjectAccessDenialMessage(exam.subjectId, 'bn', Boolean(access.isTrialAccess))
+            });
+          }
+          if (launchCheck.reason === 'TRIAL_MODEL_TEST_LIMIT_REACHED') {
+            return res.status(403).json({
+              error: 'TRIAL_MODEL_TEST_LIMIT_REACHED',
+              message: `৭২ ঘণ্টার ফ্রি ট্রায়ালে আপনি সর্বোচ্চ ${trialStatus.maxAttempts}টি মডেল টেস্টে অংশগ্রহণের সীমা পূর্ণ করেছেন। পূর্ণ অ্যাক্সেস পেতে প্যাকেজ গ্রহণ করুন।`
+            });
+          }
+          return res.status(403).json({
+            error: 'SUBSCRIPTION_REQUIRED',
+            message: getPackageAccessDenialMessage('fullMock', 'bn', subCheck.active)
+          });
+        }
+        isTrialFullMockLaunch = Boolean(access.isTrialAccess && exam.type === 'full_mock');
+        trialMaxAttempts = trialStatus.maxAttempts;
       }
 
       const loadExpressQuestionsForExam = async (targetQuestionIds?: string[]): Promise<Question[]> => {
@@ -5215,6 +5715,54 @@ export function createSanadPrepApp(options?: {
           details: `Started authoritative exam "${exam.titleEn}" (${attempt.id})`,
           timestamp: nowIso
         };
+
+        let acquiredTrialReservation = false;
+        if (isTrialFullMockLaunch && !isDesignatedLockedForStudent) {
+          const reservation = await acquireTrialExamReservationExpress({
+            uid: targetUserId,
+            examId: exam.id,
+            attemptId: attempt.id,
+            maxAttempts: trialMaxAttempts,
+            mirror,
+            db,
+            useFirestoreDb: true,
+            allowMemoryFallback
+          });
+          if (reservation.outcome === 'existing_in_progress' && reservation.attemptId) {
+            const existingSnap = await db.collection('examAttempts').doc(reservation.attemptId).get();
+            if (existingSnap.exists) {
+              const existingAttempt = {
+                id: existingSnap.id,
+                ...(existingSnap.data() as Omit<ExamAttempt, 'id'> & { resolvedQuestionIds?: string[] })
+              };
+              const existingDeadlineMs = Date.parse(existingAttempt.deadlineTime);
+              if (existingAttempt.status === 'in_progress' && (!Number.isFinite(existingDeadlineMs) || existingDeadlineMs > nowMs)) {
+                const { resolvedQuestionIds: resumedIds, ...publicResumedAttempt } = existingAttempt;
+                const resumedQuestions = await loadExpressQuestionsForExam(resumedIds);
+                return res.json({
+                  success: true,
+                  resumed: true,
+                  attempt: publicResumedAttempt,
+                  exam: { ...exam, questionIds: resumedQuestions.map(q => q.id) },
+                  questions: resumedQuestions.map(sanitizeQuestionForClient),
+                  durationMinutes,
+                  deadlineTime: publicResumedAttempt.deadlineTime
+                });
+              }
+            }
+          } else if (reservation.outcome === 'limit_reached') {
+            return res.status(403).json({
+              error: 'TRIAL_MODEL_TEST_LIMIT_REACHED',
+              message: `৭২ ঘণ্টার ফ্রি ট্রায়ালে আপনি সর্বোচ্চ ${trialMaxAttempts}টি মডেল টেস্টে অংশগ্রহণের সীমা পূর্ণ করেছেন।`
+            });
+          } else if (reservation.outcome === 'already_used_this_exam') {
+            return res.status(409).json({
+              error: 'MODEL_TEST_ALREADY_ATTEMPTED',
+              message: 'এই মডেল টেস্টটি ফ্রি ট্রায়ালে আপনি ইতিমধ্যে একবার দিয়েছেন।'
+            });
+          }
+          acquiredTrialReservation = reservation.outcome === 'acquired';
+        }
 
         if (isDesignatedLockedForStudent) {
           const txOutcome = await db.runTransaction(async (tx) => {
@@ -5305,15 +5853,42 @@ export function createSanadPrepApp(options?: {
               deadlineTime: publicResumedAttempt.deadlineTime
             });
           }
+          if (isTrialFullMockLaunch) {
+            await acquireTrialExamReservationExpress({
+              uid: targetUserId,
+              examId: exam.id,
+              attemptId: attempt.id,
+              maxAttempts: trialMaxAttempts,
+              mirror,
+              db,
+              useFirestoreDb: true,
+              allowMemoryFallback
+            }).catch(() => undefined);
+          }
         } else {
-          const batch = db.batch();
-          batch.set(db.collection('examAttempts').doc(attempt.id), {
-            ...attempt,
-            sessionId: attempt.sessionId || null,
-            resolvedQuestionIds
-          });
-          batch.set(db.collection('auditLogs').doc(auditEntry.id), auditEntry);
-          await batch.commit();
+          try {
+            const batch = db.batch();
+            batch.set(db.collection('examAttempts').doc(attempt.id), {
+              ...attempt,
+              sessionId: attempt.sessionId || null,
+              resolvedQuestionIds
+            });
+            batch.set(db.collection('auditLogs').doc(auditEntry.id), auditEntry);
+            await batch.commit();
+          } catch (persistErr) {
+            if (acquiredTrialReservation) {
+              await releaseTrialExamReservationExpress({
+                uid: targetUserId,
+                examId: exam.id,
+                attemptId: attempt.id,
+                mirror,
+                db,
+                useFirestoreDb: true,
+                allowMemoryFallback
+              }).catch(() => undefined);
+            }
+            throw persistErr;
+          }
         }
 
         return res.json({
@@ -5411,6 +5986,50 @@ export function createSanadPrepApp(options?: {
           lastSavedAt: nowIso,
           resolvedQuestionIds
         };
+
+        if (isTrialFullMockLaunch) {
+          const reservation = await acquireTrialExamReservationExpress({
+            uid: targetUserId,
+            examId: exam.id,
+            attemptId: attempt.id,
+            maxAttempts: trialMaxAttempts,
+            mirror,
+            db,
+            useFirestoreDb: false,
+            allowMemoryFallback
+          });
+          if (reservation.outcome === 'existing_in_progress' && reservation.attemptId) {
+            const existingAttempt = mirror.examAttempts[reservation.attemptId] as
+              | (ExamAttempt & { resolvedQuestionIds?: string[] })
+              | undefined;
+            if (existingAttempt && existingAttempt.status === 'in_progress') {
+              const existingDeadlineMs = Date.parse(existingAttempt.deadlineTime);
+              if (!Number.isFinite(existingDeadlineMs) || existingDeadlineMs > nowMs) {
+                const { resolvedQuestionIds: resumedIds, ...publicExistingAttempt } = existingAttempt;
+                const resumedQuestions = await loadExpressQuestionsForExam(resumedIds);
+                return res.json({
+                  success: true,
+                  resumed: true,
+                  attempt: publicExistingAttempt,
+                  exam: { ...exam, questionIds: resumedQuestions.map(q => q.id) },
+                  questions: resumedQuestions.map(sanitizeQuestionForClient),
+                  durationMinutes,
+                  deadlineTime: publicExistingAttempt.deadlineTime
+                });
+              }
+            }
+          } else if (reservation.outcome === 'limit_reached') {
+            return res.status(403).json({
+              error: 'TRIAL_MODEL_TEST_LIMIT_REACHED',
+              message: `৭২ ঘণ্টার ফ্রি ট্রায়ালে আপনি সর্বোচ্চ ${trialMaxAttempts}টি মডেল টেস্টে অংশগ্রহণের সীমা পূর্ণ করেছেন।`
+            });
+          } else if (reservation.outcome === 'already_used_this_exam') {
+            return res.status(409).json({
+              error: 'MODEL_TEST_ALREADY_ATTEMPTED',
+              message: 'এই মডেল টেস্টটি ফ্রি ট্রায়ালে আপনি ইতিমধ্যে একবার দিয়েছেন।'
+            });
+          }
+        }
 
         const auditEntry: AuditLog = {
           id: `log_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -5853,6 +6472,8 @@ export function createSanadPrepApp(options?: {
           const { sanitizedAnswers, submittedAt, nextAttemptStatus, effectiveTimedOut, newResult, leaderboardEntry } =
             buildEvaluation(attempt, exam, authoritativeQuestions);
 
+          const eligibleForLeaderboard = isLeaderboardEligibleExam(exam);
+
           const resultRef = db.collection('examResults').doc(newResult.id);
           const leadRef = db.collection('leaderboard').doc(leaderboardEntry.id);
           const auditRef = db.collection('auditLogs').doc(`log_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`);
@@ -5865,7 +6486,9 @@ export function createSanadPrepApp(options?: {
             answers: sanitizedAnswers
           });
           tx.set(resultRef, { ...firestoreResultPayload, score: newResult.finalScore });
-          tx.set(leadRef, leaderboardEntry, { merge: true });
+          if (eligibleForLeaderboard) {
+            tx.set(leadRef, leaderboardEntry, { merge: true });
+          }
           if (isDesignatedFixedModelTest(exam)) {
             const lockRef = db.collection('designatedModelTestLocks').doc(`${uid}__${exam.id}`);
             tx.set(
@@ -5889,8 +6512,18 @@ export function createSanadPrepApp(options?: {
             timestamp: submittedAt
           });
 
-          return { newResult, leaderboardEntry };
+          return { newResult, leaderboardEntry: eligibleForLeaderboard ? leaderboardEntry : null, examId: exam.id, nextAttemptStatus };
         });
+
+        await markTrialExamReservationStatusExpress({
+          uid,
+          examId: txOutcome.examId,
+          status: txOutcome.nextAttemptStatus,
+          mirror,
+          db,
+          useFirestoreDb: true,
+          allowMemoryFallback
+        }).catch(() => undefined);
 
         return res.json({
           success: true,
@@ -5952,10 +6585,22 @@ export function createSanadPrepApp(options?: {
           updatedAt: submittedAt
         };
       }
-      mirror.leaderboard = [
-        ...mirror.leaderboard.filter(item => !(item.userId === uid && item.examId === exam.id)),
-        leaderboardEntry
-      ].sort((a, b) => b.score - a.score || a.timeSpentSeconds - b.timeSpentSeconds);
+      const eligibleForLeaderboard = isLeaderboardEligibleExam(exam);
+      if (eligibleForLeaderboard) {
+        mirror.leaderboard = [
+          ...mirror.leaderboard.filter(item => !(item.userId === uid && item.examId === exam.id)),
+          leaderboardEntry
+        ].sort((a, b) => b.score - a.score || a.timeSpentSeconds - b.timeSpentSeconds);
+      }
+      await markTrialExamReservationStatusExpress({
+        uid,
+        examId: exam.id,
+        status: nextAttemptStatus,
+        mirror,
+        db,
+        useFirestoreDb: false,
+        allowMemoryFallback
+      }).catch(() => undefined);
       mirror.auditLogs.unshift({
         id: `log_${Date.now()}`,
         userId: uid,
@@ -5968,7 +6613,7 @@ export function createSanadPrepApp(options?: {
       return res.json({
         success: true,
         result: newResult,
-        leaderboardEntry
+        leaderboardEntry: eligibleForLeaderboard ? leaderboardEntry : null
       });
     } catch (err) {
       return sendRouteError(
@@ -6712,6 +7357,319 @@ export function createSanadPrepApp(options?: {
       return access;
     },
     sendRouteError
+  });
+
+  // ---------------------------------------------------------
+  // PRIVATE UID-ISOLATED STUDENT PROFILE & ADMIN TRIAL EXAMS
+  // ---------------------------------------------------------
+  const buildExpressProfileAggregate = async (req: AuthenticatedRequest): Promise<StudentProfileAggregate> => {
+    const uid = req.authUser!.uid;
+    const owner = isOwnerUser(req.authUser);
+    const nowMs = Date.now();
+    const useFs = useFirestore();
+
+    const [{ access, subCheck, complimentaryAccess }, freeTrial, trialModelTests, profRecord, practiceSummary, favs] =
+      await Promise.all([
+        resolveExpressPackageAccess(uid, owner, mirror, db, allowMemoryFallback, useFs, nowMs),
+        getFreeTrialStatusExpress({
+          uid,
+          isOwner: owner,
+          mirror,
+          db,
+          allowMemoryFallback,
+          useFirestoreDb: useFs,
+          nowMs
+        }),
+        getTrialModelTestStatusExpress({
+          uid,
+          mirror,
+          db,
+          useFirestoreDb: useFs,
+          allowMemoryFallback
+        }),
+        resolveOrProvisionStudentProfileExpress({
+          uid,
+          email: req.authUser!.email || '',
+          name: req.authUser!.name || '',
+          mirror,
+          db,
+          useFirestoreDb: useFs,
+          allowMemoryFallback
+        }),
+        getSubjectPracticeProgressSummaryExpress({
+          uid,
+          mirror,
+          db,
+          allowMemoryFallback,
+          useFirestoreDb: useFs,
+          ttlMs: options?.questionBankCacheTtlMs
+        }),
+        listFavouriteQuestionsExpress({
+          uid,
+          mirror,
+          db,
+          allowMemoryFallback,
+          useFirestoreDb: useFs
+        })
+      ]);
+
+    const syllabusProgress = await computeSyllabusProgressExpress({
+      uid,
+      access,
+      mirror,
+      db,
+      useFirestoreDb: useFs,
+      allowMemoryFallback
+    });
+
+    let examHistory: ExamResult[] = [];
+    let paymentHistory: PaymentRequest[] = [];
+    let pyqAttemptsCount = 0;
+
+    if (useFs) {
+      const [rSnap, pSnap, pyqSnap] = await Promise.all([
+        db.collection('examResults').where('userId', '==', uid).get().catch(() => null),
+        db.collection('paymentRequests').where('userId', '==', uid).get().catch(() => null),
+        db.collection('pyqPracticeAttempts').where('userId', '==', uid).get().catch(() => null)
+      ]);
+      examHistory = rSnap ? rSnap.docs.map(d => ({ ...(d.data() as ExamResult), id: d.id })) : [];
+      paymentHistory = pSnap ? pSnap.docs.map(d => ({ ...(d.data() as PaymentRequest), id: d.id })) : [];
+      pyqAttemptsCount = pyqSnap ? pyqSnap.size : 0;
+    } else if (allowMemoryFallback) {
+      examHistory = mirror.examResults.filter(r => r.userId === uid);
+      paymentHistory = mirror.paymentRequests.filter(p => p.userId === uid);
+      pyqAttemptsCount = mirror.pyqPracticeAttempts.filter(p => p.userId === uid).length;
+    }
+
+    examHistory.sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt));
+    paymentHistory.sort((a, b) => Date.parse(b.requestedAt) - Date.parse(a.requestedAt));
+
+    const uniquePracticed = practiceSummary.overall.uniqueAnswered;
+    const correctCount = practiceSummary.subjects.reduce(
+      (acc: number, s: { correctCount?: number }) => acc + (s.correctCount || 0),
+      0
+    );
+    const accuracyPercent =
+      uniquePracticed > 0 ? Math.min(100, Math.round((correctCount / uniquePracticed) * 100)) : 0;
+
+    const effectivePaidOrComp =
+      Boolean(subCheck.active && subCheck.activeSubscription) ||
+      isComplimentaryAccessActive(complimentaryAccess, nowMs);
+
+    const subscriptionStatus: 'free' | 'pro' | 'expired' = effectivePaidOrComp
+      ? 'pro'
+      : freeTrial?.status === 'expired'
+      ? 'expired'
+      : 'free';
+
+    return {
+      uid,
+      studentId: profRecord.studentId,
+      name: profRecord.name,
+      email: profRecord.email || req.authUser!.email || '',
+      phone: profRecord.phone || '',
+      photoUrl: profRecord.photoUrl || '',
+      avatarUrl: profRecord.photoUrl || '',
+      role: owner ? 'admin' : 'student',
+      registeredAt: profRecord.registeredAt,
+      subscriptionStatus,
+      currentSubscription: subCheck.activeSubscription || null,
+      complimentaryAccess: complimentaryAccess || null,
+      freeTrial: freeTrial || null,
+      trialModelTests,
+      paymentHistory,
+      examHistory,
+      academicProgress: practiceSummary,
+      practiceStats: {
+        uniqueQuestionsPracticed: uniquePracticed,
+        totalAnsweredAttempts: uniquePracticed,
+        correctCount,
+        accuracyPercent,
+        pyqAttemptsCount
+      },
+      favouritesCount: favs.length,
+      syllabusProgress
+    };
+  };
+
+  app.get('/api/profile', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {
+    try {
+      const requestedUid = typeof req.query.userId === 'string' ? req.query.userId.trim() : '';
+      if (requestedUid && requestedUid !== req.authUser!.uid) {
+        return res.status(403).json({
+          error: 'FORBIDDEN',
+          message: 'Cannot read another student profile.'
+        });
+      }
+      const profile = await buildExpressProfileAggregate(req);
+      return res.json({ profile });
+    } catch (err) {
+      return sendRouteError(res, 'GET /api/profile', err);
+    }
+  });
+
+  const handleUpdateProfileExpress = async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const uid = req.authUser!.uid;
+      const requestedUid = typeof req.query.userId === 'string' ? req.query.userId.trim() : '';
+      if (requestedUid && requestedUid !== uid) {
+        return res.status(403).json({
+          error: 'FORBIDDEN',
+          message: 'Cannot modify another student profile.'
+        });
+      }
+
+      const body = (req.body || {}) as Record<string, unknown>;
+      if (typeof body.uid === 'string' && body.uid.trim() && body.uid.trim() !== uid) {
+        return res.status(403).json({ error: 'FORBIDDEN', message: 'Cannot modify another student profile.' });
+      }
+      if ('studentId' in body && body.studentId !== undefined) {
+        return res.status(400).json({ error: 'IMMUTABLE_FIELD', message: 'Unique Student ID cannot be modified.' });
+      }
+      if ('role' in body && body.role !== undefined) {
+        return res.status(400).json({ error: 'IMMUTABLE_FIELD', message: 'User role cannot be modified.' });
+      }
+
+      let nextName: string | undefined;
+      if (body.name !== undefined) {
+        if (typeof body.name !== 'string' || !body.name.trim() || body.name.trim().length > 100) {
+          return res.status(400).json({ error: 'INVALID_NAME', message: 'Name must be between 1 and 100 characters.' });
+        }
+        nextName = body.name.trim();
+      }
+
+      let nextPhone: string | undefined;
+      if (body.phone !== undefined) {
+        if (typeof body.phone !== 'string' || body.phone.trim().length > 24) {
+          return res.status(400).json({ error: 'INVALID_PHONE', message: 'Invalid phone number.' });
+        }
+        const cleanedPhone = body.phone.trim();
+        if (cleanedPhone && !/^[+\d\s-]{6,24}$/.test(cleanedPhone)) {
+          return res.status(400).json({ error: 'INVALID_PHONE', message: 'Invalid mobile number format.' });
+        }
+        nextPhone = cleanedPhone;
+      }
+
+      const rawPhoto = body.photoUrl !== undefined ? body.photoUrl : body.avatarUrl;
+      let nextPhotoUrl: string | undefined;
+      if (rawPhoto !== undefined) {
+        if (typeof rawPhoto !== 'string' || rawPhoto.trim().length > 2048) {
+          return res.status(400).json({ error: 'INVALID_PHOTO_URL', message: 'Photo URL must be under 2048 characters.' });
+        }
+        const trimmedPhoto = rawPhoto.trim();
+        if (trimmedPhoto && !/^(https?:\/\/|\/)/i.test(trimmedPhoto)) {
+          return res.status(400).json({ error: 'INVALID_PHOTO_URL', message: 'Photo URL must start with https:// or /.' });
+        }
+        nextPhotoUrl = trimmedPhoto;
+      }
+
+      await updateStudentProfileExpress({
+        uid,
+        email: req.authUser!.email || '',
+        patch: {
+          ...(nextName !== undefined ? { name: nextName } : {}),
+          ...(nextPhone !== undefined ? { phone: nextPhone } : {}),
+          ...(nextPhotoUrl !== undefined ? { photoUrl: nextPhotoUrl } : {})
+        },
+        mirror,
+        db,
+        useFirestoreDb: useFirestore(),
+        allowMemoryFallback
+      });
+
+      const profile = await buildExpressProfileAggregate(req);
+      return res.json({ success: true, profile });
+    } catch (err) {
+      return sendRouteError(res, 'UPDATE_PROFILE', err);
+    }
+  };
+
+  app.patch('/api/profile', requireFirebaseAuth, authenticateSession, handleUpdateProfileExpress);
+  app.put('/api/profile', requireFirebaseAuth, authenticateSession, handleUpdateProfileExpress);
+
+  app.get('/api/trial-model-tests/status', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {
+    try {
+      const status = await getTrialModelTestStatusExpress({
+        uid: req.authUser!.uid,
+        mirror,
+        db,
+        useFirestoreDb: useFirestore(),
+        allowMemoryFallback
+      });
+      return res.json({ status });
+    } catch (err) {
+      return sendRouteError(res, 'GET /api/trial-model-tests/status', err);
+    }
+  });
+
+  app.get('/api/admin/trial-model-tests', requireFirebaseAuth, requireOwnerAdmin, async (_req, res) => {
+    try {
+      const config = await getTrialModelTestsConfigExpress({
+        mirror,
+        db,
+        useFirestoreDb: useFirestore(),
+        allowMemoryFallback
+      });
+      return res.json({ config });
+    } catch (err) {
+      return sendRouteError(res, 'GET /api/admin/trial-model-tests', err);
+    }
+  });
+
+  app.post('/api/admin/trial-model-tests', requireFirebaseAuth, requireOwnerAdmin, async (req: AuthenticatedRequest, res) => {
+    try {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const rawList = Array.isArray(body.examIds)
+        ? body.examIds
+        : Array.isArray(body.selectedExamIds)
+        ? body.selectedExamIds
+        : null;
+      if (!rawList) {
+        return res.status(400).json({ error: 'INVALID_REQUEST', message: 'examIds array is required.' });
+      }
+      const dedupIds = Array.from(new Set(rawList.map(v => String(v ?? '').trim()).filter(Boolean)));
+      if (dedupIds.length > MAX_TRIAL_MODEL_TESTS) {
+        return res.status(400).json({
+          error: 'MAX_TRIAL_EXAMS_EXCEEDED',
+          message: `ফ্রি ট্রায়ালের জন্য সর্বোচ্চ ${MAX_TRIAL_MODEL_TESTS}টি মডেল টেস্ট নির্বাচন করা যায়।`
+        });
+      }
+
+      for (const eid of dedupIds) {
+        const exam = await getAuthoritativeExam(
+          eid,
+          mirror,
+          db,
+          allowMemoryFallback,
+          useFirestore()
+        );
+        if (
+          !exam ||
+          exam.isDeleted ||
+          exam.type !== 'full_mock' ||
+          isDemoFullMockExam(exam) ||
+          exam.published === false ||
+          exam.isActive === false
+        ) {
+          return res.status(400).json({
+            error: 'INVALID_TRIAL_EXAM',
+            message: `Exam "${eid}" is not an active published regular Model Test.`
+          });
+        }
+      }
+
+      const config = await saveTrialModelTestsConfigExpress({
+        examIds: dedupIds,
+        updatedBy: req.authUser!.email || req.authUser!.uid,
+        mirror,
+        db,
+        useFirestoreDb: useFirestore(),
+        allowMemoryFallback
+      });
+      return res.json({ success: true, config });
+    } catch (err) {
+      return sendRouteError(res, 'POST /api/admin/trial-model-tests', err);
+    }
   });
 
   app.use('/api', (_req, res) => {

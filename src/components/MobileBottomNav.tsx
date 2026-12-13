@@ -1,8 +1,12 @@
 import React from 'react';
-import { BookMarked, ClipboardCheck, Home, Layers, User } from 'lucide-react';
+import { ClipboardCheck, Home, Layers, Menu, TrendingUp, User, BookMarked } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
-export const MobileBottomNav: React.FC = () => {
+interface MobileBottomNavProps {
+  onOpenPortalDrawer?: () => void;
+}
+
+export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ onOpenPortalDrawer }) => {
   const {
     t,
     isLoggedIn,
@@ -49,29 +53,51 @@ export const MobileBottomNav: React.FC = () => {
         activeScreen === 'result',
       onClick: () => setActiveScreen('tests')
     },
-    {
-      key: 'materials',
-      label: t('পাঠ্যসামগ্রী', 'Materials'),
-      icon: BookMarked,
-      isActive:
-        activeScreen === 'study_materials' ||
-        activeScreen === 'drafting' ||
-        activeScreen === 'problem_solution' ||
-        activeScreen === 'written_mode' ||
-        activeScreen === 'viva_mode',
-      onClick: () => setActiveScreen('study_materials')
-    },
-    {
-      key: 'profile',
-      label: t('প্রোফাইল', 'Profile'),
-      icon: User,
-      isActive:
-        activeScreen === 'profile' ||
-        activeScreen === 'favourites' ||
-        activeScreen === 'history' ||
-        activeScreen === 'admin',
-      onClick: () => setActiveScreen('profile')
-    }
+    isLoggedIn
+      ? {
+          key: 'syllabus',
+          label: t('সিলেবাস', 'Syllabus'),
+          icon: TrendingUp,
+          isActive: activeScreen === 'syllabus_progress' || activeScreen === 'study_materials',
+          onClick: () => setActiveScreen('syllabus_progress')
+        }
+      : {
+          key: 'materials',
+          label: t('পাঠ্যসামগ্রী', 'Materials'),
+          icon: BookMarked,
+          isActive:
+            activeScreen === 'study_materials' ||
+            activeScreen === 'drafting' ||
+            activeScreen === 'problem_solution',
+          onClick: () => setActiveScreen('study_materials')
+        },
+    isLoggedIn && onOpenPortalDrawer
+      ? {
+          key: 'menu',
+          label: t('মেনু', 'Menu'),
+          icon: Menu,
+          isActive:
+            activeScreen === 'profile' ||
+            activeScreen === 'favourites' ||
+            activeScreen === 'history' ||
+            activeScreen === 'leaderboard' ||
+            activeScreen === 'subscription' ||
+            activeScreen === 'notices' ||
+            activeScreen === 'settings' ||
+            activeScreen === 'admin',
+          onClick: onOpenPortalDrawer
+        }
+      : {
+          key: 'profile',
+          label: t('প্রোফাইল', 'Profile'),
+          icon: User,
+          isActive:
+            activeScreen === 'profile' ||
+            activeScreen === 'favourites' ||
+            activeScreen === 'history' ||
+            activeScreen === 'admin',
+          onClick: () => setActiveScreen('profile')
+        }
   ];
 
   return (

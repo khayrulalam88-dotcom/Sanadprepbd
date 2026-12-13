@@ -26,7 +26,8 @@ export type AppScreen =
   | 'leaderboard'
   | 'subscription'
   | 'notices'
-  | 'settings';
+  | 'settings'
+  | 'syllabus_progress';
 
 export type CanonicalSubjectId =
   | 'sub_cpc'
@@ -217,8 +218,20 @@ export interface UserProfile {
   freeTrial?: FreeTrialAccess | null;
   currentSessionId?: string;
   createdAt: string;
+  registeredAt?: string;
   photoUrl?: string;
   avatarUrl?: string;
+}
+
+export interface StudentProfileRecord {
+  uid: string;
+  studentId: string;
+  name: string;
+  email: string;
+  phone: string;
+  photoUrl?: string;
+  registeredAt: string;
+  updatedAt: string;
 }
 
 export const MAX_TRIAL_MODEL_TESTS = 3;
@@ -268,6 +281,7 @@ export interface StudentProfileAggregate {
     pyqAttemptsCount: number;
   };
   favouritesCount: number;
+  syllabusProgress?: SyllabusProgressDashboard;
 }
 
 export interface AdminExamStats {
@@ -523,8 +537,8 @@ export interface Exam {
   scheduledDate?: string; // Optional designated launch date (YYYY-MM-DD)
   liveDate?: string; // Authoritative ISO timestamp set once when first activated/published
   isDeleted?: boolean; // Soft-delete flag preserving examAttempts/examResults/leaderboard
-  deletedAt?: string;
-  deletedBy?: string;
+  deletedAt?: string | null;
+  deletedBy?: string | null;
   questionSource?: 'standard' | 'previous_year_snapshot' | 'unified_snapshot';
   sourceTypes?: Array<'general' | 'previous_year'>;
   sourceYears?: number[];
@@ -1086,3 +1100,83 @@ export interface ContentTrashAuditEntry {
   reason?: string | null;
   timestamp: string;
 }
+
+export type SyllabusEntityType =
+  | 'study_material'
+  | 'written_question'
+  | 'drafting_item'
+  | 'problem_solution';
+
+export interface SyllabusCatalogItem {
+  itemKey: string;
+  entityType: SyllabusEntityType;
+  entityId: string;
+  subjectId: CanonicalSubjectId;
+  contentCategory: ContentCategoryKey;
+  titleBn: string;
+  titleEn: string;
+  subtitleBn?: string;
+  subtitleEn?: string;
+  updatedAt?: string;
+}
+
+export interface SyllabusCompletionRecord {
+  id?: string;
+  userId: string;
+  itemKey: string;
+  entityType: SyllabusEntityType;
+  entityId: string;
+  subjectId: CanonicalSubjectId;
+  contentCategory: ContentCategoryKey;
+  completed: boolean;
+  completedAt: string | null;
+  updatedAt: string;
+}
+
+export interface SyllabusCategoryProgress {
+  category: ContentCategoryKey;
+  labelBn: string;
+  labelEn: string;
+  totalItems: number;
+  completedItems: number;
+  remainingItems: number;
+  percentage: number;
+}
+
+export interface SyllabusSubjectProgress {
+  subjectId: CanonicalSubjectId;
+  code: string;
+  nameBn: string;
+  nameEn: string;
+  locked: boolean;
+  totalItems: number;
+  completedItems: number;
+  remainingItems: number;
+  percentage: number;
+  categories: SyllabusCategoryProgress[];
+}
+
+export interface SyllabusRecentCompletion {
+  itemKey: string;
+  entityType: SyllabusEntityType;
+  entityId: string;
+  subjectId: CanonicalSubjectId;
+  contentCategory: ContentCategoryKey;
+  titleBn: string;
+  titleEn: string;
+  completedAt: string;
+}
+
+export interface SyllabusProgressDashboard {
+  totalItems: number;
+  completedItems: number;
+  remainingItems: number;
+  overallPercentage: number;
+  completedItemKeys: string[];
+  subjects: SyllabusSubjectProgress[];
+  recentlyCompleted: SyllabusRecentCompletion[];
+  nextRecommendedItem: SyllabusCatalogItem | null;
+  isTrialRestricted: boolean;
+  calculatedAt: string;
+}
+

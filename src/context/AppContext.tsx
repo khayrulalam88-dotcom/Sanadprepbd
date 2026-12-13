@@ -29,7 +29,11 @@ import {
   PackageDiscountConfig,
   EffectivePackagePricing,
   ThemeMode,
-  ResolvedTheme
+  ResolvedTheme,
+  StudentProfileAggregate,
+  TrialModelTestStatus,
+  SyllabusProgressDashboard,
+  SyllabusEntityType
 } from '../types';
 import { toPublicLeaderboardEntry } from '../utils/leaderboardProjection';
 import {
@@ -40,6 +44,7 @@ import {
   evaluatePackageAccess,
   getPackageAccessDenialMessage,
   getSubjectAccessDenialMessage,
+  hasExamLaunchAccess,
   hasPackageCapability,
   isSubjectAccessible,
   type PackageAccessProfile,
@@ -139,6 +144,11 @@ import {
   apiAdminUpdateSupportSettings,
   apiGetStudentNotices,
   apiMarkNoticeRead,
+  apiFetchProfile,
+  apiUpdateProfile,
+  apiFetchTrialModelTestStatus,
+  apiFetchSyllabusProgress,
+  apiToggleSyllabusCompletion,
   type AdminDashboardStatsResponse
 } from '../lib/api';
 import {
@@ -235,6 +245,19 @@ interface AppContextType {
   activeSubscription: UserSubscription | null;
   complimentaryAccess: ComplimentaryPackageAccess | null;
   freeTrial: FreeTrialAccess | null;
+  profileAggregate: StudentProfileAggregate | null;
+  refreshProfileAggregate: () => Promise<StudentProfileAggregate | null>;
+  updateStudentProfile: (payload: { name?: string; phone?: string; photoUrl?: string }) => Promise<{ success: boolean; error?: string; profile?: StudentProfileAggregate }>;
+  trialModelTestStatus: TrialModelTestStatus | null;
+  refreshTrialModelTestStatus: () => Promise<TrialModelTestStatus | null>;
+  syllabusProgress: SyllabusProgressDashboard | null;
+  syllabusLoading: boolean;
+  refreshSyllabusProgress: () => Promise<SyllabusProgressDashboard | null>;
+  toggleSyllabusCompletion: (params: {
+    entityType: SyllabusEntityType;
+    entityId: string;
+    completed: boolean;
+  }) => Promise<{ success: boolean; error?: string; dashboard?: SyllabusProgressDashboard }>;
   calculateDaysRemaining: (expiresAt?: string) => number;
   adminUpdateUser: (params: {
     userId: string;
@@ -619,6 +642,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [subscriptions, setSubscriptions] = useState<UserSubscription[]>([]);
   const [complimentaryAccess, setComplimentaryAccess] = useState<ComplimentaryPackageAccess | null>(null);
   const [freeTrial, setFreeTrial] = useState<FreeTrialAccess | null>(null);
+  const [profileAggregate, setProfileAggregate] = useState<StudentProfileAggregate | null>(null);
+  const [trialModelTestStatus, setTrialModelTestStatus] = useState<TrialModelTestStatus | null>(null);
+  const [syllabusProgress, setSyllabusProgress] = useState<SyllabusProgressDashboard | null>(null);
+  const [syllabusLoading, setSyllabusLoading] = useState<boolean>(false);
   const [trialNowMs, setTrialNowMs] = useState<number>(() => Date.now());
 
   // Payment Settings (Configurable bKash & Nagad numbers)
@@ -1408,6 +1435,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             activeSubscription: UserSubscription | null;
             complimentaryAccess?: ComplimentaryPackageAccess | null;
             freeTrial?: FreeTrialAccess | null;
+            trialModelTestStatus?: TrialModelTestStatus;
+            studentId?: string;
+            profile?: import('../types').StudentProfileRecord;
           } | null = null;
           const storedSessionId = !opts?.forceNewSession ? readStoredActiveSession(uid) : null;
 
@@ -1420,7 +1450,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
                 session: statusRes.data.session,
                 activeSubscription: statusRes.data.activeSubscription ?? null,
                 complimentaryAccess: statusRes.data.complimentaryAccess ?? null,
-                freeTrial: statusRes.data.freeTrial ?? null
+                freeTrial: statusRes.data.freeTrial ?? null,
+                trialModelTestStatus: statusRes.data.trialModelTestStatus,
+                studentId: statusRes.data.studentId,
+                profile: statusRes.data.profile
               };
             } else if (statusRes.code === 'SESSION_REVOKED') {
               setApiSessionId(null);
@@ -1428,6 +1461,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
               setCurrentSession(null);
               setComplimentaryAccess(null);
               setFreeTrial(null);
+              setProfileAggregate(null);
+              setTrialModelTestStatus(null);
+              setSyllabusProgress(null);
               setIsSessionRevoked(true);
               setSessionRevokedReason(
                 statusRes.message ||
@@ -1448,7 +1484,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
                   session: recreated.data.session,
                   activeSubscription: recreated.data.activeSubscription ?? null,
                   complimentaryAccess: recreated.data.complimentaryAccess ?? null,
-                  freeTrial: recreated.data.freeTrial ?? null
+                  freeTrial: recreated.data.freeTrial ?? null,
+                  trialModelTestStatus: recreated.data.trialModelTestStatus,
+                  studentId: recreated.data.studentId,
+                  profile: recreated.data.profile
                 };
               }
             } else {
@@ -1469,7 +1508,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
                 session: sessionRes.data.session,
                 activeSubscription: sessionRes.data.activeSubscription ?? null,
                 complimentaryAccess: sessionRes.data.complimentaryAccess ?? null,
-                freeTrial: sessionRes.data.freeTrial ?? null
+                freeTrial: sessionRes.data.freeTrial ?? null,
+                trialModelTestStatus: sessionRes.data.trialModelTestStatus,
+                studentId: sessionRes.data.studentId,
+                profile: sessionRes.data.profile
               };
             } else {
               setApiSessionId(null);
@@ -1494,6 +1536,19 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           if (activeSessData.freeTrial !== undefined) {
             setFreeTrial(activeSessData.freeTrial ?? null);
             setTrialNowMs(Date.now());
+          }
+          if (activeSessData.trialModelTestStatus) {
+            setTrialModelTestStatus(activeSessData.trialModelTestStatus);
+          }
+          if (activeSessData.studentId || activeSessData.profile) {
+            setCurrentUser(prev => ({
+              ...prev,
+              ...(activeSessData.studentId ? { studentId: activeSessData.studentId } : {}),
+              ...(activeSessData.profile?.name ? { name: activeSessData.profile.name } : {}),
+              ...(activeSessData.profile?.phone ? { phone: activeSessData.profile.phone } : {}),
+              ...(activeSessData.profile?.photoUrl ? { photoUrl: activeSessData.profile.photoUrl, avatarUrl: activeSessData.profile.photoUrl } : {}),
+              ...(activeSessData.profile?.registeredAt ? { registeredAt: activeSessData.profile.registeredAt } : {})
+            }));
           }
           setIsSessionRevoked(false);
           setSessionRevokedReason('');
@@ -1622,9 +1677,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             freeTrial: activeSessData.freeTrial ?? null
           });
 
-          const [practiceProgRes, favRes] = await Promise.all([
+          const [practiceProgRes, favRes, syllabusRes] = await Promise.all([
             apiFetchPracticeProgress(),
-            syncCapProfile.favourites ? apiFetchFavourites() : Promise.resolve(null)
+            syncCapProfile.favourites ? apiFetchFavourites() : Promise.resolve(null),
+            apiFetchSyllabusProgress().catch(() => null)
           ]);
 
           if (practiceProgRes.ok && practiceProgRes.data) {
@@ -1642,6 +1698,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             setFavourites(favRes.data.favourites || []);
           } else if (!syncCapProfile.favourites) {
             setFavourites([]);
+          }
+
+          if (syllabusRes?.ok && syllabusRes.data?.dashboard) {
+            setSyllabusProgress(syllabusRes.data.dashboard);
           }
         } catch (err) {
           console.warn('Post-login sync notice:', err);
@@ -2031,6 +2091,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setSubscriptions([]);
     setComplimentaryAccess(null);
     setFreeTrial(null);
+    setProfileAggregate(null);
+    setTrialModelTestStatus(null);
+    setSyllabusProgress(null);
     setPaymentRequests([]);
     setExamResults([]);
     setAnsweredQuestions({});
@@ -2988,6 +3051,96 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return true;
   };
 
+  const refreshProfileAggregate = useCallback(async (): Promise<StudentProfileAggregate | null> => {
+    if (!auth?.currentUser) return null;
+    const res = await apiFetchProfile();
+    if (!res.ok || !res.data?.profile) return null;
+    const prof = res.data.profile;
+    setProfileAggregate(prof);
+    if (prof.trialModelTests) setTrialModelTestStatus(prof.trialModelTests);
+    if (prof.syllabusProgress) setSyllabusProgress(prof.syllabusProgress);
+    setCurrentUser(prev => ({
+      ...prev,
+      studentId: prof.studentId,
+      name: prof.name || prev.name,
+      phone: prof.phone ?? prev.phone,
+      ...(prof.photoUrl ? { photoUrl: prof.photoUrl, avatarUrl: prof.photoUrl } : {}),
+      registeredAt: prof.registeredAt || prev.registeredAt
+    }));
+    return prof;
+  }, []);
+
+  const updateStudentProfile = useCallback(
+    async (payload: { name?: string; phone?: string; photoUrl?: string }) => {
+      const res = await apiUpdateProfile(payload);
+      if (!res.ok || !res.data?.profile) {
+        return {
+          success: false,
+          error: res.message || 'প্রোফাইল আপডেট করা যায়নি।'
+        };
+      }
+      const prof = res.data.profile;
+      setProfileAggregate(prof);
+      if (prof.trialModelTests) setTrialModelTestStatus(prof.trialModelTests);
+      if (prof.syllabusProgress) setSyllabusProgress(prof.syllabusProgress);
+      setCurrentUser(prev => ({
+        ...prev,
+        studentId: prof.studentId,
+        name: prof.name || prev.name,
+        phone: prof.phone ?? prev.phone,
+        ...(prof.photoUrl ? { photoUrl: prof.photoUrl, avatarUrl: prof.photoUrl } : {}),
+        registeredAt: prof.registeredAt || prev.registeredAt
+      }));
+      return { success: true, profile: prof };
+    },
+    []
+  );
+
+  const refreshTrialModelTestStatus = useCallback(async (): Promise<TrialModelTestStatus | null> => {
+    if (!auth?.currentUser) return null;
+    const res = await apiFetchTrialModelTestStatus();
+    if (!res.ok || !res.data?.status) return null;
+    setTrialModelTestStatus(res.data.status);
+    return res.data.status;
+  }, []);
+
+  const refreshSyllabusProgress = useCallback(async (): Promise<SyllabusProgressDashboard | null> => {
+    if (!auth?.currentUser) return null;
+    setSyllabusLoading(true);
+    try {
+      const res = await apiFetchSyllabusProgress();
+      if (res.ok && res.data?.dashboard) {
+        setSyllabusProgress(res.data.dashboard);
+        return res.data.dashboard;
+      }
+      return null;
+    } finally {
+      setSyllabusLoading(false);
+    }
+  }, []);
+
+  const toggleSyllabusCompletion = useCallback(
+    async (params: {
+      entityType: SyllabusEntityType;
+      entityId: string;
+      completed: boolean;
+    }) => {
+      const res = await apiToggleSyllabusCompletion(params);
+      if (!res.ok || !res.data?.dashboard) {
+        if (res.code === 'SUBSCRIPTION_REQUIRED' || res.code === 'SUBJECT_LOCKED_IN_FREE_TOUR') {
+          openSubscriptionModal(packages[0]?.id);
+        }
+        return {
+          success: false,
+          error: res.message || 'সিলেবাস অগ্রগতি আপডেট করা যায়নি।'
+        };
+      }
+      setSyllabusProgress(res.data.dashboard);
+      return { success: true, dashboard: res.data.dashboard };
+    },
+    [packages]
+  );
+
   const refreshSessionSubscription = useCallback(async (): Promise<UserSubscription | null> => {
     if (!auth?.currentUser) return null;
     const statusRes = await apiCheckSessionStatus();
@@ -2998,6 +3151,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     if (statusRes.data.freeTrial !== undefined) {
       setFreeTrial(statusRes.data.freeTrial ?? null);
       setTrialNowMs(Date.now());
+    }
+    if (statusRes.data.trialModelTestStatus) {
+      setTrialModelTestStatus(statusRes.data.trialModelTestStatus);
     }
     const sub = statusRes.data.activeSubscription ?? null;
     if (sub) {
@@ -3041,39 +3197,51 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
 
     const exam = exams.find(e => e.id === examId);
+    const isOwnerStarting = isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth.currentUser));
     if (exam) {
       if (exam.isDeleted || (exam.type as string) === 'free_demo') {
         const msg = 'এই মডেল টেস্টটি আর উপলব্ধ নেই।';
         setExamLaunchError(msg);
         return { success: false, reason: msg };
       }
-      if (!hasCapability('fullMock')) {
-        openSubscriptionModal(packages[0]?.id);
-        return {
-          success: false,
-          reason: getPackageAccessDenialMessage('fullMock', language, isProSubscribed)
-        };
+      if (!isOwnerStarting) {
+        const launchCheck = hasExamLaunchAccess(packageAccess, exam, trialModelTestStatus);
+        if (!launchCheck.allowed) {
+          if (launchCheck.reason === 'SUBJECT_LOCKED_IN_FREE_TOUR') {
+            openSubscriptionModal(packages[0]?.id);
+            return {
+              success: false,
+              reason: getSubjectAccessDenialMessage(exam.subjectId, language, Boolean(packageAccess.isTrialAccess))
+            };
+          }
+          if (launchCheck.reason === 'TRIAL_MODEL_TEST_LIMIT_REACHED') {
+            const msg = language === 'bn'
+              ? `৭২ ঘণ্টার ফ্রি ট্রায়ালে সর্বোচ্চ ${trialModelTestStatus?.maxAttempts ?? 3}টি মডেল টেস্টের সীমা পূর্ণ হয়েছে। পূর্ণ অ্যাক্সেস পেতে প্যাকেজ গ্রহণ করুন।`
+              : `You have reached the 3-attempt Model Test limit for the 72-hour Free Trial. Upgrade to unlock unlimited tests.`;
+            setExamLaunchError(msg);
+            openSubscriptionModal(packages[0]?.id);
+            return { success: false, reason: msg };
+          }
+          openSubscriptionModal(packages[0]?.id);
+          return {
+            success: false,
+            reason: getPackageAccessDenialMessage('fullMock', language, isProSubscribed)
+          };
+        }
       }
-      if (exam.type === 'subject_test' && exam.subjectId && !isSubjectUnlocked(exam.subjectId)) {
-        openSubscriptionModal(packages[0]?.id);
-        return {
-          success: false,
-          reason: getSubjectAccessDenialMessage(exam.subjectId, language, Boolean(packageAccess.isTrialAccess))
-        };
-      }
-      if (exam.isActive === false && !isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth.currentUser))) {
+      if (exam.isActive === false && !isOwnerStarting) {
         const msg = 'এই মডেল টেস্টটি এখনো চালু করা হয়নি। অ্যাডমিন কর্তৃক নির্ধারিত দিনে পরীক্ষাটি চালু করা হবে।';
         setExamLaunchError(msg);
         return { success: false, reason: msg };
       }
-      if (exam.type === 'custom_test' && !isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth.currentUser))) {
+      if (exam.type === 'custom_test' && !isOwnerStarting) {
         const msg = 'অননুমোদিত: অ্যাডমিন ছাড়া কেউ কাস্টম টেস্ট নিতে পারবেন না।';
         setExamLaunchError(msg);
         return { success: false, reason: msg };
       }
       if (
         isDesignatedFixedModelTest(exam) &&
-        !isVerifiedOwnerAccount(getVerifiedOwnerSnapshot(auth.currentUser)) &&
+        !isOwnerStarting &&
         examResults.some(r => r.examId === exam.id)
       ) {
         const msg =
@@ -3087,7 +3255,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     const res = await apiStartExam(examId, currentUser.name);
     if (!res.ok || !res.data?.success) {
-      if (res.code === 'SUBSCRIPTION_REQUIRED' || res.code === 'SUBJECT_LOCKED_IN_FREE_TOUR') {
+      if (
+        res.code === 'SUBSCRIPTION_REQUIRED' ||
+        res.code === 'SUBJECT_LOCKED_IN_FREE_TOUR' ||
+        res.code === 'TRIAL_MODEL_TEST_LIMIT_REACHED'
+      ) {
         openSubscriptionModal(packages[0]?.id);
       } else if (res.code === 'SESSION_REVOKED') {
         setIsSessionRevoked(true);
@@ -3107,6 +3279,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
 
     const { attempt, exam: serverExam, questions: serverQuestions } = res.data;
+    void refreshTrialModelTestStatus();
 
     // Merge sanitized exam questions into questions state without exposing keys
     if (Array.isArray(serverQuestions) && serverQuestions.length > 0) {
@@ -3416,6 +3589,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
       setActiveResult(serverResult);
       setActiveScreen('result', { replaceHistory: true });
+      void refreshTrialModelTestStatus();
 
       setAuditLogs(prev => [
         {
@@ -4478,6 +4652,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         activeSubscription,
         complimentaryAccess,
         freeTrial,
+        profileAggregate,
+        refreshProfileAggregate,
+        updateStudentProfile,
+        trialModelTestStatus,
+        refreshTrialModelTestStatus,
+        syllabusProgress,
+        syllabusLoading,
+        refreshSyllabusProgress,
+        toggleSyllabusCompletion,
         calculateDaysRemaining,
         adminUpdateUser,
         currentSession,

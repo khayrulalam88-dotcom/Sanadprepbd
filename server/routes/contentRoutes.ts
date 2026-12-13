@@ -43,12 +43,20 @@ import {
   renderStudyMaterialBlocksToHtml
 } from '../../src/utils/studyMaterialFormatter.ts';
 import {
+  computeSyllabusProgressExpress,
   getAllQuestionsAuthoritative,
   invalidateQuestionBankCache,
+  resolveSyllabusCatalogItemExpress,
+  upsertSyllabusCompletionExpress,
   type MemoryMirror
 } from '../services/firestoreBackend.ts';
+import {
+  buildSyllabusItemKey,
+  isSyllabusEntityType
+} from '../../src/utils/syllabusProgress.ts';
 
 import {
+  getPackageAccessDenialMessage,
   getSubjectAccessDenialMessage,
   isSubjectAccessible,
   type PackageAccessProfile
@@ -1828,6 +1836,142 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
       return res.json({ success: true, log, preview });
     } catch (err) {
       return sendRouteError(res, 'POST /api/admin/csv/import', err);
+    }
+  });
+
+  // ---------------------------------------------------------
+  // 10. REAL SYLLABUS PROGRESS & EXPLICIT COMPLETION TOGGLE
+  // ---------------------------------------------------------
+  app.get('/api/syllabus/progress', requireFirebaseAuth, authenticateSession, async (req: AuthedReq, res) => {
+    try {
+      const uid = req.authUser!.uid;
+      const requestedUid = typeof req.query.userId === 'string' ? req.query.userId.trim() : '';
+      if (requestedUid && requestedUid !== uid) {
+        return res.status(403).json({
+          error: 'FORBIDDEN',
+          message: 'Cannot access another user syllabus progress.'
+        });
+      }
+      const access = resolveOptionalPackageAccess ? await resolveOptionalPackageAccess(req) : null;
+      const dashboard = await computeSyllabusProgressExpress({
+        uid,
+        access,
+        mirror,
+        db,
+        useFirestoreDb: useFirestore(),
+        allowMemoryFallback
+      });
+      return res.json({ dashboard });
+    } catch (err) {
+      return sendRouteError(res, 'GET /api/syllabus/progress', err);
+    }
+  });
+
+  app.post('/api/syllabus/toggle', requireFirebaseAuth, authenticateSession, async (req: AuthedReq, res) => {
+    try {
+      const uid = req.authUser!.uid;
+      const body = (req.body || {}) as Record<string, unknown>;
+      const entityType = typeof body.entityType === 'string' ? body.entityType.trim() : '';
+      const entityId = typeof body.entityId === 'string' ? body.entityId.trim() : '';
+      const completed = body.completed === true;
+
+      if (!isSyllabusEntityType(entityType) || !entityId) {
+        return res.status(400).json({
+          error: 'INVALID_REQUEST',
+          message: 'Valid entityType and entityId are required.'
+        });
+      }
+
+      const useFs = useFirestore();
+      if (!useFs && !allowMemoryFallback) {
+        return res.status(503).json({ error: 'FIRESTORE_UNAVAILABLE' });
+      }
+
+      const item = await resolveSyllabusCatalogItemExpress({
+        entityType,
+        entityId,
+        mirror,
+        db,
+        useFirestoreDb: useFs,
+        allowMemoryFallback
+      });
+      if (!item) {
+        return res.status(404).json({
+          error: 'CONTENT_NOT_FOUND',
+          message: 'Syllabus content item not found.'
+        });
+      }
+
+      const access = resolveOptionalPackageAccess ? await resolveOptionalPackageAccess(req) : null;
+      if (access) {
+        if (!access.hasActiveAccess) {
+          return res.status(403).json({
+            error: 'SUBSCRIPTION_REQUIRED',
+            message: getPackageAccessDenialMessage('subjectPractice', 'bn', false)
+          });
+        }
+        if (access.isTrialAccess && !isSubjectAccessible(access, item.subjectId)) {
+          return res.status(403).json({
+            error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
+            message: getSubjectAccessDenialMessage(item.subjectId, 'bn', true)
+          });
+        }
+      }
+
+      const nowIso = new Date().toISOString();
+      const record = await upsertSyllabusCompletionExpress({
+        record: {
+          userId: uid,
+          itemKey: buildSyllabusItemKey(entityType, entityId),
+          entityType,
+          entityId,
+          subjectId: item.subjectId,
+          contentCategory: item.contentCategory,
+          completed,
+          completedAt: completed ? nowIso : null,
+          updatedAt: nowIso
+        },
+        mirror,
+        db,
+        useFirestoreDb: useFs,
+        allowMemoryFallback
+      });
+
+      const dashboard = await computeSyllabusProgressExpress({
+        uid,
+        access,
+        mirror,
+        db,
+        useFirestoreDb: useFs,
+        allowMemoryFallback
+      });
+
+      return res.json({ success: true, record, dashboard });
+    } catch (err) {
+      return sendRouteError(res, 'POST /api/syllabus/toggle', err);
+    }
+  });
+
+  app.get('/api/admin/syllabus/progress', requireFirebaseAuth, requireOwnerAdmin, async (req: AuthedReq, res) => {
+    try {
+      const targetUid = typeof req.query.userId === 'string' ? req.query.userId.trim() : '';
+      if (!targetUid) {
+        return res.status(400).json({
+          error: 'INVALID_REQUEST',
+          message: 'Target userId is required.'
+        });
+      }
+      const dashboard = await computeSyllabusProgressExpress({
+        uid: targetUid,
+        access: null,
+        mirror,
+        db,
+        useFirestoreDb: useFirestore(),
+        allowMemoryFallback
+      });
+      return res.json({ userId: targetUid, dashboard });
+    } catch (err) {
+      return sendRouteError(res, 'GET /api/admin/syllabus/progress', err);
     }
   });
 }

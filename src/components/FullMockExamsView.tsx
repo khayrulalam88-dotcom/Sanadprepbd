@@ -3,8 +3,10 @@ import { useApp } from '../context/AppContext';
 import {
   getDesignatedFixedModelTests,
   getEligibleFullMockExams,
-  isDesignatedFixedModelTest
+  isDesignatedFixedModelTest,
+  isGenuineActiveFullMock
 } from '../lib/fullMockSelection';
+import { hasExamLaunchAccess } from '../utils/packageAccess';
 import { getModelTestLiveStatusDisplay } from '../lib/dateTimeDhaka';
 import { QUESTIONS_PER_PAGE } from '../lib/questionPagination';
 import {
@@ -34,6 +36,8 @@ export const FullMockExamsView: React.FC = () => {
     isVerifiedAdmin,
     openSubscriptionModal,
     packages,
+    packageAccess,
+    trialModelTestStatus,
     hasCapability
   } = useApp();
 
@@ -57,6 +61,13 @@ export const FullMockExamsView: React.FC = () => {
     [exams]
   );
 
+  // Also capture any regular full mock exams selected by Owner Admin for 72h Trial access
+  const trialSelectedExams = useMemo(() => {
+    if (!packageAccess.isTrialAccess || !trialModelTestStatus) return [];
+    const selectedSet = new Set(trialModelTestStatus.selectedExamIds || []);
+    return exams.filter(e => isGenuineActiveFullMock(e) && selectedSet.has(e.id));
+  }, [exams, packageAccess.isTrialAccess, trialModelTestStatus]);
+
   const eligibleResult = useMemo(() => {
     return getEligibleFullMockExams({
       exams: designatedModelTests,
@@ -67,15 +78,30 @@ export const FullMockExamsView: React.FC = () => {
 
   // Keep already-attempted designated tests visible so candidates can always review their result
   // even if the exam was later deactivated, while never allowing a retake on designated tests.
+  // For active 72h Trial users, show both Admin-selected Trial Model Tests and any already-taken tests.
   const displayedExams = useMemo(() => {
     const byId = new Map(eligibleResult.exams.map(e => [e.id, e]));
+    for (const exam of trialSelectedExams) {
+      if (!byId.has(exam.id)) byId.set(exam.id, exam);
+    }
     for (const exam of designatedModelTests) {
       if (userTakenExamMap.has(exam.id) && !byId.has(exam.id)) {
         byId.set(exam.id, exam);
       }
     }
-    return designatedModelTests.filter(e => byId.has(e.id));
-  }, [designatedModelTests, eligibleResult.exams, userTakenExamMap]);
+    // Preserve designated order first, then any additional admin-selected trial full mocks
+    const ordered: typeof exams = [];
+    for (const d of designatedModelTests) {
+      if (byId.has(d.id)) {
+        ordered.push(d);
+        byId.delete(d.id);
+      }
+    }
+    for (const extra of byId.values()) {
+      ordered.push(extra);
+    }
+    return ordered;
+  }, [designatedModelTests, eligibleResult.exams, trialSelectedExams, userTakenExamMap]);
 
   const handleStartExam = async (examId: string) => {
     if (startingExamId) return;
@@ -106,7 +132,7 @@ export const FullMockExamsView: React.FC = () => {
           </button>
 
           <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-[#B48A1E] dark:text-[#D4AF37] uppercase tracking-wider">
-            <span>{t('৩টি নির্ধারিত পূর্ণাঙ্গ মডেল টেস্ট', '3 Designated Full Model Tests')}</span>
+            <span>{t('নির্ধারিত পূর্ণাঙ্গ মডেল টেস্ট', 'Designated Full Model Tests')}</span>
             <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
             <span className="text-slate-500 dark:text-slate-400 normal-case font-semibold">
               {t('প্রতিটিতে ১ বার অংশগ্রহণের সুযোগ', 'Single Attempt Per Test')}
@@ -124,6 +150,30 @@ export const FullMockExamsView: React.FC = () => {
           </p>
         </div>
       </div>
+
+      {/* 72h Trial Model Test Quota Banner */}
+      {packageAccess.isTrialAccess && (
+        <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="space-y-0.5">
+            <p className="font-black text-[#102A43] dark:text-[#D4AF37]">
+              {t('৭২ ঘণ্টার ফ্রি ট্রায়াল — মডেল টেস্ট কোটা', '72-Hour Free Trial — Model Test Allowance')}
+            </p>
+            <p className="text-amber-900 dark:text-amber-200 tabular-nums">
+              {t(
+                `ব্যবহৃত: ${trialModelTestStatus?.attemptsUsed ?? 0}/${trialModelTestStatus?.maxAttempts ?? 3} · অবশিষ্ট: ${trialModelTestStatus?.attemptsRemaining ?? 0}টি নির্বাচিত মডেল টেস্ট`,
+                `Used: ${trialModelTestStatus?.attemptsUsed ?? 0}/${trialModelTestStatus?.maxAttempts ?? 3} · Remaining: ${trialModelTestStatus?.attemptsRemaining ?? 0} admin-selected Model Tests`
+              )}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => openSubscriptionModal(packages[0]?.id)}
+            className="px-3.5 py-2 rounded-xl bg-[#102A43] text-[#D4AF37] border border-[#D4AF37] font-bold cursor-pointer"
+          >
+            {t('সকল টেস্ট আনলক করুন', 'Unlock All Tests')}
+          </button>
+        </div>
+      )}
 
       {/* Designated Exam Integrity Banner */}
       <div className="rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-3 flex items-start gap-3 text-xs text-slate-600 dark:text-slate-300">
@@ -146,7 +196,7 @@ export const FullMockExamsView: React.FC = () => {
         </div>
       )}
 
-      {eligibleResult.exams.length === 0 && (
+      {displayedExams.length === 0 && (
         <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-7 sm:p-10 text-center shadow-xs space-y-5">
           <div className="w-14 h-14 rounded-2xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center mx-auto shadow-sm">
             {eligibleResult.reason === 'SUBSCRIPTION_REQUIRED' ? (
@@ -204,6 +254,11 @@ export const FullMockExamsView: React.FC = () => {
             const liveDisplay = getModelTestLiveStatusDisplay(exam, language);
             const isStartingThis = startingExamId === exam.id;
             const totalQuestionCount = exam.questionIds?.length || 100;
+            const launchCheck = hasExamLaunchAccess(packageAccess, exam, trialModelTestStatus);
+            const isTrialSelected = Boolean(
+              packageAccess.isTrialAccess && trialModelTestStatus?.selectedExamIds.includes(exam.id)
+            );
+            const isInProgressTrial = trialModelTestStatus?.inProgressExamId === exam.id;
 
             return (
               <div
@@ -218,7 +273,9 @@ export const FullMockExamsView: React.FC = () => {
                   <div className="flex items-center justify-between gap-2 mb-3 text-[11px]">
                     <div className="flex items-center gap-2 font-bold">
                       <span className="uppercase tracking-wider text-[#102A43] dark:text-[#D4AF37] tabular-nums">
-                        {t(`মডেল টেস্ট ০${idx + 1}`, `Model Test 0${idx + 1}`)}
+                        {isTrialSelected
+                          ? t('ট্রায়াল মডেল টেস্ট', 'Trial Model Test')
+                          : t(`মডেল টেস্ট ০${idx + 1}`, `Model Test 0${idx + 1}`)}
                       </span>
                       <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
                       {isCompleted ? (
@@ -310,19 +367,32 @@ export const FullMockExamsView: React.FC = () => {
                     )}
 
                     {(!isCompleted || (isVerifiedAdmin && !isDesignated)) && (
-                      <button
-                        type="button"
-                        disabled={Boolean(startingExamId)}
-                        onClick={() => handleStartExam(exam.id)}
-                        className="px-4 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37]/40 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-60 min-h-[40px]"
-                      >
-                        {isCompleted ? <RefreshCw className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
-                        <span>
-                          {isStartingThis
-                            ? t('শুরু হচ্ছে...', 'Starting...')
-                            : t('পরীক্ষা শুরু করুন', 'Start Exam')}
-                        </span>
-                      </button>
+                      launchCheck.allowed || isVerifiedAdmin ? (
+                        <button
+                          type="button"
+                          disabled={Boolean(startingExamId)}
+                          onClick={() => handleStartExam(exam.id)}
+                          className="px-4 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37]/40 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-60 min-h-[40px]"
+                        >
+                          {isCompleted ? <RefreshCw className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
+                          <span>
+                            {isStartingThis
+                              ? t('শুরু হচ্ছে...', 'Starting...')
+                              : isInProgressTrial
+                                ? t('চলমান পরীক্ষা চালান', 'Resume Exam')
+                                : t('পরীক্ষা শুরু করুন', 'Start Exam')}
+                          </span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openSubscriptionModal(packages[0]?.id)}
+                          className="px-4 py-2 rounded-xl bg-amber-100 dark:bg-amber-950/50 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-700 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer min-h-[40px]"
+                        >
+                          <Crown className="w-3.5 h-3.5" />
+                          <span>{t('প্ল্যান আপগ্রেড', 'Upgrade to Unlock')}</span>
+                        </button>
+                      )
                     )}
                   </div>
                 </div>

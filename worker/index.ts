@@ -16,7 +16,9 @@ import {
   createOrReplaceSessionD1,
   getComplimentaryAccessForUserKeyless,
   getFreeTrialStatusKeyless,
+  getTrialModelTestStatusD1,
   provisionOrGetFreeTrialKeyless,
+  resolveOrProvisionStudentProfileD1,
   revokeSessionOnLogoutD1,
   upsertExamsBatchD1,
   validateAndTouchSessionD1,
@@ -277,7 +279,7 @@ export function createWorkerHandler(deps?: WorkerDependencies) {
         isProduction,
         corsOrigin,
         {
-          'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+          'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
           'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Session-Id',
           'Access-Control-Max-Age': '86400'
         }
@@ -559,7 +561,7 @@ export function createWorkerHandler(deps?: WorkerDependencies) {
           }
         }
 
-        const [subStatus, complimentaryAccess, freeTrial] = await Promise.all([
+        const [subStatus, complimentaryAccess, freeTrial, profileRecord, trialModelTestStatus] = await Promise.all([
           checkUserHasActiveSubscriptionKeyless(
             env.DB,
             userClient,
@@ -570,7 +572,15 @@ export function createWorkerHandler(deps?: WorkerDependencies) {
           provisionOrGetFreeTrialKeyless(env.DB, userClient, authUser, env, {
             nowMs,
             isNewRegistration: body.isNewRegistration === true
-          })
+          }),
+          resolveOrProvisionStudentProfileD1(env.DB, {
+            uid: authUser.uid,
+            name: newSession.userName,
+            email: newSession.userEmail,
+            photoUrl: authUser.picture || '',
+            nowIso
+          }),
+          getTrialModelTestStatusD1(env.DB, authUser.uid, userClient)
         ]);
 
         return withStandardHeaders(
@@ -580,9 +590,12 @@ export function createWorkerHandler(deps?: WorkerDependencies) {
               success: true,
               sessionId,
               session: newSession,
+              studentId: profileRecord.studentId,
+              profile: profileRecord,
               activeSubscription: subStatus.activeSubscription,
               complimentaryAccess,
-              freeTrial
+              freeTrial,
+              trialModelTestStatus
             },
             rateLimitHeaders
           ),
@@ -610,7 +623,7 @@ export function createWorkerHandler(deps?: WorkerDependencies) {
         });
 
         const userClient = firestoreClient.withToken(authUser.idToken);
-        const [subStatus, complimentaryAccess, freeTrial] = await Promise.all([
+        const [subStatus, complimentaryAccess, freeTrial, profileRecord, trialModelTestStatus] = await Promise.all([
           checkUserHasActiveSubscriptionKeyless(
             env.DB,
             userClient,
@@ -618,7 +631,15 @@ export function createWorkerHandler(deps?: WorkerDependencies) {
             nowMs
           ),
           getComplimentaryAccessForUserKeyless(env.DB, userClient, authUser.uid, nowMs),
-          getFreeTrialStatusKeyless(env.DB, userClient, authUser, env, nowMs)
+          getFreeTrialStatusKeyless(env.DB, userClient, authUser, env, nowMs),
+          resolveOrProvisionStudentProfileD1(env.DB, {
+            uid: authUser.uid,
+            name: authUser.name || session.userName,
+            email: authUser.email || session.userEmail,
+            photoUrl: authUser.picture || '',
+            nowIso: new Date(nowMs).toISOString()
+          }),
+          getTrialModelTestStatusD1(env.DB, authUser.uid, userClient)
         ]);
         return withStandardHeaders(
           jsonResponse(
@@ -626,9 +647,12 @@ export function createWorkerHandler(deps?: WorkerDependencies) {
             {
               active: true,
               session,
+              studentId: profileRecord.studentId,
+              profile: profileRecord,
               activeSubscription: subStatus.activeSubscription,
               complimentaryAccess,
-              freeTrial
+              freeTrial,
+              trialModelTestStatus
             },
             rateLimitHeaders
           ),

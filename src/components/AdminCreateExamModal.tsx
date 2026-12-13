@@ -28,7 +28,7 @@ import {
 } from '../lib/api';
 import { auth, isVerifiedOwnerAccount } from '../lib/firebase';
 import { executeAuthoritativeAdminApi } from '../lib/securityHelpers';
-import type { QuestionDifficulty } from '../types';
+import type { Exam, QuestionDifficulty } from '../types';
 import {
   getAvailablePreviousExamYears,
   MIN_PREVIOUS_EXAM_YEAR,
@@ -46,6 +46,7 @@ interface AdminCreateExamModalProps {
   onClose: () => void;
   preSelectedQuestionIds?: string[];
   initialContext?: AdminCreateExamModalContext;
+  examToEdit?: Exam | null;
 }
 
 const MANUAL_PAGE_SIZE = 25;
@@ -54,7 +55,8 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
   isOpen,
   onClose,
   preSelectedQuestionIds = [],
-  initialContext
+  initialContext,
+  examToEdit = null
 }) => {
   const {
     language,
@@ -62,6 +64,7 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
     subjects,
     exams,
     registerCreatedExam,
+    updateExam,
     startExam,
     verifiedSignInProvider
   } = useApp();
@@ -132,6 +135,9 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
   // Exam Settings
   const [durationMinutes, setDurationMinutes] = useState<number>(60);
   const [negativeMarkRatio, setNegativeMarkRatio] = useState<number>(0.25);
+  const [examDescBn, setExamDescBn] = useState<string>('');
+  const [examDescEn, setExamDescEn] = useState<string>('');
+  const [isPublished, setIsPublished] = useState<boolean>(true);
   const [launchStatus, setLaunchStatus] = useState<'live_now' | 'scheduled'>('live_now');
   const [scheduledDate, setScheduledDate] = useState<string>(
     new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 16)
@@ -147,6 +153,28 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
     if (!isOpen) return;
     setCreatedSuccessMsg(null);
     setCreateError(null);
+
+    if (examToEdit) {
+      setExamTitleBn(examToEdit.titleBn || '');
+      setExamTitleEn(examToEdit.titleEn || '');
+      setExamDescBn(examToEdit.descriptionBn || '');
+      setExamDescEn(examToEdit.descriptionEn || '');
+      setDurationMinutes(examToEdit.durationMinutes || 60);
+      setNegativeMarkRatio(examToEdit.negativeMarkRatio ?? 0.25);
+      setIsPublished(examToEdit.published !== false);
+      setLaunchStatus(examToEdit.scheduledDate && !examToEdit.isActive ? 'scheduled' : 'live_now');
+      setScheduledDate(
+        examToEdit.scheduledDate
+          ? new Date(examToEdit.scheduledDate).toISOString().slice(0, 16)
+          : new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 16)
+      );
+      setManualSelectedIds(new Set(examToEdit.questionIds || []));
+      setSelectionMode('manual');
+      setQuestionSourceMode('combined');
+      setManualOffset(0);
+      return;
+    }
+
     const hasPreselected = preSelectedQuestionIds.length > 0;
     setManualSelectedIds(new Set(preSelectedQuestionIds));
     setSelectionMode(hasPreselected ? 'manual' : 'random');
@@ -162,8 +190,14 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
       `মডেল টেস্ট ${nextNum < 10 ? '০' + nextNum : nextNum}: সমন্বিত প্রস্তুতি পরীক্ষা`
     );
     setExamTitleEn(`Model Test ${nextNum}: Unified Preparation Exam`);
+    setExamDescBn('');
+    setExamDescEn('');
+    setDurationMinutes(60);
+    setNegativeMarkRatio(0.25);
+    setIsPublished(true);
+    setLaunchStatus('live_now');
     setManualOffset(0);
-  }, [isOpen, preSelectedQuestionIds, initialContext, subjects, exams]);
+  }, [isOpen, examToEdit, preSelectedQuestionIds, initialContext, subjects, exams]);
 
   const availableYears = useMemo(
     () => getAvailablePreviousExamYears(yearsAvailable),
@@ -308,9 +342,47 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
 
     setIsCreating(true);
     try {
+      if (examToEdit) {
+        const nextQuestionIds =
+          selectionMode === 'manual' && manualSelectedIds.size > 0
+            ? Array.from(manualSelectedIds)
+            : examToEdit.questionIds || [];
+        const updatedExam: Exam = {
+          ...examToEdit,
+          titleBn,
+          titleEn,
+          descriptionBn: examDescBn.trim() || examToEdit.descriptionBn,
+          descriptionEn: examDescEn.trim() || examToEdit.descriptionEn,
+          durationMinutes,
+          negativeMarkRatio,
+          totalMarks: nextQuestionIds.length || examToEdit.totalMarks,
+          questionIds: nextQuestionIds,
+          published: isPublished,
+          isActive: launchStatus === 'live_now',
+          scheduledDate:
+            launchStatus === 'scheduled' && scheduledDate
+              ? new Date(scheduledDate).toISOString()
+              : examToEdit.scheduledDate
+        };
+        const updRes = await updateExam(updatedExam);
+        if (!updRes.success) {
+          setCreateError(
+            updRes.error || t('মডেল টেস্ট হালনাগাদ করতে ব্যর্থ হয়েছে।', 'Failed to update model test.')
+          );
+          return;
+        }
+        setCreatedSuccessMsg(
+          t(`"${titleBn}" সফলভাবে হালনাগাদ হয়েছে।`, `"${titleEn}" updated successfully.`)
+        );
+        setTimeout(() => onClose(), 700);
+        return;
+      }
+
       const payload = {
         titleBn,
         titleEn,
+        descriptionBn: examDescBn.trim() || undefined,
+        descriptionEn: examDescEn.trim() || undefined,
         examType: 'full_mock' as const,
         durationMinutes,
         negativeMarkRatio,
@@ -331,7 +403,7 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
             ? selectedSubjectIds
             : undefined,
         difficulty: difficultyFilter,
-        status: 'published' as const,
+        status: isPublished ? ('published' as const) : ('draft' as const),
         randomCount:
           selectionMode === 'random' && !(questionSourceMode === 'combined' && useSourceSplit)
             ? randomCount
@@ -408,7 +480,9 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
                 </span>
               </div>
               <h3 className="text-base sm:text-xl font-black tracking-tight text-white mt-0.5">
-                {t('সমন্বিত প্রশ্ন ব্যাংক থেকে মডেল টেস্ট তৈরি', 'Create Unified Model Test')}
+                {examToEdit
+                  ? t('মডেল টেস্ট সম্পাদনা করুন', 'Edit Model Test')
+                  : t('সমন্বিত প্রশ্ন ব্যাংক থেকে মডেল টেস্ট তৈরি', 'Create Unified Model Test')}
               </h3>
             </div>
           </div>
@@ -442,7 +516,7 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
           <div className="space-y-3 bg-slate-50 dark:bg-slate-800/60 p-4 rounded-2xl border border-slate-200 dark:border-slate-700">
             <h4 className="font-bold text-[#102A43] dark:text-slate-100 flex items-center gap-2 text-sm">
               <BookOpen className="w-4 h-4 text-[#D4AF37]" />
-              <span>{t('১. মডেল টেস্টের শিরোনাম', '1. Model Test Titles')}</span>
+              <span>{t('১. মডেল টেস্টের শিরোনাম ও বিবরণ', '1. Model Test Titles & Description')}</span>
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
@@ -465,6 +539,28 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
                   value={examTitleEn}
                   onChange={e => setExamTitleEn(e.target.value)}
                   className="w-full min-h-[40px] px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400 mb-1">
+                  {t('সংক্ষিপ্ত বিবরণ (বাংলা)', 'Description (Bangla)')}
+                </label>
+                <input
+                  type="text"
+                  value={examDescBn}
+                  onChange={e => setExamDescBn(e.target.value)}
+                  className="w-full min-h-[38px] px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400 mb-1">
+                  {t('সংক্ষিপ্ত বিবরণ (ইংরেজি)', 'Description (English)')}
+                </label>
+                <input
+                  type="text"
+                  value={examDescEn}
+                  onChange={e => setExamDescEn(e.target.value)}
+                  className="w-full min-h-[38px] px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                 />
               </div>
             </div>
@@ -1010,6 +1106,18 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
                   </div>
                   <span className="text-[11px] font-bold text-amber-800 dark:text-amber-300">{t('সক্রিয়', 'Enforced')}</span>
                 </div>
+
+                <label className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between cursor-pointer">
+                  <span className="font-bold text-xs text-slate-900 dark:text-slate-100">
+                    {t('প্রকাশিত (Published)', 'Published to Eligible Students')}
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={isPublished}
+                    onChange={e => setIsPublished(e.target.checked)}
+                    className="w-4 h-4 accent-[#102A43] dark:accent-[#D4AF37]"
+                  />
+                </label>
               </div>
 
               <div className="space-y-2">
@@ -1076,8 +1184,12 @@ export const AdminCreateExamModal: React.FC<AdminCreateExamModalProps> = ({
             <Save className="w-4 h-4 text-[#D4AF37]" />
             <span>
               {isCreating
-                ? t('তৈরি হচ্ছে...', 'Creating Snapshot...')
-                : t('সমন্বিত মডেল টেস্ট তৈরি করুন', 'Create Unified Model Test')}
+                ? examToEdit
+                  ? t('হালনাগাদ হচ্ছে...', 'Saving Changes...')
+                  : t('তৈরি হচ্ছে...', 'Creating Snapshot...')
+                : examToEdit
+                  ? t('পরিবর্তন সংরক্ষণ করুন', 'Save Exam Changes')
+                  : t('সমন্বিত মডেল টেস্ট তৈরি করুন', 'Create Unified Model Test')}
             </span>
           </button>
         </div>

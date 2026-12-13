@@ -2,6 +2,8 @@ import { auth } from './firebase';
 import { formatBackendApiError } from './securityHelpers';
 import { buildOfflineActionMessage, isBrowserOffline } from './pwaHelpers';
 import type {
+  AdminExamAttemptSummary,
+  AdminExamWithStats,
   AdminNotice,
   AdminStudentSearchItem,
   AuditLog,
@@ -44,6 +46,8 @@ import type {
   Question,
   QuestionDifficulty,
   QuestionStatus,
+  StudentProfileAggregate,
+  StudentProfileRecord,
   StudentSession,
   StudyMaterial,
   Subject,
@@ -51,7 +55,12 @@ import type {
   SubjectPracticeQueueResponse,
   SubscriptionPackage,
   SupportContactSettings,
+  SyllabusCompletionRecord,
+  SyllabusEntityType,
+  SyllabusProgressDashboard,
   TrashEntityType,
+  TrialModelTestsConfig,
+  TrialModelTestStatus,
   UserProfile,
   UserRole,
   UserSubscription,
@@ -116,7 +125,7 @@ async function getBearerToken(): Promise<string | null> {
 async function apiRequest<T>(
   path: string,
   options: {
-    method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+    method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
     body?: unknown;
     requireAuth?: boolean;
   } = {}
@@ -268,6 +277,9 @@ export async function apiCreateSession(
     activeSubscription: UserSubscription | null;
     complimentaryAccess?: ComplimentaryPackageAccess | null;
     freeTrial?: FreeTrialAccess | null;
+    studentId?: string;
+    profile?: StudentProfileRecord;
+    trialModelTestStatus?: TrialModelTestStatus;
   }>('/api/auth/session', {
     method: 'POST',
     body: { userName, deviceInfo, isNewRegistration },
@@ -282,6 +294,9 @@ export async function apiCheckSessionStatus() {
     activeSubscription: UserSubscription | null;
     complimentaryAccess?: ComplimentaryPackageAccess | null;
     freeTrial?: FreeTrialAccess | null;
+    studentId?: string;
+    profile?: StudentProfileRecord;
+    trialModelTestStatus?: TrialModelTestStatus;
   }>('/api/auth/session/status', {
     method: 'GET',
     requireAuth: true
@@ -1863,3 +1878,108 @@ export async function apiAdminPermanentDeleteContent(
     }
   );
 }
+
+// =========================================================================
+// STUDENT PROFILE, 72H TRIAL MODEL TESTS, ADMIN EXAMS & SYLLABUS PROGRESS
+// =========================================================================
+
+export async function apiFetchProfile() {
+  return apiRequest<{ profile: StudentProfileAggregate }>('/api/profile', {
+    method: 'GET',
+    requireAuth: true
+  });
+}
+
+export async function apiUpdateProfile(payload: {
+  name?: string;
+  phone?: string;
+  photoUrl?: string;
+}) {
+  return apiRequest<{ success: boolean; profile: StudentProfileAggregate }>('/api/profile', {
+    method: 'PATCH',
+    body: payload,
+    requireAuth: true
+  });
+}
+
+export async function apiFetchTrialModelTestStatus() {
+  return apiRequest<{ status: TrialModelTestStatus }>('/api/trial-model-tests/status', {
+    method: 'GET',
+    requireAuth: true
+  });
+}
+
+export async function apiAdminFetchTrialModelTests() {
+  return apiRequest<{ config: TrialModelTestsConfig }>('/api/admin/trial-model-tests', {
+    method: 'GET',
+    requireAuth: true
+  });
+}
+
+export async function apiAdminSaveTrialModelTests(examIds: string[]) {
+  return apiRequest<{ success: boolean; config: TrialModelTestsConfig }>('/api/admin/trial-model-tests', {
+    method: 'POST',
+    body: { examIds },
+    requireAuth: true
+  });
+}
+
+export async function apiAdminFetchExams() {
+  return apiRequest<{ exams: AdminExamWithStats[] }>('/api/admin/exams', {
+    method: 'GET',
+    requireAuth: true
+  });
+}
+
+export async function apiAdminFetchExamAttempts(examId: string) {
+  return apiRequest<{ examId: string; attempts: AdminExamAttemptSummary[] }>(
+    `/api/admin/exams/${encodeURIComponent(examId)}/attempts`,
+    { method: 'GET', requireAuth: true }
+  );
+}
+
+export async function apiAdminRestoreExam(examId: string) {
+  return apiRequest<{ success: boolean; exam: Exam }>(
+    `/api/admin/exams/${encodeURIComponent(examId)}/restore`,
+    { method: 'POST', requireAuth: true }
+  );
+}
+
+export async function apiAdminDeleteExam(examId: string, permanent = false) {
+  const qs = permanent ? '?permanent=true&confirm=true' : '';
+  return apiRequest<{ success: boolean; examId: string; permanent?: boolean; isDeleted?: boolean }>(
+    `/api/admin/exams/${encodeURIComponent(examId)}${qs}`,
+    { method: 'DELETE', requireAuth: true }
+  );
+}
+
+export async function apiFetchSyllabusProgress() {
+  return apiRequest<{ dashboard: SyllabusProgressDashboard }>('/api/syllabus/progress', {
+    method: 'GET',
+    requireAuth: true
+  });
+}
+
+export async function apiToggleSyllabusCompletion(params: {
+  entityType: SyllabusEntityType;
+  entityId: string;
+  completed: boolean;
+}) {
+  return apiRequest<{
+    success: boolean;
+    record: SyllabusCompletionRecord;
+    dashboard: SyllabusProgressDashboard;
+  }>('/api/syllabus/toggle', {
+    method: 'POST',
+    body: params,
+    requireAuth: true
+  });
+}
+
+export async function apiAdminFetchStudentSyllabusProgress(userId: string) {
+  return apiRequest<{ userId: string; dashboard: SyllabusProgressDashboard }>(
+    `/api/admin/syllabus/progress?userId=${encodeURIComponent(userId)}`,
+    { method: 'GET', requireAuth: true }
+  );
+}
+

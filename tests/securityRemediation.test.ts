@@ -254,7 +254,7 @@ describe('Sanad Prep BD – Third-Stage Security & Functional Remediation Suite'
       }
     });
     assert.ok(createRejectTarget.status === 200 || createRejectTarget.status === 201);
-    assert.equal(createRejectTarget.json.paymentRequest.amount, 150);
+    assert.equal(createRejectTarget.json.paymentRequest.amount, 249);
 
     const rejectRes = await apiCall(`/api/admin/payments/${createRejectTarget.json.paymentRequest.id}/reject`, {
       method: 'POST',

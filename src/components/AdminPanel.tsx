@@ -43,9 +43,21 @@ import {
   Percent,
   Megaphone,
   BookOpen,
-  Gift
+  Gift,
+  RotateCcw,
+  BarChart3
 } from 'lucide-react';
-import { Question, QuestionDifficulty, QuestionStatus, Exam, SubscriptionPackage, ExamDateConfig } from '../types';
+import {
+  Question,
+  QuestionDifficulty,
+  QuestionStatus,
+  Exam,
+  SubscriptionPackage,
+  ExamDateConfig,
+  AdminExamWithStats,
+  AdminExamAttemptSummary,
+  MAX_TRIAL_MODEL_TESTS
+} from '../types';
 import { BulkImportModal } from './BulkImportModal';
 import { EditUserModal, EditableUserData } from './EditUserModal';
 import { AdminCreateExamModal, type AdminCreateExamModalContext } from './AdminCreateExamModal';
@@ -55,6 +67,14 @@ import { AdminNoticesTab } from './AdminNoticesTab';
 import { AdminContentTab } from './AdminContentTab';
 import { AdminComplimentaryTab } from './AdminComplimentaryTab';
 import { AdminWrittenVivaTab } from './AdminWrittenVivaTab';
+import {
+  apiAdminDeleteExam,
+  apiAdminFetchExamAttempts,
+  apiAdminFetchExams,
+  apiAdminFetchTrialModelTests,
+  apiAdminRestoreExam,
+  apiAdminSaveTrialModelTests
+} from '../lib/api';
 import { auth, OWNER_ADMIN_EMAIL, isVerifiedOwnerAccount, resolveFrontendOwnerAdminUid } from '../lib/firebase';
 import { buildManualQuestionInput } from '../lib/adminQuestionHelpers';
 import { buildExamResultsCsv } from '../utils/csvExport';
@@ -322,13 +342,26 @@ export const AdminPanel: React.FC = () => {
   const [subscriberFilter, setSubscriberFilter] = useState<'all' | 'active' | 'expired'>('all');
   const [subscriberSearch, setSubscriberSearch] = useState<string>('');
 
-  // Exam Management filters & scheduled date state
-  const [examFilter, setExamFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  // Exam Management filters, stats, edit & 72h Trial Model Tests selector
+  const [examFilter, setExamFilter] = useState<'all' | 'active' | 'inactive' | 'trash'>('all');
   const [examSearch, setExamSearch] = useState<string>('');
   const [editingExamDateId, setEditingExamDateId] = useState<string | null>(null);
   const [scheduledDateInput, setScheduledDateInput] = useState<string>('');
   const [pendingDeleteExam, setPendingDeleteExam] = useState<Exam | null>(null);
   const [deletingExam, setDeletingExam] = useState<boolean>(false);
+  const [pendingPermanentDeleteExam, setPendingPermanentDeleteExam] = useState<Exam | null>(null);
+  const [permDeletingExam, setPermDeletingExam] = useState<boolean>(false);
+  const [editingExam, setEditingExam] = useState<Exam | null>(null);
+
+  const [adminExamsList, setAdminExamsList] = useState<AdminExamWithStats[]>([]);
+  const [loadingAdminExams, setLoadingAdminExams] = useState<boolean>(false);
+  const [trialSelectedIds, setTrialSelectedIds] = useState<string[]>([]);
+  const [savingTrialSelection, setSavingTrialSelection] = useState<boolean>(false);
+  const [trialSelectionBanner, setTrialSelectionBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const [attemptsModalExam, setAttemptsModalExam] = useState<AdminExamWithStats | null>(null);
+  const [attemptsList, setAttemptsList] = useState<AdminExamAttemptSummary[]>([]);
+  const [loadingAttempts, setLoadingAttempts] = useState<boolean>(false);
 
   // Admin Question Bank Exam Creator states
   const [showAdminCreateExamModal, setShowAdminCreateExamModal] = useState<boolean>(false);
@@ -631,6 +664,107 @@ export const AdminPanel: React.FC = () => {
     currentUser.uid,
     currentUser.role
   ]);
+
+  const loadAdminExamControls = React.useCallback(async () => {
+    setLoadingAdminExams(true);
+    try {
+      const [examsRes, trialRes] = await Promise.all([
+        apiAdminFetchExams(),
+        apiAdminFetchTrialModelTests()
+      ]);
+      if (examsRes.ok && examsRes.data?.exams) {
+        setAdminExamsList(examsRes.data.exams);
+      }
+      if (trialRes.ok && trialRes.data?.config) {
+        setTrialSelectedIds(trialRes.data.config.examIds || []);
+      }
+    } finally {
+      setLoadingAdminExams(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isLoggedInOrReady()) return;
+    if (activeTab !== 'exams') return;
+    void loadAdminExamControls();
+  }, [activeTab, loadAdminExamControls, currentUser.uid, currentUser.role]);
+
+  const mergedAdminExams = React.useMemo<AdminExamWithStats[]>(() => {
+    if (adminExamsList.length === 0) return exams;
+    const statsById = new Map(adminExamsList.map(e => [e.id, e]));
+    const out: AdminExamWithStats[] = [];
+    const seen = new Set<string>();
+    for (const ex of adminExamsList) {
+      out.push(ex);
+      seen.add(ex.id);
+    }
+    for (const ex of exams) {
+      if (!seen.has(ex.id)) {
+        out.push(statsById.get(ex.id) || ex);
+      }
+    }
+    return out;
+  }, [adminExamsList, exams]);
+
+  const handleToggleTrialExamId = (examId: string) => {
+    setTrialSelectionBanner(null);
+    setTrialSelectedIds(prev => {
+      if (prev.includes(examId)) {
+        return prev.filter(id => id !== examId);
+      }
+      if (prev.length >= MAX_TRIAL_MODEL_TESTS) {
+        setTrialSelectionBanner({
+          type: 'err',
+          text: t(
+            `৭২ ঘণ্টার ফ্রি ট্রায়ালের জন্য সর্বোচ্চ ${MAX_TRIAL_MODEL_TESTS}টি মডেল টেস্ট নির্বাচন করা যাবে।`,
+            `Maximum ${MAX_TRIAL_MODEL_TESTS} Model Tests can be selected for the 72-Hour Free Trial.`
+          )
+        });
+        return prev;
+      }
+      return [...prev, examId];
+    });
+  };
+
+  const handleSaveTrialModelTests = async () => {
+    if (savingTrialSelection) return;
+    setSavingTrialSelection(true);
+    setTrialSelectionBanner(null);
+    try {
+      const res = await apiAdminSaveTrialModelTests(trialSelectedIds);
+      if (!res.ok || !res.data?.success) {
+        setTrialSelectionBanner({
+          type: 'err',
+          text: res.message || t('ট্রায়াল মডেল টেস্ট সংরক্ষণ করা যায়নি।', 'Failed to save Trial Model Tests.')
+        });
+        return;
+      }
+      setTrialSelectedIds(res.data.config.examIds || []);
+      setTrialSelectionBanner({
+        type: 'ok',
+        text: t(
+          `৭২ ঘণ্টার ফ্রি ট্রায়ালে ${res.data.config.examIds.length}টি মডেল টেস্ট সফলভাবে সংরক্ষিত হয়েছে।`,
+          `Saved ${res.data.config.examIds.length} Model Test(s) for 72-Hour Free Trial.`
+        )
+      });
+    } finally {
+      setSavingTrialSelection(false);
+    }
+  };
+
+  const handleOpenAttemptsModal = async (exam: AdminExamWithStats) => {
+    setAttemptsModalExam(exam);
+    setAttemptsList([]);
+    setLoadingAttempts(true);
+    try {
+      const res = await apiAdminFetchExamAttempts(exam.id);
+      if (res.ok && res.data?.attempts) {
+        setAttemptsList(res.data.attempts);
+      }
+    } finally {
+      setLoadingAttempts(false);
+    }
+  };
 
   function isLoggedInOrReady(): boolean {
     const uid = resolveFrontendOwnerAdminUid();
@@ -1367,6 +1501,86 @@ export const AdminPanel: React.FC = () => {
                   </div>
                 );
               })}
+            </div>
+          </div>
+
+          {/* 72-Hour Free Trial Model Tests Selector (0 to 3 published full mocks) */}
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-6 border border-[#D4AF37]/50 shadow-xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#B48A1E] dark:text-[#D4AF37]">
+                  {t('৭২ ঘণ্টার ফ্রি ট্রায়াল নিয়ন্ত্রণ', '72-Hour Free Trial Allowance')}
+                </p>
+                <h3 className="text-base sm:text-lg font-black text-[#102A43] dark:text-white mt-0.5">
+                  {t('৭২ ঘণ্টার ফ্রি ট্রায়াল — মডেল টেস্ট নির্বাচন', 'Select Model Tests for 72-Hour Free Trial')}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                  {t(
+                    `নিবন্ধনের প্রথম ৭২ ঘণ্টায় একজন শিক্ষার্থী সর্বোচ্চ ${MAX_TRIAL_MODEL_TESTS}টি নির্বাচিত মডেল টেস্ট দিতে পারবেন (নির্বাচিত: ${trialSelectedIds.length}/${MAX_TRIAL_MODEL_TESTS})।`,
+                    `Students in their first 72h Trial can attempt up to ${MAX_TRIAL_MODEL_TESTS} selected Model Tests (${trialSelectedIds.length}/${MAX_TRIAL_MODEL_TESTS} selected).`
+                  )}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="font-mono text-xs font-black px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#102A43] dark:text-[#D4AF37] tabular-nums">
+                  {trialSelectedIds.length}/{MAX_TRIAL_MODEL_TESTS}
+                </span>
+                <button
+                  type="button"
+                  disabled={savingTrialSelection}
+                  onClick={() => void handleSaveTrialModelTests()}
+                  className="min-h-[38px] px-4 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{savingTrialSelection ? t('সংরক্ষণ হচ্ছে...', 'Saving...') : t('ট্রায়াল তালিকা সংরক্ষণ', 'Save Trial Selection')}</span>
+                </button>
+              </div>
+            </div>
+
+            {trialSelectionBanner && (
+              <div
+                className={`p-3 rounded-xl border text-xs font-semibold ${
+                  trialSelectionBanner.type === 'ok'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                    : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+                }`}
+              >
+                {trialSelectionBanner.text}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-60 overflow-y-auto pr-1">
+              {mergedAdminExams
+                .filter(ex => !ex.isDeleted && ex.type === 'full_mock' && ex.isActive && ex.published !== false)
+                .map(ex => {
+                  const selected = trialSelectedIds.includes(ex.id);
+                  return (
+                    <label
+                      key={`trial_pick_${ex.id}`}
+                      className={`p-3 rounded-xl border flex items-start gap-2.5 cursor-pointer transition text-xs ${
+                        selected
+                          ? 'bg-amber-50/70 dark:bg-amber-950/30 border-[#D4AF37]'
+                          : 'bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selected}
+                        onChange={() => handleToggleTrialExamId(ex.id)}
+                        className="mt-0.5 w-4 h-4 accent-[#102A43] dark:accent-[#D4AF37] shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <p className="font-bold text-[#102A43] dark:text-white truncate">
+                          {language === 'bn' ? ex.titleBn : ex.titleEn}
+                        </p>
+                        <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                          {ex.questionIds?.length || 0} MCQs · {ex.durationMinutes}m
+                        </p>
+                      </div>
+                    </label>
+                  );
+                })}
             </div>
           </div>
         </div>
@@ -2851,13 +3065,17 @@ export const AdminPanel: React.FC = () => {
           {/* Search & Filters */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
             <div className="flex flex-wrap items-center gap-1.5">
-              {(['all', 'active', 'inactive'] as const).map(f => {
-                const activeNonDeleted = exams.filter(e => !e.isDeleted);
-                const count = f === 'all' 
-                  ? activeNonDeleted.length 
-                  : f === 'active' 
-                    ? activeNonDeleted.filter(e => e.isActive).length
-                    : activeNonDeleted.filter(e => !e.isActive).length;
+              {(['all', 'active', 'inactive', 'trash'] as const).map(f => {
+                const activeNonDeleted = mergedAdminExams.filter(e => !e.isDeleted);
+                const trashedList = mergedAdminExams.filter(e => e.isDeleted === true);
+                const count =
+                  f === 'all'
+                    ? activeNonDeleted.length
+                    : f === 'active'
+                      ? activeNonDeleted.filter(e => e.isActive).length
+                      : f === 'inactive'
+                        ? activeNonDeleted.filter(e => !e.isActive).length
+                        : trashedList.length;
 
                 return (
                   <button
@@ -2874,6 +3092,7 @@ export const AdminPanel: React.FC = () => {
                       {f === 'all' && t('সকল পরীক্ষা', 'All')}
                       {f === 'active' && t('চালু আছে', 'Active')}
                       {f === 'inactive' && t('বন্ধ আছে', 'Inactive')}
+                      {f === 'trash' && t('ট্র্যাশ', 'Trash')}
                     </span>
                     <span className="text-[11px] font-mono tabular-nums opacity-80">
                       ({count})
@@ -2881,6 +3100,9 @@ export const AdminPanel: React.FC = () => {
                   </button>
                 );
               })}
+              {loadingAdminExams && (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin text-slate-400 ml-1" />
+              )}
             </div>
 
             <div className="relative w-full sm:w-64">
@@ -2897,8 +3119,8 @@ export const AdminPanel: React.FC = () => {
 
           {/* Exams Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {exams
-              .filter(ex => !ex.isDeleted)
+            {mergedAdminExams
+              .filter(ex => (examFilter === 'trash' ? ex.isDeleted === true : !ex.isDeleted))
               .filter(ex => {
                 if (examFilter === 'active') return ex.isActive;
                 if (examFilter === 'inactive') return !ex.isActive;
@@ -2912,26 +3134,33 @@ export const AdminPanel: React.FC = () => {
               .map(ex => {
                 const isLive = ex.isActive === true;
                 const isEditingDate = editingExamDateId === ex.id;
+                const examStats = ex.stats;
 
                 return (
                   <div 
                     key={ex.id} 
                     className={`p-5 rounded-2xl bg-white dark:bg-slate-900 border shadow-xs flex flex-col justify-between transition-all ${
-                      isLive 
-                        ? 'border-emerald-300 dark:border-emerald-700/70 ring-1 ring-emerald-200 dark:ring-emerald-800/40' 
-                        : 'border-slate-200 dark:border-slate-800 opacity-90'
+                      ex.isDeleted
+                        ? 'border-rose-200 dark:border-rose-800/60 opacity-90'
+                        : isLive 
+                          ? 'border-emerald-300 dark:border-emerald-700/70 ring-1 ring-emerald-200 dark:ring-emerald-800/40' 
+                          : 'border-slate-200 dark:border-slate-800 opacity-90'
                     }`}
                   >
                     <div>
                       {/* Top Metadata */}
                       <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs">
                         <div className="flex flex-wrap items-center gap-2 font-bold">
-                          <span className={isLive ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'}>
-                            {isLive ? t('পরীক্ষা চালু আছে (LIVE)', 'ACTIVE / LIVE') : t('পরীক্ষা বন্ধ (INACTIVE)', 'INACTIVE')}
+                          <span className={ex.isDeleted ? 'text-rose-600' : isLive ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'}>
+                            {ex.isDeleted
+                              ? t('ট্র্যাশ / মুছে ফেলা', 'TRASHED')
+                              : isLive
+                                ? t('পরীক্ষা চালু আছে (LIVE)', 'ACTIVE / LIVE')
+                                : t('পরীক্ষা বন্ধ (INACTIVE)', 'INACTIVE')}
                           </span>
                           <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
                           <span className="text-amber-800 dark:text-amber-300">
-                            PRO ONLY (পেইড)
+                            {ex.published === false ? t('ড্রাফট (Unpublished)', 'UNPUBLISHED') : 'PRO ONLY (পেইড)'}
                           </span>
                         </div>
 
@@ -2947,6 +3176,15 @@ export const AdminPanel: React.FC = () => {
                       <p className="text-xs text-slate-500 dark:text-slate-400 mb-3 line-clamp-2">
                         {language === 'bn' ? ex.descriptionBn : ex.descriptionEn}
                       </p>
+
+                      {examStats && (
+                        <div className="mb-3 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                          <span>{t('অংশগ্রহণ:', 'Attempts:')} <strong>{examStats.totalAttempts}</strong></span>
+                          <span>{t('গড়:', 'Avg:')} <strong>{examStats.avgScore}</strong></span>
+                          <span>{t('পাস:', 'Pass:')} <strong>{examStats.passRate}%</strong></span>
+                          <span>{t('সর্বোচ্চ:', 'High:')} <strong>{examStats.highestScore}</strong></span>
+                        </div>
+                      )}
 
                       {/* Scheduled / Live Date Section */}
                       <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 mb-4 text-xs space-y-2">
@@ -2979,6 +3217,7 @@ export const AdminPanel: React.FC = () => {
                                   return;
                                 }
                                 setEditingExamDateId(null);
+                                void loadAdminExamControls();
                               }}
                               className="min-h-[34px] px-3 py-1.5 bg-[#102A43] text-[#D4AF37] font-bold text-xs rounded-lg cursor-pointer"
                             >
@@ -2996,6 +3235,7 @@ export const AdminPanel: React.FC = () => {
                                   }
                                   setScheduledDateInput('');
                                   setEditingExamDateId(null);
+                                  void loadAdminExamControls();
                                 }}
                                 className="min-h-[34px] px-2.5 py-1.5 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-bold text-xs rounded-lg cursor-pointer"
                               >
@@ -3021,61 +3261,122 @@ export const AdminPanel: React.FC = () => {
                         <span>{t('নেগেটিভ:', 'Neg:')} <strong>-{ex.negativeMarkRatio ?? 0.25}</strong></span>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
-                        {/* Toggle Active / Inactive */}
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={async () => {
-                            setAdminActionError('');
-                            const res = await toggleExamStatus(ex.id, !isLive);
-                            if (!res.success) {
-                              setAdminActionError(res.error || t('পরীক্ষার স্ট্যাটাস পরিবর্তন ব্যর্থ হয়েছে।', 'Failed to update exam status.'));
-                            }
-                          }}
-                          className={`min-h-[36px] px-3 py-1.5 rounded-xl font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shadow-xs ${
-                            isLive
-                              ? 'bg-rose-100 dark:bg-rose-950/60 hover:bg-rose-200 dark:hover:bg-rose-900/60 text-rose-800 dark:text-rose-300 border border-rose-300 dark:border-rose-800/60'
-                              : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                          }`}
-                          title={isLive ? t('পরীক্ষা বন্ধ করুন', 'Deactivate') : t('পরীক্ষা চালু করুন', 'Activate')}
+                          onClick={() => void handleOpenAttemptsModal(ex)}
+                          className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[#102A43] dark:text-[#D4AF37] font-bold text-xs border border-slate-300 dark:border-slate-700 cursor-pointer flex items-center gap-1"
                         >
-                          <Play className={`w-3.5 h-3.5 ${isLive ? 'fill-transparent' : 'fill-current'}`} />
-                          <span>{isLive ? t('পরীক্ষা বন্ধ রাখুন', 'Deactivate') : t('পরীক্ষা চালু করুন', 'Launch Live')}</span>
+                          <BarChart3 className="w-3.5 h-3.5" />
+                          <span>{t('অংশগ্রহণ', 'Attempts')}</span>
                         </button>
 
-                        {/* Quick Date Setter */}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingExamDateId(ex.id);
-                            setScheduledDateInput(ex.scheduledDate || getTodayDateInputDhaka());
-                          }}
-                          className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs border border-slate-300 dark:border-slate-700 cursor-pointer flex items-center gap-1"
-                          title={t('তারিখ পরিবর্তন করুন', 'Edit Date')}
-                        >
-                          <Calendar className="w-3.5 h-3.5" />
-                          <span>{t('তারিখ', 'Date')}</span>
-                        </button>
+                        {ex.isDeleted ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                setAdminActionError('');
+                                setAdminActionSuccess('');
+                                const res = await apiAdminRestoreExam(ex.id);
+                                if (!res.ok) {
+                                  setAdminActionError(res.message || t('পুনরুদ্ধার ব্যর্থ হয়েছে।', 'Restore failed.'));
+                                  return;
+                                }
+                                setAdminActionSuccess(t('মডেল টেস্ট পুনরুদ্ধার হয়েছে।', 'Model Test restored.'));
+                                void loadAdminExamControls();
+                              }}
+                              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer flex items-center gap-1"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span>{t('পুনরুদ্ধার', 'Restore')}</span>
+                            </button>
 
-                        {/* Soft Delete Exam (disabled for the 3 fixed designated Model Tests) */}
-                        {isDesignatedFixedModelTest(ex) ? (
-                          <span className="min-h-[36px] px-2.5 py-1.5 rounded-xl text-[11px] font-bold text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 flex items-center gap-1">
-                            <Lock className="w-3 h-3" />
-                            <span>{t('নির্ধারিত ফিক্সড', 'Fixed Designated')}</span>
-                          </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAdminActionError('');
+                                setPendingPermanentDeleteExam(ex);
+                              }}
+                              className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs cursor-pointer flex items-center gap-1"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>{t('স্থায়ীভাবে মুছুন', 'Delete Forever')}</span>
+                            </button>
+                          </>
                         ) : (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAdminActionError('');
-                              setPendingDeleteExam(ex);
-                            }}
-                            className="min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-bold bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800/60 transition cursor-pointer flex items-center gap-1"
-                            title={t('মডেল টেস্ট মুছুন (ইতিহাস সংরক্ষিত থাকবে)', 'Delete Model Test (History Preserved)')}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span>{t('মুছুন', 'Delete')}</span>
-                          </button>
+                          <>
+                            {/* Edit Exam */}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingExam(ex);
+                                setShowAdminCreateExamModal(true);
+                              }}
+                              className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[#102A43] dark:text-slate-100 font-bold text-xs border border-slate-300 dark:border-slate-700 cursor-pointer flex items-center gap-1"
+                            >
+                              <Edit className="w-3.5 h-3.5 text-[#D4AF37]" />
+                              <span>{t('সম্পাদনা', 'Edit')}</span>
+                            </button>
+
+                            {/* Toggle Active / Inactive */}
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                setAdminActionError('');
+                                const res = await toggleExamStatus(ex.id, !isLive);
+                                if (!res.success) {
+                                  setAdminActionError(res.error || t('পরীক্ষার স্ট্যাটাস পরিবর্তন ব্যর্থ হয়েছে।', 'Failed to update exam status.'));
+                                  return;
+                                }
+                                void loadAdminExamControls();
+                              }}
+                              className={`min-h-[36px] px-3 py-1.5 rounded-xl font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shadow-xs ${
+                                isLive
+                                  ? 'bg-rose-100 dark:bg-rose-950/60 hover:bg-rose-200 dark:hover:bg-rose-900/60 text-rose-800 dark:text-rose-300 border border-rose-300 dark:border-rose-800/60'
+                                  : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                              }`}
+                              title={isLive ? t('পরীক্ষা বন্ধ করুন', 'Deactivate') : t('পরীক্ষা চালু করুন', 'Activate')}
+                            >
+                              <Play className={`w-3.5 h-3.5 ${isLive ? 'fill-transparent' : 'fill-current'}`} />
+                              <span>{isLive ? t('বন্ধ করুন', 'Deactivate') : t('চালু করুন', 'Launch Live')}</span>
+                            </button>
+
+                            {/* Quick Date Setter */}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingExamDateId(ex.id);
+                                setScheduledDateInput(ex.scheduledDate || getTodayDateInputDhaka());
+                              }}
+                              className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs border border-slate-300 dark:border-slate-700 cursor-pointer flex items-center gap-1"
+                              title={t('তারিখ পরিবর্তন করুন', 'Edit Date')}
+                            >
+                              <Calendar className="w-3.5 h-3.5" />
+                              <span>{t('তারিখ', 'Date')}</span>
+                            </button>
+
+                            {/* Soft Delete Exam (disabled for the 3 fixed designated Model Tests) */}
+                            {isDesignatedFixedModelTest(ex) ? (
+                              <span className="min-h-[36px] px-2.5 py-1.5 rounded-xl text-[11px] font-bold text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 flex items-center gap-1">
+                                <Lock className="w-3 h-3" />
+                                <span>{t('নির্ধারিত ফিক্সড', 'Fixed')}</span>
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAdminActionError('');
+                                  setPendingDeleteExam(ex);
+                                }}
+                                className="min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-bold bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800/60 transition cursor-pointer flex items-center gap-1"
+                                title={t('মডেল টেস্ট ট্র্যাশে সরান', 'Move to Trash')}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>{t('মুছুন', 'Trash')}</span>
+                              </button>
+                            )}
+                          </>
                         )}
                       </div>
                     </div>
@@ -3329,15 +3630,20 @@ export const AdminPanel: React.FC = () => {
         />
       )}
 
-      {/* Admin Question Bank Model Test Creator Modal */}
+      {/* Admin Question Bank Model Test Creator / Editor Modal */}
       <AdminCreateExamModal
         isOpen={showAdminCreateExamModal}
         onClose={() => {
           setShowAdminCreateExamModal(false);
           setAdminCreateExamContext(undefined);
+          setEditingExam(null);
+          if (activeTab === 'exams') {
+            void loadAdminExamControls();
+          }
         }}
         preSelectedQuestionIds={adminSelectedQuestionIds}
         initialContext={adminCreateExamContext}
+        examToEdit={editingExam}
       />
 
       {/* Full Package Details Editor Modal */}
@@ -3658,10 +3964,11 @@ export const AdminPanel: React.FC = () => {
                       setAdminActionSuccess(
                         t(
                           `"${pendingDeleteExam.titleBn}" তালিকা থেকে সফলভাবে অপসারণ করা হয়েছে (ইতিহাস সংরক্ষিত)।`,
-                          `"${pendingDeleteExam.titleEn}" removed from listings (candidate history preserved).`
+                          `"${pendingDeleteExam.titleEn}" moved to Trash (candidate history preserved).`
                         )
                       );
                       setPendingDeleteExam(null);
+                      void loadAdminExamControls();
                     }
                   } finally {
                     setDeletingExam(false);
@@ -3674,6 +3981,131 @@ export const AdminPanel: React.FC = () => {
                   {deletingExam ? t('অপসারণ হচ্ছে...', 'Deleting...') : t('হ্যাঁ, তালিকা থেকে সরান', 'Confirm Delete')}
                 </span>
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Permanent Delete Exam Confirmation Modal */}
+      {pendingPermanentDeleteExam && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/75 backdrop-blur-xs"
+          onClick={() => !permDeletingExam && setPendingPermanentDeleteExam(null)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 shadow-2xl border border-rose-200 dark:border-rose-800 space-y-4"
+            onClick={e => e.stopPropagation()}
+          >
+            <h3 className="text-base font-black text-rose-700 dark:text-rose-400">
+              {t('মডেল টেস্ট স্থায়ীভাবে মুছে ফেলুন', 'Permanently Delete Model Test')}
+            </h3>
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              {t(
+                `আপনি কি "${pendingPermanentDeleteExam.titleBn}" স্থায়ীভাবে মুছে ফেলতে চান? যদি এতে কোনো শিক্ষার্থীর চলমান প্রচেষ্টা থাকে তবে মুছে ফেলা ব্লক করা হবে।`,
+                `Permanently delete "${pendingPermanentDeleteExam.titleEn}"? Deletion will be rejected if active in-progress attempts exist.`
+              )}
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={permDeletingExam}
+                onClick={() => setPendingPermanentDeleteExam(null)}
+                className="min-h-[38px] px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold cursor-pointer"
+              >
+                {t('বাতিল', 'Cancel')}
+              </button>
+              <button
+                type="button"
+                disabled={permDeletingExam}
+                onClick={async () => {
+                  setPermDeletingExam(true);
+                  setAdminActionError('');
+                  try {
+                    const res = await apiAdminDeleteExam(pendingPermanentDeleteExam.id, true);
+                    if (!res.ok) {
+                      setAdminActionError(res.message || t('স্থায়ীভাবে মুছে ফেলা যায়নি।', 'Permanent deletion failed.'));
+                    } else {
+                      setAdminActionSuccess(t('মডেল টেস্ট স্থায়ীভাবে মুছে ফেলা হয়েছে।', 'Model Test permanently deleted.'));
+                      void loadAdminExamControls();
+                    }
+                    setPendingPermanentDeleteExam(null);
+                  } finally {
+                    setPermDeletingExam(false);
+                  }
+                }}
+                className="min-h-[38px] px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+              >
+                {permDeletingExam ? t('মুছে ফেলা হচ্ছে...', 'Deleting...') : t('স্থায়ীভাবে মুছুন', 'Confirm Permanent Delete')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Exam Attempts & Participation Modal */}
+      {attemptsModalExam && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs"
+          onClick={() => setAttemptsModalExam(null)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 dark:border-slate-800 max-h-[85vh] flex flex-col space-y-4"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#B48A1E] dark:text-[#D4AF37]">
+                  {t('মডেল টেস্ট অংশগ্রহণ ও ফলাফল', 'Model Test Attempts & Participation')}
+                </p>
+                <h3 className="text-base font-black text-[#102A43] dark:text-white mt-0.5">
+                  {language === 'bn' ? attemptsModalExam.titleBn : attemptsModalExam.titleEn}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAttemptsModalExam(null)}
+                className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto flex-1 divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+              {loadingAttempts ? (
+                <p className="py-8 text-center text-slate-400">{t('অংশগ্রহণ তথ্য লোড হচ্ছে...', 'Loading attempts...')}</p>
+              ) : attemptsList.length === 0 ? (
+                <p className="py-8 text-center text-slate-400">{t('এই পরীক্ষায় এখনো কোনো অংশগ্রহণ নেই।', 'No candidate attempts recorded yet.')}</p>
+              ) : (
+                attemptsList.map(att => (
+                  <div key={att.attemptId} className="py-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-bold text-[#102A43] dark:text-white truncate">
+                        {att.studentName}{' '}
+                        {att.studentId && (
+                          <span className="font-mono text-[10px] text-[#0D9488] ml-1">{att.studentId}</span>
+                        )}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {att.studentEmail || att.userId} · {att.status}
+                      </p>
+                    </div>
+                    <div className="text-right font-mono tabular-nums shrink-0">
+                      {att.finalScore !== null && att.finalScore !== undefined ? (
+                        <>
+                          <p className="font-black text-[#102A43] dark:text-[#D4AF37]">
+                            {att.finalScore}/{att.totalQuestions ?? 100} ({att.percentage ?? 0}%)
+                          </p>
+                          <p className={`text-[10px] font-bold ${att.passed ? 'text-emerald-600' : 'text-rose-500'}`}>
+                            {att.passed ? 'PASSED' : 'FAILED'}
+                          </p>
+                        </>
+                      ) : (
+                        <span className="text-amber-600 font-bold">IN PROGRESS</span>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>

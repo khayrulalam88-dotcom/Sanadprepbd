@@ -567,7 +567,7 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite', async () => {
     assert.equal(dupRes.status, 409);
     assert.equal(((await dupRes.json()) as { error: string }).error, 'DUPLICATE_TRX_ID');
 
-    // Exam Pass uses authoritative examDate config price (650)
+    // Exam Pass uses authoritative examDate config price (699)
     const examPassRes = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/payments/create', {
         method: 'POST',
@@ -586,7 +586,7 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite', async () => {
       env
     );
     assert.equal(examPassRes.status, 200);
-    assert.equal(((await examPassRes.json()) as { paymentRequest: { amount: number } }).paymentRequest.amount, 650);
+    assert.equal(((await examPassRes.json()) as { paymentRequest: { amount: number } }).paymentRequest.amount, 699);
 
     // /api/payments/my isolates strictly to caller UID
     const myS1 = await handler(
@@ -1089,12 +1089,12 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite', async () => {
     assert.equal(blockedFreeExamRes.status, 403);
     assert.equal(((await blockedFreeExamRes.json()) as { error: string }).error, 'SUBSCRIPTION_REQUIRED');
 
-    // Second subscribed student takes exam_free_01 and gets 0 correct, 5 wrong -> preserves negative score (-1.25)!
+    // Second subscribed student takes paid mock exam_paid_02 and gets 0 correct, 5 wrong -> preserves negative score (-1.25)!
     const startPro2Res = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/exams/start', {
         method: 'POST',
         headers: { Authorization: `Bearer ${proStudentToken2}`, 'X-Session-Id': proSess2, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ examId: 'exam_free_01' })
+        body: JSON.stringify({ examId: 'exam_paid_02' })
       }),
       env
     );

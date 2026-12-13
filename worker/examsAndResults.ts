@@ -1,4 +1,5 @@
 import { INITIAL_SUBJECTS } from '../src/data/mockData.ts';
+import { INITIAL_EXAMS, SUBJECT_PRACTICE_TESTS } from '../src/data/initialExams.ts';
 import type {
   Exam,
   ExamAttempt,
@@ -12,8 +13,7 @@ import { toPublicLeaderboardEntry } from '../src/utils/leaderboardProjection.ts'
 import {
   getPackageAccessDenialMessage,
   getSubjectAccessDenialMessage,
-  hasPackageCapability,
-  isSubjectAccessible
+  hasExamLaunchAccess
 } from '../src/utils/packageAccess.ts';
 import {
   authenticateFirebaseRequest,
@@ -22,24 +22,34 @@ import {
 } from './firebaseAuth.ts';
 import {
   acquireDesignatedModelTestLockD1,
+  acquireTrialExamReservationD1,
   commitExamSubmissionD1,
   consumeRateLimitD1,
   getDesignatedModelTestLockD1,
   getExamAttemptD1,
+  getTrialModelTestStatusD1,
   hasCompletedDesignatedExamResultD1,
   insertExamAttemptD1,
   isUniqueConstraintError,
   listExamResultsByUserD1,
+  listExamsFromCacheD1,
   listLeaderboardEntriesD1,
+  listTrialExamReservationsForUserD1,
   markDesignatedAttemptTimedOutD1,
+  markTrialExamReservationStatusD1,
   releaseDesignatedModelTestLockD1,
+  releaseTrialExamReservationD1,
   resolveUserPackageAccessKeyless,
   updateExamAttemptProgressD1,
   validateAndTouchSessionD1,
   type RateLimitResult,
   type StoredExamAttempt
 } from './d1Store.ts';
-import { isDesignatedFixedModelTest } from '../src/lib/fullMockSelection.ts';
+import {
+  isDemoFullMockExam,
+  isDesignatedFixedModelTest,
+  isLeaderboardEligibleExam
+} from '../src/lib/fullMockSelection.ts';
 import {
   ensureSanitizedQuestionsSyncedD1,
   getAuthoritativeQuestionKeys,
@@ -168,7 +178,7 @@ export async function handleExamsAndResultsRoutes(
       }
     }
 
-    const [fsDocs, d1Entries] = await Promise.all([
+    const [fsDocs, d1Entries, cachedExams, fsExams] = await Promise.all([
       ownerClient
         ? (examId && examId !== 'all'
             ? ownerClient.runQuery<Record<string, unknown>>({
@@ -182,15 +192,48 @@ export async function handleExamsAndResultsRoutes(
               })
           ).catch(() => [] as Array<Record<string, unknown> & { id: string }>)
         : Promise.resolve([] as Array<Record<string, unknown> & { id: string }>),
-      listLeaderboardEntriesD1(db, examId)
+      listLeaderboardEntriesD1(db, examId),
+      listExamsFromCacheD1(db).catch(() => [] as Exam[]),
+      firestoreClient
+        .listDocuments<Record<string, unknown>>('exams', { pageSize: 200, maxPages: 3 })
+        .catch(() => [] as Array<Record<string, unknown> & { id: string }>)
     ]);
+
+    const examMap = new Map<string, Exam>();
+    for (const s of [...INITIAL_EXAMS, ...SUBJECT_PRACTICE_TESTS]) {
+      examMap.set(s.id, s);
+    }
+    for (const c of cachedExams) {
+      examMap.set(c.id, c);
+    }
+    for (const f of fsExams) {
+      examMap.set(f.id, { ...(f as unknown as Exam), id: f.id });
+    }
+
+    const isEligibleEntry = (entry: LeaderboardEntry): boolean => {
+      const eId = String(entry.examId || '').trim();
+      if (!eId) return false;
+      const resolvedExam = examMap.get(eId);
+      if (resolvedExam) {
+        if (resolvedExam.type !== 'full_mock' || isDemoFullMockExam(resolvedExam)) return false;
+        if (!resolvedExam.isDeleted && (resolvedExam.published === false || resolvedExam.isActive === false)) {
+          return false;
+        }
+        return true;
+      }
+      if (eId.startsWith('sub_test_') || eId.includes('demo') || eId.startsWith('custom_')) {
+        return false;
+      }
+      return true;
+    };
 
     const mergedMap = new Map<string, LeaderboardEntry>();
     for (const d of fsDocs) {
       const entry = d as unknown as LeaderboardEntry;
-      if (entry?.id) mergedMap.set(entry.id, entry);
+      if (entry?.id && isEligibleEntry(entry)) mergedMap.set(entry.id, entry);
     }
     for (const d1Entry of d1Entries) {
+      if (!d1Entry?.id || !isEligibleEntry(d1Entry)) continue;
       const existing = mergedMap.get(d1Entry.id);
       if (
         !existing ||
@@ -201,7 +244,22 @@ export async function handleExamsAndResultsRoutes(
       }
     }
 
-    const entries = Array.from(mergedMap.values());
+    // Deduplicate per (userId, examId) keeping highest score / earliest time
+    const dedupMap = new Map<string, LeaderboardEntry>();
+    for (const entry of mergedMap.values()) {
+      const dedupKey = `${entry.userId || entry.id}__${entry.examId}`;
+      const prev = dedupMap.get(dedupKey);
+      if (
+        !prev ||
+        Number(entry.score ?? 0) > Number(prev.score ?? 0) ||
+        (Number(entry.score ?? 0) === Number(prev.score ?? 0) &&
+          Number(entry.timeSpentSeconds ?? 0) < Number(prev.timeSpentSeconds ?? 0))
+      ) {
+        dedupMap.set(dedupKey, entry);
+      }
+    }
+
+    const entries = Array.from(dedupMap.values());
     entries.sort(
       (a, b) =>
         Number(b.score ?? 0) - Number(a.score ?? 0) ||
@@ -290,6 +348,8 @@ export async function handleExamsAndResultsRoutes(
         'অননুমোদিত: অ্যাডমিন ছাড়া কেউ কাস্টম টেস্ট নিতে পারবেন না।'
       );
     }
+    let isTrialControlledForStudent = false;
+    let studentTrialStatus: Awaited<ReturnType<typeof getTrialModelTestStatusD1>> | null = null;
     if (!isOwner) {
       const { access, subCheck } = await resolveUserPackageAccessKeyless(
         db,
@@ -298,20 +358,32 @@ export async function handleExamsAndResultsRoutes(
         env,
         nowMs
       );
-      if (!hasPackageCapability(access, 'fullMock')) {
+      studentTrialStatus = access.isTrialAccess
+        ? await getTrialModelTestStatusD1(db, authUser.uid, userClient)
+        : null;
+      const launchCheck = hasExamLaunchAccess(access, exam, studentTrialStatus);
+      if (!launchCheck.allowed) {
+        if (launchCheck.reason === 'SUBJECT_LOCKED_IN_FREE_TOUR' && exam.subjectId) {
+          throw new WorkerHttpError(
+            403,
+            'SUBJECT_LOCKED_IN_FREE_TOUR',
+            getSubjectAccessDenialMessage(exam.subjectId, 'bn', Boolean(access.isTrialAccess))
+          );
+        }
+        if (launchCheck.reason === 'TRIAL_MODEL_TEST_LIMIT_REACHED') {
+          throw new WorkerHttpError(
+            403,
+            'TRIAL_MODEL_TEST_LIMIT_REACHED',
+            'ফ্রি ট্রায়ালে সর্বোচ্চ ৩টি মডেল টেস্টে অংশগ্রহণের সীমা পূর্ণ হয়েছে। সব মডেল টেস্ট আনলক করতে সাবস্ক্রিপশন নিন।'
+          );
+        }
         throw new WorkerHttpError(
           403,
           'SUBSCRIPTION_REQUIRED',
           getPackageAccessDenialMessage('fullMock', 'bn', subCheck.active)
         );
       }
-      if (exam.type === 'subject_test' && exam.subjectId && !isSubjectAccessible(access, exam.subjectId)) {
-        throw new WorkerHttpError(
-          403,
-          'SUBJECT_LOCKED_IN_FREE_TOUR',
-          getSubjectAccessDenialMessage(exam.subjectId, 'bn', Boolean(access.isTrialAccess))
-        );
-      }
+      isTrialControlledForStudent = Boolean(access.isTrialAccess) && exam.type === 'full_mock';
     }
     if ((exam.isActive === false || exam.published === false) && !isOwner) {
       throw new WorkerHttpError(
@@ -438,6 +510,58 @@ export async function handleExamsAndResultsRoutes(
       }
     }
 
+    if (isTrialControlledForStudent && !isDesignatedLockedForStudent) {
+      const trialReservations = await listTrialExamReservationsForUserD1(db, authUser.uid);
+      const existingTrialRes = trialReservations.find(r => r.examId === exam.id);
+      if (existingTrialRes) {
+        if (existingTrialRes.status !== 'in_progress') {
+          throw new WorkerHttpError(
+            409,
+            'MODEL_TEST_ALREADY_ATTEMPTED',
+            'ফ্রি ট্রায়াল চলাকালীন একই মডেল টেস্টে পুনরায় অংশগ্রহণ করা যায় না।'
+          );
+        }
+        const existingAttempt = await getExamAttemptD1(db, existingTrialRes.attemptId);
+        if (existingAttempt && existingAttempt.status === 'in_progress') {
+          const existingDeadlineMs = Date.parse(existingAttempt.deadlineTime);
+          if (Number.isFinite(existingDeadlineMs) && existingDeadlineMs <= nowMs) {
+            await markTrialExamReservationStatusD1(db, {
+              userId: authUser.uid,
+              examId: exam.id,
+              status: 'timed_out',
+              nowIso
+            });
+            throw new WorkerHttpError(
+              409,
+              'MODEL_TEST_ALREADY_ATTEMPTED',
+              'এই ট্রায়াল মডেল টেস্টটির সময় ইতিমধ্যে শেষ হয়ে গেছে।'
+            );
+          }
+          const resumedQuestions = await loadSanitizedQuestionsForExam(
+            existingAttempt.resolvedQuestionIds
+          );
+          const resumedQuestionIds = resumedQuestions.map(q => q.id);
+          const { resolvedQuestionIds: _internalIds, ...publicExistingAttempt } = existingAttempt;
+          return {
+            status: 200,
+            payload: {
+              success: true,
+              resumed: true,
+              attempt: publicExistingAttempt,
+              exam: {
+                ...exam,
+                questionIds: resumedQuestionIds
+              },
+              questions: resumedQuestions,
+              durationMinutes,
+              deadlineTime: existingAttempt.deadlineTime
+            },
+            headers: rlHeaders
+          };
+        }
+      }
+    }
+
     const examQuestions = await loadSanitizedQuestionsForExam();
     const resolvedQuestionIds = examQuestions.map(q => q.id);
     const deadlineIso = new Date(nowMs + durationMinutes * 60 * 1000).toISOString();
@@ -485,11 +609,47 @@ export async function handleExamsAndResultsRoutes(
       acquiredDesignatedLock = true;
     }
 
+    let acquiredTrialReservation = false;
+    if (isTrialControlledForStudent) {
+      const trialRes = await acquireTrialExamReservationD1(db, {
+        userId: authUser.uid,
+        examId: exam.id,
+        attemptId: attempt.id,
+        maxAttempts: studentTrialStatus?.maxAttempts ?? 3,
+        nowIso
+      });
+      if (!trialRes.acquired) {
+        if (acquiredDesignatedLock) {
+          await releaseDesignatedModelTestLockD1(db, authUser.uid, exam.id, attempt.id).catch(
+            () => undefined
+          );
+        }
+        if (trialRes.reason === 'LIMIT_REACHED') {
+          throw new WorkerHttpError(
+            403,
+            'TRIAL_MODEL_TEST_LIMIT_REACHED',
+            'ফ্রি ট্রায়ালে সর্বোচ্চ ৩টি মডেল টেস্টে অংশগ্রহণের সীমা পূর্ণ হয়েছে। সব মডেল টেস্ট আনলক করতে সাবস্ক্রিপশন নিন।'
+          );
+        }
+        throw new WorkerHttpError(
+          409,
+          'MODEL_TEST_ALREADY_ATTEMPTED',
+          'ফ্রি ট্রায়াল চলাকালীন একই মডেল টেস্টে পুনরায় অংশগ্রহণ করা যায় না।'
+        );
+      }
+      acquiredTrialReservation = true;
+    }
+
     try {
       await insertExamAttemptD1(db, attempt, auditEntry);
     } catch (err) {
       if (acquiredDesignatedLock) {
         await releaseDesignatedModelTestLockD1(db, authUser.uid, exam.id, attempt.id).catch(
+          () => undefined
+        );
+      }
+      if (acquiredTrialReservation) {
+        await releaseTrialExamReservationD1(db, authUser.uid, exam.id, attempt.id).catch(
           () => undefined
         );
       }
@@ -876,12 +1036,20 @@ export async function handleExamsAndResultsRoutes(
       answers: sanitizedAnswers
     };
 
+    const leaderboardEligible = isLeaderboardEligibleExam(exam);
+
     try {
       await commitExamSubmissionD1(db, {
         attempt: updatedAttempt,
         result: newResult,
-        leaderboardEntry,
+        leaderboardEntry: leaderboardEligible ? leaderboardEntry : null,
         auditEntry
+      });
+      await markTrialExamReservationStatusD1(db, {
+        userId: uid,
+        examId: exam.id,
+        status: nextAttemptStatus,
+        nowIso
       });
     } catch (err) {
       if (isUniqueConstraintError(err)) {
@@ -895,7 +1063,7 @@ export async function handleExamsAndResultsRoutes(
       payload: {
         success: true,
         result: newResult,
-        leaderboardEntry
+        leaderboardEntry: leaderboardEligible ? leaderboardEntry : null
       },
       headers: rlHeaders
     };
