@@ -651,19 +651,19 @@ describe('Phase 4.6 Targeted Bug Fixes & Regression Suite', () => {
   test('Task 3: Manual question creation defaults isDemoSample to false and stays excluded from demo pool', async () => {
     // 1. Verify AdminPanel payload helper default vs explicit demo selection
     const paidInput = buildManualQuestionInput({
-      subjectId: 'sub_cpc',
+      subjectId: 'sub_crpc',
       questionBn: 'পেইড প্রশ্ন ১',
       optionsBn: ['ক', 'খ', 'গ', 'ঘ'],
       correctOptionIndex: 1,
       explanationBn: 'ব্যাখ্যা',
-      legalReference: 'CPC Sec 151',
+      legalReference: 'CrPC Sec 144',
       difficulty: 'medium',
       status: 'published'
     });
     assert.equal(paidInput.isDemoSample, false);
 
     const demoInput = buildManualQuestionInput({
-      subjectId: 'sub_cpc',
+      subjectId: 'sub_crpc',
       questionBn: 'ডেমো প্রশ্ন ১',
       optionsBn: ['ক', 'খ', 'গ', 'ঘ'],
       correctOptionIndex: 0,
@@ -761,17 +761,17 @@ describe('Phase 4.6 Targeted Bug Fixes & Regression Suite', () => {
     );
     const { sessionId } = (await sessRes.json()) as { sessionId: string };
 
-    // demoOnly query param must NOT bypass subscription gating for unsubscribed students
+    // demoOnly query param must NOT bypass locked-subject gating for free students (sub_crpc stays 403)
     const demoPoolRes = await handler(
-      new Request('https://worker.test/api/questions?demoOnly=true', {
+      new Request('https://worker.test/api/questions?subjectId=sub_crpc&demoOnly=true', {
         headers: { Authorization: `Bearer ${studentToken}`, 'X-Session-Id': sessionId }
       }),
       env
     );
     assert.equal(demoPoolRes.status, 403);
-    assert.equal(((await demoPoolRes.json()) as { error: string }).error, 'SUBSCRIPTION_REQUIRED');
+    assert.equal(((await demoPoolRes.json()) as { error: string }).error, 'SUBJECT_LOCKED_IN_FREE_TOUR');
 
-    // Unsubscribed student cannot practice paid OR demo-flagged manual question (zero demo bypass)
+    // Free student cannot practice paid OR demo-flagged manual question on locked subjects (zero demo bypass)
     const paidPracticeRes = await handler(
       new Request('https://worker.test/api/practice/check', {
         method: 'POST',
@@ -785,6 +785,7 @@ describe('Phase 4.6 Targeted Bug Fixes & Regression Suite', () => {
       env
     );
     assert.equal(paidPracticeRes.status, 403);
+    assert.equal(((await paidPracticeRes.json()) as { error: string }).error, 'SUBJECT_LOCKED_IN_FREE_TOUR');
 
     const demoPracticeRes = await handler(
       new Request('https://worker.test/api/practice/check', {
@@ -800,7 +801,7 @@ describe('Phase 4.6 Targeted Bug Fixes & Regression Suite', () => {
     );
     assert.equal(demoPracticeRes.status, 403);
     const demoPracticeBody = (await demoPracticeRes.json()) as { error: string };
-    assert.equal(demoPracticeBody.error, 'SUBSCRIPTION_REQUIRED');
+    assert.equal(demoPracticeBody.error, 'SUBJECT_LOCKED_IN_FREE_TOUR');
   });
 
   // =========================================================================

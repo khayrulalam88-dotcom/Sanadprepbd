@@ -577,7 +577,14 @@ describe('Mobile UI, Notification Bell, Back Navigation & 7-Subject Timed Exam R
     assert.equal(subjectsViewSrc.includes('টাইমড পরীক্ষা'), false);
     assert.ok(subjectsViewSrc.includes('startPreviousYearPractice'));
 
-    assert.ok(landingPageSrc.includes('startSubjectPractice'));
+    const mcqDashboardSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/McqDashboardView.tsx'),
+      'utf-8'
+    );
+    assert.ok(mcqDashboardSrc.includes('startSubjectPractice'));
+    assert.ok(landingPageSrc.includes('MCQ Model Test & Practice'));
+    assert.ok(landingPageSrc.includes('Written'));
+    assert.ok(landingPageSrc.includes('Viva'));
     assert.equal(landingPageSrc.includes('findSubjectTimedExam'), false);
     assert.equal(landingPageSrc.includes('টাইমড পরীক্ষা'), false);
 

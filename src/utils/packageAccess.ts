@@ -233,6 +233,7 @@ function resolveAccessProfileForPackage(params: {
 
 export function evaluatePackageAccess(params: {
   isOwner?: boolean;
+  isAuthenticated?: boolean;
   activeSubscription?: Pick<UserSubscription, 'packageId' | 'status' | 'expiresAt'> | null;
   activePackageId?: string | null;
   packageObj?: Pick<SubscriptionPackage, 'id' | 'accessLevel'> | null;
@@ -296,27 +297,27 @@ export function evaluatePackageAccess(params: {
     }
   }
 
-  // Active 72-hour universal free trial (strictly 2 core subjects: CPC & Specific Relief Act)
-  if (isFreeTrialActive(params.freeTrial, nowMs)) {
-    return {
-      hasActiveAccess: true,
-      isOwner: false,
-      isTrialAccess: true,
-      isComplimentaryAccess: false,
-      accessSource: 'free_trial',
-      packageId: FREE_TRIAL_PACKAGE_ID,
-      accessLevel: 'free_trial',
-      allowedSubjectIds: [...FREE_TOUR_ALLOWED_SUBJECT_IDS],
-      fullMock: false,
-      questionBank: true,
-      subjectPractice: true,
-      pyqPractice: true,
-      favourites: true
-    };
+  // Unauthenticated guest visitors have no active student session access
+  if (params.isAuthenticated === false) {
+    return { ...EMPTY_ACCESS };
   }
 
-  // Free / expired / unknown package -> fail closed
-  return { ...EMPTY_ACCESS };
+  // Permanent Free Student Tier (no 72h expiry): CPC & Specific Relief Act (SRA) + 3 Free Model Tests
+  return {
+    hasActiveAccess: true,
+    isOwner: false,
+    isTrialAccess: true,
+    isComplimentaryAccess: false,
+    accessSource: 'free',
+    packageId: FREE_TRIAL_PACKAGE_ID,
+    accessLevel: 'free',
+    allowedSubjectIds: [...FREE_TOUR_ALLOWED_SUBJECT_IDS],
+    fullMock: false,
+    questionBank: true,
+    subjectPractice: true,
+    pyqPractice: true,
+    favourites: true
+  };
 }
 
 export function hasPackageCapability(
@@ -374,7 +375,7 @@ export function hasExamLaunchAccess(
     return { allowed: true };
   }
 
-  // Active 72-hour Free Trial: ONLY Admin-selected published active regular Model Tests (up to 3)
+  // Free Student Tier (no time expiry): first 3 Model Tests are free anytime
   if (access.isTrialAccess) {
     if (exam.type !== 'full_mock') {
       return { allowed: false, reason: 'SUBSCRIPTION_REQUIRED' };
@@ -382,7 +383,10 @@ export function hasExamLaunchAccess(
     if (trialStatus?.inProgressExamId === exam.id) {
       return { allowed: true };
     }
-    if (!isTrialModelTestUnlocked(exam.id, trialStatus)) {
+    const selectedIds = Array.isArray(trialStatus?.selectedExamIds)
+      ? trialStatus!.selectedExamIds.filter(Boolean)
+      : [];
+    if (selectedIds.length > 0 && !isTrialModelTestUnlocked(exam.id, trialStatus)) {
       return { allowed: false, reason: 'SUBSCRIPTION_REQUIRED' };
     }
     const alreadyAttempted = Array.isArray(trialStatus?.attemptedExamIds)
@@ -428,8 +432,8 @@ export function getSubjectAccessDenialMessage(
 ): string {
   if (isTrialActive) {
     return language === 'bn'
-      ? '৩ দিনের ফ্রি অ্যাপ ট্যুরে শুধুমাত্র দেওয়ানি কার্যবিধি (CPC) এবং সুনির্দিষ্ট প্রতিকার আইন (SRA) আনলক রয়েছে। বাকি ৫টি বিষয় ও সম্পূর্ণ ৭টি বিষয়ের অনুশীলন আনলক করতে পেইড সাবস্ক্রিপশন গ্রহণ করুন।'
-      : 'During the 3-day Free App Tour, only Code of Civil Procedure (CPC) and Specific Relief Act (SRA) are unlocked. Upgrade to a paid subscription to unlock all 7 Bar Council subjects.';
+      ? 'ফ্রি অ্যাকাউন্টে দেওয়ানি কার্যবিধি (CPC) এবং সুনির্দিষ্ট প্রতিকার আইন (SRA) স্থায়ীভাবে আনলক রয়েছে। এই বিষয়সহ সকল ৭টি বিষয় আনলক করতে পেইড সাবস্ক্রিপশন গ্রহণ করুন।'
+      : 'Free accounts permanently unlock Code of Civil Procedure (CPC) and Specific Relief Act (SRA). Upgrade to a paid subscription to unlock all 7 Bar Council subjects.';
   }
   return getPackageAccessDenialMessage('subjectPractice', language, false);
 }

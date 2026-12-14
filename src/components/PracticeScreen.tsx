@@ -410,7 +410,7 @@ export const PracticeScreen: React.FC = () => {
             <Lock className="w-6 h-6" />
           </div>
           <h3 className="text-lg font-black text-[#102A43] dark:text-white">
-            {t('ফ্রি অ্যাপ ট্যুরে এই বিষয়টি লক করা আছে', 'This Subject is Locked in Free App Tour')}
+            {t('ফ্রি অ্যাকাউন্টে এই বিষয়টি লক করা আছে', 'This Subject Requires a Paid Subscription')}
           </h3>
           <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 max-w-xl mx-auto">
             {getSubjectAccessDenialMessage(activeSubject.id, language, Boolean(packageAccess.isTrialAccess))}

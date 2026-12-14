@@ -495,7 +495,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
                 >
                   <option value="all">
                     {packageAccess.isTrialAccess
-                      ? t('ফ্রি ট্যুর বিষয়সমূহ (CPC ও SRA)', 'Free Tour Subjects (CPC & SRA)')
+                      ? t('ফ্রি বিষয়সমূহ (CPC ও SRA)', 'Free Subjects (CPC & SRA)')
                       : `${t('সকল ৭টি আইন বিষয়', 'All 7 Statutory Subjects')} (${meta?.totalPublished ?? 0})`}
                   </option>
                   {subjects.map(sub => {

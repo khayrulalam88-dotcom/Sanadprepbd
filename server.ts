@@ -1060,7 +1060,7 @@ export function createSanadPrepApp(options?: {
             if (launchCheck.reason === 'TRIAL_MODEL_TEST_LIMIT_REACHED') {
               return res.status(403).json({
                 error: 'TRIAL_MODEL_TEST_LIMIT_REACHED',
-                message: `৭২ ঘণ্টার ফ্রি ট্রায়ালে আপনি সর্বোচ্চ ${trialStatus.maxAttempts}টি মডেল টেস্টে অংশগ্রহণের সীমা পূর্ণ করেছেন। পূর্ণ অ্যাক্সেস পেতে প্যাকেজ গ্রহণ করুন।`
+                message: `ফ্রি অ্যাকাউন্টে সর্বোচ্চ ${trialStatus.maxAttempts}টি মডেল টেস্টে অংশগ্রহণের সীমা পূর্ণ হয়েছে। পরবর্তী মডেল টেস্ট আনলক করতে পেইড সাবস্ক্রিপশন গ্রহণ করুন।`
               });
             }
             return res.status(403).json({
@@ -5640,7 +5640,7 @@ export function createSanadPrepApp(options?: {
           if (launchCheck.reason === 'TRIAL_MODEL_TEST_LIMIT_REACHED') {
             return res.status(403).json({
               error: 'TRIAL_MODEL_TEST_LIMIT_REACHED',
-              message: `৭২ ঘণ্টার ফ্রি ট্রায়ালে আপনি সর্বোচ্চ ${trialStatus.maxAttempts}টি মডেল টেস্টে অংশগ্রহণের সীমা পূর্ণ করেছেন। পূর্ণ অ্যাক্সেস পেতে প্যাকেজ গ্রহণ করুন।`
+              message: `ফ্রি অ্যাকাউন্টে সর্বোচ্চ ${trialStatus.maxAttempts}টি মডেল টেস্টে অংশগ্রহণের সীমা পূর্ণ হয়েছে। পরবর্তী মডেল টেস্ট আনলক করতে পেইড সাবস্ক্রিপশন গ্রহণ করুন।`
             });
           }
           return res.status(403).json({
@@ -5753,12 +5753,12 @@ export function createSanadPrepApp(options?: {
           } else if (reservation.outcome === 'limit_reached') {
             return res.status(403).json({
               error: 'TRIAL_MODEL_TEST_LIMIT_REACHED',
-              message: `৭২ ঘণ্টার ফ্রি ট্রায়ালে আপনি সর্বোচ্চ ${trialMaxAttempts}টি মডেল টেস্টে অংশগ্রহণের সীমা পূর্ণ করেছেন।`
+              message: `ফ্রি অ্যাকাউন্টে সর্বোচ্চ ${trialMaxAttempts}টি মডেল টেস্টে অংশগ্রহণের সীমা পূর্ণ হয়েছে। পরবর্তী মডেল টেস্ট আনলক করতে পেইড সাবস্ক্রিপশন গ্রহণ করুন।`
             });
           } else if (reservation.outcome === 'already_used_this_exam') {
             return res.status(409).json({
               error: 'MODEL_TEST_ALREADY_ATTEMPTED',
-              message: 'এই মডেল টেস্টটি ফ্রি ট্রায়ালে আপনি ইতিমধ্যে একবার দিয়েছেন।'
+              message: 'এই মডেল টেস্টটি ফ্রি কোটায় আপনি ইতিমধ্যে একবার দিয়েছেন।'
             });
           }
           acquiredTrialReservation = reservation.outcome === 'acquired';
@@ -6021,12 +6021,12 @@ export function createSanadPrepApp(options?: {
           } else if (reservation.outcome === 'limit_reached') {
             return res.status(403).json({
               error: 'TRIAL_MODEL_TEST_LIMIT_REACHED',
-              message: `৭২ ঘণ্টার ফ্রি ট্রায়ালে আপনি সর্বোচ্চ ${trialMaxAttempts}টি মডেল টেস্টে অংশগ্রহণের সীমা পূর্ণ করেছেন।`
+              message: `ফ্রি অ্যাকাউন্টে সর্বোচ্চ ${trialMaxAttempts}টি মডেল টেস্টে অংশগ্রহণের সীমা পূর্ণ হয়েছে। পরবর্তী মডেল টেস্ট আনলক করতে পেইড সাবস্ক্রিপশন গ্রহণ করুন।`
             });
           } else if (reservation.outcome === 'already_used_this_exam') {
             return res.status(409).json({
               error: 'MODEL_TEST_ALREADY_ATTEMPTED',
-              message: 'এই মডেল টেস্টটি ফ্রি ট্রায়ালে আপনি ইতিমধ্যে একবার দিয়েছেন।'
+              message: 'এই মডেল টেস্টটি ফ্রি কোটায় আপনি ইতিমধ্যে একবার দিয়েছেন।'
             });
           }
         }

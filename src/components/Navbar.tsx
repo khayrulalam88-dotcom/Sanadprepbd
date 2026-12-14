@@ -197,48 +197,53 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenPortalDrawer }) => {
 
             <button
               type="button"
-              onClick={() => setActiveScreen('subjects')}
+              onClick={() => setActiveScreen('mcq_dashboard')}
               className={`px-3 py-2 rounded-xl text-xs lg:text-sm font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                activeScreen === 'mcq_dashboard' ||
                 activeScreen === 'subjects' ||
                 activeScreen === 'practice' ||
-                activeScreen === 'previous_year_practice'
-                  ? 'bg-[#102A43] dark:bg-slate-800 text-white dark:text-[#D4AF37] shadow-xs'
-                  : 'text-slate-700 dark:text-slate-200 hover:text-[#102A43] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
-            >
-              <Layers className="w-4 h-4 shrink-0" />
-              <span>{t('অনুশীলন', 'Practice')}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveScreen('tests')}
-              className={`px-3 py-2 rounded-xl text-xs lg:text-sm font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                activeScreen === 'previous_year_practice' ||
                 activeScreen === 'tests' ||
-                activeScreen === 'exam'
+                activeScreen === 'exam' ||
+                activeScreen === 'history' ||
+                activeScreen === 'result'
                   ? 'bg-[#102A43] dark:bg-slate-800 text-white dark:text-[#D4AF37] shadow-xs'
                   : 'text-slate-700 dark:text-slate-200 hover:text-[#102A43] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
               <ClipboardCheck className="w-4 h-4 shrink-0" />
-              <span>{t('পরীক্ষা', 'Exams')}</span>
+              <span>{t('MCQ', 'MCQ')}</span>
             </button>
 
             <button
               type="button"
-              onClick={() => setActiveScreen('study_materials')}
+              onClick={() => setActiveScreen('written_dashboard')}
               className={`px-3 py-2 rounded-xl text-xs lg:text-sm font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                activeScreen === 'written_dashboard' ||
                 activeScreen === 'study_materials' ||
                 activeScreen === 'drafting' ||
                 activeScreen === 'problem_solution' ||
                 activeScreen === 'written_mode' ||
-                activeScreen === 'viva_mode'
+                activeScreen === 'syllabus_progress'
                   ? 'bg-[#102A43] dark:bg-slate-800 text-white dark:text-[#D4AF37] shadow-xs'
                   : 'text-slate-700 dark:text-slate-200 hover:text-[#102A43] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
               <BookMarked className="w-4 h-4 shrink-0" />
-              <span>{t('পাঠ্যসামগ্রী', 'Materials')}</span>
+              <span>{t('লিখিত', 'Written')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveScreen('viva_mode')}
+              className={`px-3 py-2 rounded-xl text-xs lg:text-sm font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                activeScreen === 'viva_mode'
+                  ? 'bg-[#102A43] dark:bg-slate-800 text-white dark:text-[#D4AF37] shadow-xs'
+                  : 'text-slate-700 dark:text-slate-200 hover:text-[#102A43] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Layers className="w-4 h-4 shrink-0" />
+              <span>{t('ভাইভা', 'Viva')}</span>
             </button>
 
             {/* Admin-only Navigation */}

@@ -287,6 +287,8 @@ interface AppContextType {
     screen: AppScreen | ((prev: AppScreen) => AppScreen),
     options?: { replaceHistory?: boolean }
   ) => void;
+  studyMaterialCategory: 'dhara' | 'question_answer' | 'drafting' | 'problem_solution';
+  setStudyMaterialCategory: (category: 'dhara' | 'question_answer' | 'drafting' | 'problem_solution') => void;
   syncModalHistory: (id: string, isOpen: boolean, onClose: () => void) => void;
 
   // Exams & Custom Model Test
@@ -647,6 +649,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [syllabusProgress, setSyllabusProgress] = useState<SyllabusProgressDashboard | null>(null);
   const [syllabusLoading, setSyllabusLoading] = useState<boolean>(false);
   const [trialNowMs, setTrialNowMs] = useState<number>(() => Date.now());
+  const [studyMaterialCategory, setStudyMaterialCategory] = useState<
+    'dhara' | 'question_answer' | 'drafting' | 'problem_solution'
+  >('dhara');
 
   // Payment Settings (Configurable bKash & Nagad numbers)
   const [paymentSettings, setPaymentSettings] = useState<PaymentSettings>(() => {
@@ -2567,6 +2572,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     () =>
       evaluatePackageAccess({
         isOwner: isOwnerAuthenticated,
+        isAuthenticated: isLoggedIn,
         activeSubscription,
         activePackageId: currentUser.activePackageId,
         packageObj: activePackageObj,
@@ -3216,8 +3222,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           }
           if (launchCheck.reason === 'TRIAL_MODEL_TEST_LIMIT_REACHED') {
             const msg = language === 'bn'
-              ? `৭২ ঘণ্টার ফ্রি ট্রায়ালে সর্বোচ্চ ${trialModelTestStatus?.maxAttempts ?? 3}টি মডেল টেস্টের সীমা পূর্ণ হয়েছে। পূর্ণ অ্যাক্সেস পেতে প্যাকেজ গ্রহণ করুন।`
-              : `You have reached the 3-attempt Model Test limit for the 72-hour Free Trial. Upgrade to unlock unlimited tests.`;
+              ? `ফ্রি অ্যাকাউন্টে সর্বোচ্চ ${trialModelTestStatus?.maxAttempts ?? 3}টি মডেল টেস্টের সীমা পূর্ণ হয়েছে। পরবর্তী মডেল টেস্ট আনলক করতে পেইড সাবস্ক্রিপশন গ্রহণ করুন।`
+              : `You have completed all ${trialModelTestStatus?.maxAttempts ?? 3} free Model Tests. Please upgrade to a paid subscription to unlock all Model Tests.`;
             setExamLaunchError(msg);
             openSubscriptionModal(packages[0]?.id);
             return { success: false, reason: msg };
@@ -4670,6 +4676,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         recoverSession,
         activeScreen,
         setActiveScreen,
+        studyMaterialCategory,
+        setStudyMaterialCategory,
         syncModalHistory,
         activeAttempt,
         refreshSessionSubscription,

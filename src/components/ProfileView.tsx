@@ -3,7 +3,6 @@ import {
   Award,
   BookOpen,
   Check,
-  Clock,
   Copy,
   CreditCard,
   Crown,
@@ -27,7 +26,6 @@ import {
 import { useApp } from '../context/AppContext';
 import {
   formatBarCouncilExamDateDhaka,
-  formatFreeTrialRemainingDhaka,
   formatModelTestScheduledDateDhaka
 } from '../lib/dateTimeDhaka';
 import type { ThemeMode } from '../types';
@@ -46,7 +44,6 @@ export const ProfileView: React.FC = () => {
     packageAccess,
     activeSubscription,
     complimentaryAccess,
-    freeTrial,
     trialModelTestStatus,
     profileAggregate,
     syllabusProgress,
@@ -62,7 +59,6 @@ export const ProfileView: React.FC = () => {
     setActiveScreen
   } = useApp();
 
-  const [trialNowMs, setTrialNowMs] = useState<number>(() => Date.now());
   const [copiedId, setCopiedId] = useState<boolean>(false);
   const [editing, setEditing] = useState<boolean>(false);
   const [editName, setEditName] = useState<string>(currentUser.name || '');
@@ -94,18 +90,6 @@ export const ProfileView: React.FC = () => {
   const isComplimentaryActive =
     !hasPaidSubscription &&
     Boolean(packageAccess.isComplimentaryAccess && complimentaryAccess && compDaysRemaining > 0);
-  const isTrialActive =
-    !hasPaidSubscription && !isComplimentaryActive && Boolean(packageAccess.isTrialAccess && freeTrial?.expiresAt);
-  const isTrialExpired =
-    !hasPaidSubscription && !isComplimentaryActive && !isTrialActive && freeTrial?.status === 'expired';
-
-  useEffect(() => {
-    if (!isTrialActive) return;
-    const timer = window.setInterval(() => {
-      setTrialNowMs(Date.now());
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [isTrialActive]);
 
   const displayStudentId = profileAggregate?.studentId || currentUser.studentId || '';
   const displayName = profileAggregate?.name || currentUser.name;
@@ -361,7 +345,7 @@ export const ProfileView: React.FC = () => {
           </form>
         )}
 
-        {/* Access / Package / 72h Trial + Trial Model Tests Counter */}
+        {/* Access / Package / Free Model Tests Counter */}
         <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-xs font-bold text-[#102A43] dark:text-[#D4AF37]">
@@ -371,11 +355,7 @@ export const ProfileView: React.FC = () => {
                   ? `${language === 'bn' ? activeSubscription?.packageNameBn || 'প্রো সাবস্ক্রিপশন' : activeSubscription?.packageNameEn || 'Pro Subscription'}`
                   : isComplimentaryActive
                     ? t('কমপ্লিমেন্টারি এক্সেস সক্রিয় (Owner Granted)', 'Complimentary Access (Owner Granted)')
-                    : isTrialActive
-                      ? t('৭২ ঘণ্টার ফ্রি ট্রায়াল সক্রিয়', '72-Hour Free Trial Active')
-                      : isTrialExpired
-                        ? t('৭২ ঘণ্টার ফ্রি ট্রায়াল মেয়াদ উত্তীর্ণ', '72-Hour Free Trial Expired')
-                        : t('ফ্রি অ্যাকাউন্ট', 'Free Tier')}
+                    : t('ফ্রি অ্যাকাউন্ট (CPC ও SRA স্থায়ী ফ্রি)', 'Free Account (Permanent CPC & SRA)')}
               </span>
             </div>
             {hasPaidSubscription && activeSubscription?.expiresAt && (
@@ -397,28 +377,22 @@ export const ProfileView: React.FC = () => {
                 · <span className="font-mono">{compDaysRemaining} {t('দিন বাকি', 'days left')}</span>
               </p>
             )}
-            {isTrialActive && freeTrial?.expiresAt && (
-              <div className="text-xs text-emerald-700 dark:text-emerald-300 flex flex-wrap items-center gap-2 tabular-nums">
-                <span className="inline-flex items-center gap-1 font-mono font-bold">
-                  <Clock className="w-3.5 h-3.5" />
-                  <span>{formatFreeTrialRemainingDhaka(freeTrial.expiresAt, trialNowMs, language)}</span>
-                </span>
-                <span aria-hidden="true">·</span>
+            {!hasPaidSubscription && !isComplimentaryActive && (
+              <div className="text-xs text-teal-700 dark:text-teal-300 flex flex-wrap items-center gap-2 tabular-nums">
                 <span>
-                  {t('ট্রায়াল মডেল টেস্ট:', 'Trial Model Tests:')}{' '}
+                  {t('ফ্রি মডেল টেস্ট:', 'Free Model Tests:')}{' '}
                   <strong className="font-mono">
                     {effectiveTrialStatus?.attemptsUsed ?? 0}/{effectiveTrialStatus?.maxAttempts ?? 3}
                   </strong>
                 </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  {t(
+                    'অন্য ৫টি আইন ও ৪র্থ+ মডেল টেস্ট আনলক করতে পেইড পাস নিন।',
+                    'Upgrade to unlock all 7 acts & unlimited Model Tests.'
+                  )}
+                </span>
               </div>
-            )}
-            {isTrialExpired && (
-              <p className="text-xs text-amber-800 dark:text-amber-300">
-                {t(
-                  'আপনার ৭২ ঘণ্টার ফ্রি ট্রায়ালের মেয়াদ শেষ হয়েছে। পেইড পাসের মাধ্যমে সকল সুবিধা চালু রাখুন।',
-                  'Your 72-hour free trial has expired. Upgrade to a Pro pass to unlock full features.'
-                )}
-              </p>
             )}
           </div>
 

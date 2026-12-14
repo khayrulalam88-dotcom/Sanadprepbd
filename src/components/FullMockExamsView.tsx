@@ -61,11 +61,15 @@ export const FullMockExamsView: React.FC = () => {
     [exams]
   );
 
-  // Also capture any regular full mock exams selected by Owner Admin for 72h Trial access
+  // Free Student Model Tests: if Admin selected specific examIds, show those; otherwise show eligible active Model Tests
   const trialSelectedExams = useMemo(() => {
     if (!packageAccess.isTrialAccess || !trialModelTestStatus) return [];
-    const selectedSet = new Set(trialModelTestStatus.selectedExamIds || []);
-    return exams.filter(e => isGenuineActiveFullMock(e) && selectedSet.has(e.id));
+    const selectedIds = (trialModelTestStatus.selectedExamIds || []).filter(Boolean);
+    if (selectedIds.length > 0) {
+      const selectedSet = new Set(selectedIds);
+      return exams.filter(e => isGenuineActiveFullMock(e) && selectedSet.has(e.id));
+    }
+    return exams.filter(e => isGenuineActiveFullMock(e));
   }, [exams, packageAccess.isTrialAccess, trialModelTestStatus]);
 
   const eligibleResult = useMemo(() => {
@@ -78,7 +82,7 @@ export const FullMockExamsView: React.FC = () => {
 
   // Keep already-attempted designated tests visible so candidates can always review their result
   // even if the exam was later deactivated, while never allowing a retake on designated tests.
-  // For active 72h Trial users, show both Admin-selected Trial Model Tests and any already-taken tests.
+  // For Free students, show eligible Model Tests for their 3 free attempts plus any already-taken tests.
   const displayedExams = useMemo(() => {
     const byId = new Map(eligibleResult.exams.map(e => [e.id, e]));
     for (const exam of trialSelectedExams) {
@@ -124,11 +128,11 @@ export const FullMockExamsView: React.FC = () => {
         <div>
           <button
             type="button"
-            onClick={() => setActiveScreen('dashboard')}
+            onClick={() => setActiveScreen('mcq_dashboard')}
             className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-[#102A43] dark:hover:text-[#D4AF37] transition mb-2 cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>{t('ড্যাশবোর্ডে ফিরে যান', 'Back to Dashboard')}</span>
+            <span>{t('MCQ ড্যাশবোর্ডে ফিরে যান', 'Back to MCQ Hub')}</span>
           </button>
 
           <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-[#B48A1E] dark:text-[#D4AF37] uppercase tracking-wider">
@@ -151,17 +155,17 @@ export const FullMockExamsView: React.FC = () => {
         </div>
       </div>
 
-      {/* 72h Trial Model Test Quota Banner */}
+      {/* Free Student 3-Model-Test Quota Banner */}
       {packageAccess.isTrialAccess && (
         <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="space-y-0.5">
             <p className="font-black text-[#102A43] dark:text-[#D4AF37]">
-              {t('৭২ ঘণ্টার ফ্রি ট্রায়াল — মডেল টেস্ট কোটা', '72-Hour Free Trial — Model Test Allowance')}
+              {t('ফ্রি মডেল টেস্ট কোটা', 'Free Model Test Allowance')}
             </p>
             <p className="text-amber-900 dark:text-amber-200 tabular-nums">
               {t(
-                `ব্যবহৃত: ${trialModelTestStatus?.attemptsUsed ?? 0}/${trialModelTestStatus?.maxAttempts ?? 3} · অবশিষ্ট: ${trialModelTestStatus?.attemptsRemaining ?? 0}টি নির্বাচিত মডেল টেস্ট`,
-                `Used: ${trialModelTestStatus?.attemptsUsed ?? 0}/${trialModelTestStatus?.maxAttempts ?? 3} · Remaining: ${trialModelTestStatus?.attemptsRemaining ?? 0} admin-selected Model Tests`
+                `ব্যবহৃত: ${trialModelTestStatus?.attemptsUsed ?? 0}/${trialModelTestStatus?.maxAttempts ?? 3} · অবশিষ্ট: ${trialModelTestStatus?.attemptsRemaining ?? 0}টি ফ্রি মডেল টেস্ট — কোনো সময়ের সীমা নেই`,
+                `Used: ${trialModelTestStatus?.attemptsUsed ?? 0}/${trialModelTestStatus?.maxAttempts ?? 3} · Remaining: ${trialModelTestStatus?.attemptsRemaining ?? 0} free Model Tests — no time expiry`
               )}
             </p>
           </div>
@@ -274,7 +278,7 @@ export const FullMockExamsView: React.FC = () => {
                     <div className="flex items-center gap-2 font-bold">
                       <span className="uppercase tracking-wider text-[#102A43] dark:text-[#D4AF37] tabular-nums">
                         {isTrialSelected
-                          ? t('ট্রায়াল মডেল টেস্ট', 'Trial Model Test')
+                          ? t('ফ্রি মডেল টেস্ট', 'Free Model Test')
                           : t(`মডেল টেস্ট ০${idx + 1}`, `Model Test 0${idx + 1}`)}
                       </span>
                       <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>

@@ -6,6 +6,8 @@ export type ResolvedTheme = 'light' | 'dark';
 export type AppScreen =
   | 'landing'
   | 'dashboard'
+  | 'mcq_dashboard'
+  | 'written_dashboard'
   | 'exam'
   | 'practice'
   | 'previous_year_practice'

@@ -49,11 +49,18 @@ export const StudyMaterialsView: React.FC = () => {
     isLoggedIn,
     openAuthModal,
     resolvedTheme,
-    setActiveScreen
+    setActiveScreen,
+    studyMaterialCategory
   } = useApp();
 
   const [selectedSubjectId, setSelectedSubjectId] = useState<CanonicalSubjectId | 'all'>('all');
-  const [selectedCategory, setSelectedCategory] = useState<ContentCategoryKey>('dhara');
+  const [selectedCategory, setSelectedCategory] = useState<ContentCategoryKey>(studyMaterialCategory || 'dhara');
+
+  useEffect(() => {
+    if (studyMaterialCategory) {
+      setSelectedCategory(studyMaterialCategory);
+    }
+  }, [studyMaterialCategory]);
   const [selectedChapterId, setSelectedChapterId] = useState<string>('');
   const [selectedTopicId, setSelectedTopicId] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -567,6 +574,14 @@ export const StudyMaterialsView: React.FC = () => {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
+          <button
+            type="button"
+            onClick={() => setActiveScreen('written_dashboard')}
+            className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-[#102A43] dark:hover:text-[#D4AF37] transition mb-2 cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>{t('Written ড্যাশবোর্ডে ফিরে যান', 'Back to Written Hub')}</span>
+          </button>
           <p className="text-xs font-bold uppercase tracking-wider text-[#B38E22] dark:text-[#D4AF37]">
             Sanad Prep BD · {t('৭টি মূল আইন × ৪টি অধ্যায়ভিত্তিক লাইব্রেরি', '7 Law Subjects × 4 Structured Categories')}
           </p>

@@ -522,7 +522,7 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
     );
     assert.equal(adminCheckRes.status, 403);
 
-    // Free student without paid subscription is blocked 403 on PYQ practice routes
+    // Free student gets permanent PYQ access on CPC & SRA (200), while locked subjects (sub_crpc) remain blocked 403
     const sessFreeRes = await handler(
       new Request('https://api.example.com/api/auth/session', {
         method: 'POST',
@@ -536,6 +536,17 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
       (
         await handler(
           new Request('https://api.example.com/api/previous-year-practice/meta', {
+            headers: { Authorization: `Bearer ${freeStudentToken}`, 'x-session-id': sessionFree }
+          }),
+          env
+        )
+      ).status,
+      200
+    );
+    assert.equal(
+      (
+        await handler(
+          new Request('https://api.example.com/api/previous-year-practice/questions?subjectId=sub_crpc', {
             headers: { Authorization: `Bearer ${freeStudentToken}`, 'x-session-id': sessionFree }
           }),
           env

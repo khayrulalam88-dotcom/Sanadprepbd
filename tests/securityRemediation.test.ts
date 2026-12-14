@@ -300,7 +300,7 @@ describe('Sanad Prep BD – Third-Stage Security & Functional Remediation Suite'
     assert.equal(isPermissionOrCredentialError({ code: 'permission-denied' }), true);
   });
 
-  test('4. Subscription Security: unsubscribed & expired users blocked from paid exams and non-demo practice', async () => {
+  test('4. Subscription Security: unsubscribed & expired users blocked from paid exams (after 3 free mocks / timed subject tests) and locked-subject practice', async () => {
     const model2 = mirror.exams.find(e => e.id === 'exam_model_test_02') || mirror.exams.find(e => e.isPaid);
     assert.ok(model2, 'Expected paid model test');
     const activateRes = await apiCall('/api/admin/exams/save', {
@@ -310,8 +310,24 @@ describe('Sanad Prep BD – Third-Stage Security & Functional Remediation Suite'
     });
     assert.equal(activateRes.status, 200);
     const paidExamId = model2.id;
-    const nonDemoQ = mirror.questions.find(q => !q.isDemoSample);
-    assert.ok(nonDemoQ, 'Expected non-demo question in server bank');
+    const lockedSubjectQ = mirror.questions.find(q => q.subjectId === 'sub_crpc');
+    assert.ok(lockedSubjectQ, 'Expected locked-subject (sub_crpc) question in server bank');
+
+    // Seed 3 prior full_mock attempts for Beta & Expired students to verify the 3-test cap
+    for (const uid of ['student_uid_beta', 'student_uid_expired']) {
+      for (let i = 1; i <= 3; i++) {
+        const examIdPrior = `exam_prior_cap_${i}`;
+        const iso = new Date(Date.now() - i * 3600_000).toISOString();
+        mirror.trialExamReservations[`${uid}__${examIdPrior}`] = {
+          userId: uid,
+          examId: examIdPrior,
+          attemptId: `att_cap_${uid}_${i}`,
+          status: 'submitted',
+          createdAt: iso,
+          updatedAt: iso
+        };
+      }
+    }
 
     const betaStart = await apiCall('/api/exams/start', {
       method: 'POST',
@@ -319,7 +335,7 @@ describe('Sanad Prep BD – Third-Stage Security & Functional Remediation Suite'
       body: { examId: paidExamId }
     });
     assert.equal(betaStart.status, 403);
-    assert.equal(betaStart.json.error, 'SUBSCRIPTION_REQUIRED');
+    assert.equal(betaStart.json.error, 'TRIAL_MODEL_TEST_LIMIT_REACHED');
 
     const expiredStart = await apiCall('/api/exams/start', {
       method: 'POST',
@@ -327,15 +343,15 @@ describe('Sanad Prep BD – Third-Stage Security & Functional Remediation Suite'
       body: { examId: paidExamId }
     });
     assert.equal(expiredStart.status, 403);
-    assert.equal(expiredStart.json.error, 'SUBSCRIPTION_REQUIRED');
+    assert.equal(expiredStart.json.error, 'TRIAL_MODEL_TEST_LIMIT_REACHED');
 
     const expiredPractice = await apiCall('/api/practice/check', {
       method: 'POST',
       token: EXPIRED_STUDENT_TOKEN,
-      body: { questionId: nonDemoQ.id, selectedOption: 0 }
+      body: { questionId: lockedSubjectQ.id, selectedOption: 0 }
     });
     assert.equal(expiredPractice.status, 403);
-    assert.equal(expiredPractice.json.error, 'SUBSCRIPTION_REQUIRED');
+    assert.equal(expiredPractice.json.error, 'SUBJECT_LOCKED_IN_FREE_TOUR');
   });
 
   test('5. MCQ Answer Key Protection & Decommissioned Previous-Questions Endpoints', async () => {

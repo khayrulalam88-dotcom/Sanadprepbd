@@ -16,6 +16,12 @@ import { AlertTriangle, X } from 'lucide-react';
 const Dashboard = lazy(() =>
   import('./components/Dashboard').then(m => ({ default: m.Dashboard }))
 );
+const McqDashboardView = lazy(() =>
+  import('./components/McqDashboardView').then(m => ({ default: m.McqDashboardView }))
+);
+const WrittenDashboardView = lazy(() =>
+  import('./components/WrittenDashboardView').then(m => ({ default: m.WrittenDashboardView }))
+);
 const FullMockExamsView = lazy(() =>
   import('./components/FullMockExamsView').then(m => ({ default: m.FullMockExamsView }))
 );
@@ -135,7 +141,7 @@ const MainContent: React.FC = () => {
     setExamLaunchError,
     activeAttempt
   } = useApp();
-  const [showPolicyModal, setShowPolicyModal] = useState<'privacy' | 'terms' | null>(null);
+  const [showPolicyModal, setShowPolicyModal] = useState<'privacy' | 'terms' | 'contact' | null>(null);
   const [mobilePortalDrawerOpen, setMobilePortalDrawerOpen] = useState(false);
 
   useBackDismissibleModal('login_modal', showLoginModal, () => setShowLoginModal(false));
@@ -197,6 +203,8 @@ const MainContent: React.FC = () => {
           <main className={`flex-1 min-w-0 ${hideMobileBottomNav ? '' : 'pb-16 md:pb-0'}`}>
             <Suspense fallback={<ScreenLoaderFallback />}>
               {activeScreen === 'dashboard' && <Dashboard />}
+              {activeScreen === 'mcq_dashboard' && <McqDashboardView />}
+              {activeScreen === 'written_dashboard' && <WrittenDashboardView />}
               {activeScreen === 'tests' && <FullMockExamsView />}
               {activeScreen === 'exam' && <ExamScreen />}
               {activeScreen === 'practice' && <PracticeScreen />}
@@ -228,6 +236,8 @@ const MainContent: React.FC = () => {
           ) : (
             <Suspense fallback={<ScreenLoaderFallback />}>
               {activeScreen === 'dashboard' && <Dashboard />}
+              {activeScreen === 'mcq_dashboard' && <McqDashboardView />}
+              {activeScreen === 'written_dashboard' && <WrittenDashboardView />}
               {activeScreen === 'tests' && <FullMockExamsView />}
               {activeScreen === 'exam' && <ExamScreen />}
               {activeScreen === 'practice' && <PracticeScreen />}
@@ -269,28 +279,44 @@ const MainContent: React.FC = () => {
         />
       </Suspense>
 
-      {/* Privacy / Terms Modal */}
+      {/* Contact / Privacy / Terms Modal */}
       {showPolicyModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
           <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border border-slate-100 dark:border-slate-800">
             <h3 className="text-xl font-bold text-[#102A43] dark:text-white mb-3">
-              {showPolicyModal === 'privacy' 
-                ? t('গোপনীয়তা নীতি (Privacy Policy)', 'Privacy Policy') 
+              {showPolicyModal === 'contact'
+                ? t('যোগাযোগ (Contact)', 'Contact Support')
+                : showPolicyModal === 'privacy'
+                ? t('গোপনীয়তা নীতি (Privacy Policy)', 'Privacy Policy')
                 : t('ব্যবহারের শর্তাবলী (Terms of Service)', 'Terms of Service')}
             </h3>
-            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-6">
-              {showPolicyModal === 'privacy' ? (
-                language === 'bn' 
-                  ? 'Sanad Prep BD ব্যবহারকারীদের ব্যক্তিগত গোপনীয়তাকে সর্বোচ্চ গুরুত্ব প্রদান করে। পরীক্ষার ফলাফল, সংরক্ষিত উত্তর এবং একাউন্ট তথ্য সম্পূর্ণ সুরক্ষিত রাখা হয়। আমরা কখনোই কোনো তৃতীয় পক্ষের সাথে শিক্ষার্থীদের ব্যক্তিগত তথ্য শেয়ার বা বিক্রয় করি না।'
-                  : 'Sanad Prep BD respects candidate privacy. Exam results, practice attempts, and account information are maintained securely. We do not sell or share student data with unauthorized third parties.'
-              ) : (
-                language === 'bn'
+            {showPolicyModal === 'contact' ? (
+              <div className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed space-y-2 mb-6">
+                <p>
+                  {t(
+                    'অ্যাকাউন্ট, পেমেন্ট বা পরীক্ষা সংক্রান্ত যেকোনো সহায়তার জন্য যোগাযোগ করুন:',
+                    'For any help regarding your account, subscription, or exams:'
+                  )}
+                </p>
+                <p className="font-bold text-[#102A43] dark:text-[#D4AF37]">
+                  support@sanadprepbd.com
+                </p>
+                <p>{t('ঢাকা, বাংলাদেশ', 'Dhaka, Bangladesh')}</p>
+              </div>
+            ) : (
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-6">
+                {showPolicyModal === 'privacy'
+                  ? language === 'bn'
+                    ? 'Sanad Prep BD ব্যবহারকারীদের ব্যক্তিগত গোপনীয়তাকে সর্বোচ্চ গুরুত্ব প্রদান করে। পরীক্ষার ফলাফল, সংরক্ষিত উত্তর এবং একাউন্ট তথ্য সম্পূর্ণ সুরক্ষিত রাখা হয়। আমরা কখনোই কোনো তৃতীয় পক্ষের সাথে শিক্ষার্থীদের ব্যক্তিগত তথ্য শেয়ার বা বিক্রয় করি না।'
+                    : 'Sanad Prep BD respects candidate privacy. Exam results, practice attempts, and account information are maintained securely. We do not sell or share student data with unauthorized third parties.'
+                  : language === 'bn'
                   ? 'Sanad Prep BD একটি উন্মুক্ত প্রস্তুতিমূলক শিক্ষা সেবা। এই প্ল্যাটফর্মের সকল প্রশ্ন এবং ব্যাখ্যা পরীক্ষার্থীদের ব্যক্তিগত দক্ষতা বৃদ্ধির উদ্দেশ্যে প্রণীত। এটি অফিসিয়াল পরীক্ষার কোনো নিশ্চিত গ্যারান্টি বা সরকারি সনদ নয়।'
-                  : 'Sanad Prep BD is an independent educational preparatory service. Practice questions and answers are designed for self-assessment. It does not confer official certification or replace direct Bare Act study.'
-              )}
-            </p>
+                  : 'Sanad Prep BD is an independent educational preparatory service. Practice questions and answers are designed for self-assessment. It does not confer official certification or replace direct Bare Act study.'}
+              </p>
+            )}
             <div className="flex justify-end">
               <button
+                type="button"
                 onClick={() => setShowPolicyModal(null)}
                 className="px-5 py-2.5 rounded-xl bg-[#102A43] text-[#D4AF37] font-bold text-xs cursor-pointer"
               >
@@ -301,95 +327,45 @@ const MainContent: React.FC = () => {
         </div>
       )}
 
-      {/* Footer (Section 4 & 1 requirement) */}
-      <footer className={`mt-auto border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-12 text-xs text-slate-500 dark:text-slate-400 transition-colors ${hideMobileBottomNav ? '' : 'pb-24 md:pb-12'}`}>
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-          
-          <div className="flex flex-col md:flex-row md:items-start justify-between gap-8">
-            {/* Logo and Taglines */}
-            <div className="space-y-2 max-w-sm">
-              <Logo size="md" variant="full" language={language} />
-              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed pt-2">
-                {language === 'bn'
-                  ? 'বাংলাদেশ বার কাউন্সিল এনরোলমেন্ট পরীক্ষার জন্য আধুনিক, নির্ভরযোগ্য ও কার্যকরী ৬০ মিনিটের লাইভ এমসিকিউ প্রস্তুতি প্ল্যাটফর্ম।'
-                  : 'Modern, reliable, and timed preparation platform tailored for the Bangladesh Bar Council Enrollment Examination.'}
-              </p>
-            </div>
-
-            {/* Quick Links */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-8 text-xs">
-              <div>
-                <h4 className="font-bold text-[#102A43] dark:text-white uppercase tracking-wider mb-3">
-                  {t('প্ল্যাটফর্ম', 'Platform')}
-                </h4>
-                <ul className="space-y-2 text-slate-600 dark:text-slate-300 font-medium">
-                  <li>
-                    <button onClick={() => setActiveScreen('landing')} className="hover:text-[#102A43] dark:hover:text-[#D4AF37] cursor-pointer">
-                      {t('হোম পেজ', 'Home')}
-                    </button>
-                  </li>
-                  <li>
-                    <button onClick={() => setActiveScreen('dashboard')} className="hover:text-[#102A43] dark:hover:text-[#D4AF37] cursor-pointer">
-                      {t('স্টুডেন্ট ড্যাশবোর্ড', 'Dashboard')}
-                    </button>
-                  </li>
-                  <li>
-                    <button onClick={() => setActiveScreen('subjects')} className="hover:text-[#102A43] dark:hover:text-[#D4AF37] cursor-pointer">
-                      {t('আইনভিত্তিক অধ্যায়', 'Subjects')}
-                    </button>
-                  </li>
-                  <li>
-                    <button onClick={() => setActiveScreen('study_materials')} className="hover:text-[#102A43] dark:hover:text-[#D4AF37] cursor-pointer">
-                      {t('পাঠ্যসামগ্রী লাইব্রেরি', 'Study Materials')}
-                    </button>
-                  </li>
-                </ul>
-              </div>
-
-              <div>
-                <h4 className="font-bold text-[#102A43] dark:text-white uppercase tracking-wider mb-3">
-                  {t('আইনগত নীতি', 'Legal & Policy')}
-                </h4>
-                <ul className="space-y-2 text-slate-600 dark:text-slate-300 font-medium">
-                  <li>
-                    <button onClick={() => setShowPolicyModal('privacy')} className="hover:text-[#102A43] dark:hover:text-[#D4AF37] cursor-pointer">
-                      {t('গোপনীয়তা নীতি', 'Privacy Policy')}
-                    </button>
-                  </li>
-                  <li>
-                    <button onClick={() => setShowPolicyModal('terms')} className="hover:text-[#102A43] dark:hover:text-[#D4AF37] cursor-pointer">
-                      {t('ব্যবহারের শর্তাবলী', 'Terms of Service')}
-                    </button>
-                  </li>
-                </ul>
-              </div>
-
-              <div>
-                <h4 className="font-bold text-[#102A43] dark:text-white uppercase tracking-wider mb-3">
-                  {t('যোগাযোগ ও সহায়তা', 'Contact & Help')}
-                </h4>
-                <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                  support@sanadprepbd.com<br />
-                  {t('ঢাকা, বাংলাদেশ', 'Dhaka, Bangladesh')}
-                </p>
-              </div>
-            </div>
+      {/* Minimal Footer */}
+      <footer className={`mt-auto border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-8 text-xs text-slate-500 dark:text-slate-400 transition-colors ${hideMobileBottomNav ? '' : 'pb-24 md:pb-8'}`}>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <Logo size="sm" variant="full" language={language} />
+            <nav aria-label={t('ফুটার লিংক', 'Footer links')} className="flex flex-wrap items-center gap-5 font-semibold text-slate-600 dark:text-slate-300">
+              <button
+                type="button"
+                onClick={() => setShowPolicyModal('contact')}
+                className="hover:text-[#102A43] dark:hover:text-[#D4AF37] cursor-pointer"
+              >
+                {t('যোগাযোগ', 'Contact')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowPolicyModal('privacy')}
+                className="hover:text-[#102A43] dark:hover:text-[#D4AF37] cursor-pointer"
+              >
+                {t('গোপনীয়তা নীতি', 'Privacy Policy')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowPolicyModal('terms')}
+                className="hover:text-[#102A43] dark:hover:text-[#D4AF37] cursor-pointer"
+              >
+                {t('ব্যবহারের শর্তাবলী', 'Terms of Service')}
+              </button>
+            </nav>
           </div>
 
-          {/* Bottom Copyright & Strict Non-affiliation Disclaimer */}
-          <div className="pt-8 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-slate-400">
-            <p>
-              © {new Date().getFullYear()} Sanad Prep BD. All rights reserved.
-            </p>
-
+          <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+            <p>© {new Date().getFullYear()} Sanad Prep BD. All rights reserved.</p>
             <p className="text-center sm:text-right max-w-xl">
               {t(
-                'আইনগত ঘোষণা: Sanad Prep BD একটি স্বাধীন আইন শিক্ষা ও প্রস্তুতিমূলক প্ল্যাটফর্ম। এটি বাংলাদেশ বার কাউন্সিলের অফিসিয়াল অঙ্গ নয় এবং কোনো সরকারি অনুমোদন বা প্রতিনিধিত্ব দাবি করে না।',
-                'Disclaimer: Sanad Prep BD is an independent legal education and preparatory tool. It is not affiliated with, sponsored by, or endorsed by the Bangladesh Bar Council.'
+                'আইনগত ঘোষণা: Sanad Prep BD একটি স্বাধীন আইন শিক্ষা ও প্রস্তুতিমূলক প্ল্যাটফর্ম। এটি বাংলাদেশ বার কাউন্সিলের অফিসিয়াল অঙ্গ নয় এবং কোনো সরকারি অনুমোদন দাবি করে না।',
+                'Legal Disclaimer: Sanad Prep BD is an independent legal education and preparatory platform. It is not affiliated with or endorsed by the Bangladesh Bar Council.'
               )}
             </p>
           </div>
-
         </div>
       </footer>
 

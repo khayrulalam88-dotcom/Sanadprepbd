@@ -943,17 +943,29 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite', async () => {
     const proSess = await loginStudent(handler, env, proStudentToken, 'Pro Student');
     const proSess2 = await loginStudent(handler, env, proStudentToken2, 'Pro Student 2');
 
-    // Paid exam blocked for free student; inactive exam blocked for students
+    // Free user gets 3 free full_mock attempts, and 4th attempt is blocked with 403 TRIAL_MODEL_TEST_LIMIT_REACHED; inactive exam blocked for all students
+    const freeUsedUpToken = await makeToken('student_free_used3', 'free3@example.com', 'Free Used 3');
+    const freeUsedSess = await loginStudent(handler, env, freeUsedUpToken, 'Free Used 3');
+    for (let idx = 1; idx <= 3; idx++) {
+      await db
+        .prepare(
+          `INSERT INTO edge_trial_exam_reservations (user_id, exam_id, attempt_id, status, created_at, updated_at)
+           VALUES (?1, ?2, ?3, 'submitted', ?4, ?4)`
+        )
+        .bind('student_free_used3', `exam_prior_mock_${idx}`, `att_free_prior_${idx}`, new Date(baseNowMs - idx * 60_000).toISOString())
+        .run();
+    }
+
     const paidBlockedRes = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/exams/start', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${freeStudentToken}`, 'X-Session-Id': freeSess, 'Content-Type': 'application/json' },
+        headers: { Authorization: `Bearer ${freeUsedUpToken}`, 'X-Session-Id': freeUsedSess, 'Content-Type': 'application/json' },
         body: JSON.stringify({ examId: 'exam_paid_02' })
       }),
       env
     );
     assert.equal(paidBlockedRes.status, 403);
-    assert.equal(((await paidBlockedRes.json()) as { error: string }).error, 'SUBSCRIPTION_REQUIRED');
+    assert.equal(((await paidBlockedRes.json()) as { error: string }).error, 'TRIAL_MODEL_TEST_LIMIT_REACHED');
 
     const inactiveRes = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/exams/start', {
@@ -1077,17 +1089,17 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite', async () => {
     );
     assert.equal(doubleSubmitRes.status, 400);
 
-    // Unsubscribed student is strictly blocked (403 SUBSCRIPTION_REQUIRED) even on exam seeded with isPaid=false
+    // Free user who consumed 3/3 free Model Tests is strictly blocked (403 TRIAL_MODEL_TEST_LIMIT_REACHED) even on exam seeded with isPaid=false
     const blockedFreeExamRes = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/exams/start', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${freeStudentToken}`, 'X-Session-Id': freeSess, 'Content-Type': 'application/json' },
+        headers: { Authorization: `Bearer ${freeUsedUpToken}`, 'X-Session-Id': freeUsedSess, 'Content-Type': 'application/json' },
         body: JSON.stringify({ examId: 'exam_free_01' })
       }),
       env
     );
     assert.equal(blockedFreeExamRes.status, 403);
-    assert.equal(((await blockedFreeExamRes.json()) as { error: string }).error, 'SUBSCRIPTION_REQUIRED');
+    assert.equal(((await blockedFreeExamRes.json()) as { error: string }).error, 'TRIAL_MODEL_TEST_LIMIT_REACHED');
 
     // Second subscribed student takes paid mock exam_paid_02 and gets 0 correct, 5 wrong -> preserves negative score (-1.25)!
     const startPro2Res = await handler(

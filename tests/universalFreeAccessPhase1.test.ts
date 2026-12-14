@@ -376,7 +376,7 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
     assert.equal(isFreeTrialActive(trial, startMs + FREE_TRIAL_DURATION_MS - 1), true);
     assert.equal(isFreeTrialActive(trial, startMs + FREE_TRIAL_DURATION_MS), false);
 
-    // During <72h tour, learning modules (QB, practice, PYQ, favourites) are unlocked, while fullMock stays false
+    // Permanent Free Student Tier: CPC/SRA learning modules are unlocked, while fullMock stays false (capped at 3 free Model Tests)
     const trialAccess = evaluatePackageAccess({
       isOwner: false,
       freeTrial: trial,
@@ -385,7 +385,7 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
     assert.equal(trialAccess.hasActiveAccess, true);
     assert.equal(trialAccess.isTrialAccess, true);
     assert.equal(trialAccess.packageId, FREE_TRIAL_PACKAGE_ID);
-    assert.equal(trialAccess.accessLevel, 'free_trial');
+    assert.equal(trialAccess.accessLevel, 'free');
     assert.deepEqual(
       {
         fullMock: trialAccess.fullMock,
@@ -402,21 +402,31 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
     assert.equal(isSubjectAccessible(trialAccess, 'sub_crpc'), false);
     assert.equal(isSubjectAccessible(trialAccess, 'sub_penal'), false);
 
-    // At exactly 72h, auto-expires cleanly -> all 5 disabled
-    const expiredAccess = evaluatePackageAccess({
+    // Even after 72h, authenticated Free Student retains permanent CPC & SRA access (no 72h expiry)
+    const after72hAccess = evaluatePackageAccess({
       isOwner: false,
       freeTrial: trial,
       nowMs: startMs + FREE_TRIAL_DURATION_MS
     });
-    assert.equal(expiredAccess.hasActiveAccess, false);
-    assert.equal(expiredAccess.accessLevel, 'free');
+    assert.equal(after72hAccess.hasActiveAccess, true);
+    assert.equal(after72hAccess.accessLevel, 'free');
+    assert.deepEqual(after72hAccess.allowedSubjectIds, [...FREE_TOUR_ALLOWED_SUBJECT_IDS]);
+
+    // Unauthenticated guest visitors have no active student access
+    const guestAccess = evaluatePackageAccess({
+      isAuthenticated: false,
+      isOwner: false,
+      freeTrial: trial,
+      nowMs: startMs
+    });
+    assert.equal(guestAccess.hasActiveAccess, false);
     assert.deepEqual(
       {
-        fullMock: expiredAccess.fullMock,
-        questionBank: expiredAccess.questionBank,
-        subjectPractice: expiredAccess.subjectPractice,
-        pyqPractice: expiredAccess.pyqPractice,
-        favourites: expiredAccess.favourites
+        fullMock: guestAccess.fullMock,
+        questionBank: guestAccess.questionBank,
+        subjectPractice: guestAccess.subjectPractice,
+        pyqPractice: guestAccess.pyqPractice,
+        favourites: guestAccess.favourites
       },
       { fullMock: false, questionBank: false, subjectPractice: false, pyqPractice: false, favourites: false }
     );
@@ -691,7 +701,7 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
     assert.equal(expiredStatusJson.freeTrial.status, 'expired');
     assert.equal(expiredStatusJson.freeTrial.isExpired, true);
 
-    const blockedPractice = await handler(
+    const cpcPracticeAfter72h = await handler(
       new Request('https://api.sanadprepbd.com/api/practice/queue?subjectId=sub_cpc&limit=25', {
         headers: {
           Authorization: `Bearer ${token1Later}`,
@@ -700,7 +710,18 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
       }),
       env
     );
-    assert.equal(blockedPractice.status, 403);
+    assert.equal(cpcPracticeAfter72h.status, 200);
+
+    const blockedCrpcPractice = await handler(
+      new Request('https://api.sanadprepbd.com/api/practice/queue?subjectId=sub_crpc&limit=25', {
+        headers: {
+          Authorization: `Bearer ${token1Later}`,
+          'X-Session-Id': sessJson.sessionId
+        }
+      }),
+      env
+    );
+    assert.equal(blockedCrpcPractice.status, 403);
   });
 
   test('3. Express backend parity grants 72h trial, blocks duplicate email, and prioritizes paid subscriptions', async () => {
@@ -968,34 +989,46 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
     assert.equal(examsJson.exams.some(e => e.type === 'free_demo' || e.id === 'exam_legacy_demo'), false);
     assert.ok(examsJson.exams.every(e => e.isPaid === true));
 
-    // During 72h tour: full_mock AND subject_test timed exams MUST be blocked (403 SUBSCRIPTION_REQUIRED)
-    for (const blockedExamId of ['exam_mock_paid', 'exam_sub_cpc_timed']) {
-      const startBlocked = await handler(
-        new Request('https://api.sanadprepbd.com/api/exams/start', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${reloginToken}`,
-            'X-Session-Id': reloginJson.sessionId,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({ examId: blockedExamId })
-        }),
-        env
-      );
-      assert.equal(startBlocked.status, 403, `Expected 403 on ${blockedExamId} during 72h tour`);
-      assert.equal(((await startBlocked.json()) as { error: string }).error, 'SUBSCRIPTION_REQUIRED');
+    // Free users get up to 3 active full_mock Model Tests anytime, while subject_test timed exams remain blocked (403 SUBSCRIPTION_REQUIRED)
+    const startFirstMock = await handler(
+      new Request('https://api.sanadprepbd.com/api/exams/start', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${reloginToken}`,
+          'X-Session-Id': reloginJson.sessionId,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ examId: 'exam_mock_paid' })
+      }),
+      env
+    );
+    assert.equal(startFirstMock.status, 200, '1st full_mock should be unlocked for free student');
 
-      const getQBlocked = await handler(
-        new Request(`https://api.sanadprepbd.com/api/questions?examId=${blockedExamId}`, {
-          headers: {
-            Authorization: `Bearer ${reloginToken}`,
-            'X-Session-Id': reloginJson.sessionId
-          }
-        }),
-        env
-      );
-      assert.equal(getQBlocked.status, 403);
-    }
+    const startBlockedSubjectExam = await handler(
+      new Request('https://api.sanadprepbd.com/api/exams/start', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${reloginToken}`,
+          'X-Session-Id': reloginJson.sessionId,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ examId: 'exam_sub_cpc_timed' })
+      }),
+      env
+    );
+    assert.equal(startBlockedSubjectExam.status, 403, 'Expected 403 on subject_test timed exam for free user');
+    assert.equal(((await startBlockedSubjectExam.json()) as { error: string }).error, 'SUBSCRIPTION_REQUIRED');
+
+    const getQBlocked = await handler(
+      new Request('https://api.sanadprepbd.com/api/questions?examId=exam_sub_cpc_timed', {
+        headers: {
+          Authorization: `Bearer ${reloginToken}`,
+          'X-Session-Id': reloginJson.sessionId
+        }
+      }),
+      env
+    );
+    assert.equal(getQBlocked.status, 403);
 
     // Legacy free_demo exam returns 404
     const demo404 = await handler(
@@ -1082,6 +1115,42 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
     for (const file of ['src/App.tsx', 'src/components/Dashboard.tsx', 'src/components/Navbar.tsx', 'src/lib/api.ts', 'worker/index.ts', 'server.ts']) {
       const content = fs.readFileSync(path.resolve(file), 'utf-8');
       assert.equal(/verification[_-]?exam/i.test(content), false, `${file} must not reference Verification Exam`);
+    }
+  });
+
+  test('6. Simplified Home Page, 3-hub Student Portal, read-only Viva, and zero 72h/3-day/trial copy across student UI', () => {
+    const landingSrc = fs.readFileSync(path.resolve('src/components/LandingPage.tsx'), 'utf-8');
+    assert.ok(landingSrc.includes('অনুশীলনে দক্ষতা, প্রস্তুতিতে আত্মবিশ্বাস।'));
+    assert.ok(landingSrc.includes('নিবন্ধন করেই বিনামূল্যে প্রস্তুতি শুরু করুন।'));
+    assert.ok(landingSrc.includes('৩টি সম্পূর্ণ ফ্রি Model Test।'));
+    assert.ok(landingSrc.includes('CPC ও SRA – এই দুটি বিষয়ে স্থায়ী ফ্রি প্রস্তুতি।'));
+
+    const dashSrc = fs.readFileSync(path.resolve('src/components/Dashboard.tsx'), 'utf-8');
+    assert.ok(dashSrc.includes("'mcq_dashboard'") && dashSrc.includes("'written_dashboard'") && dashSrc.includes("'viva_mode'"));
+
+    const vivaSrc = fs.readFileSync(path.resolve('src/components/VivaModeView.tsx'), 'utf-8');
+    assert.equal(/MediaRecorder|getUserMedia|submitViva|oralMock/i.test(vivaSrc), false, 'Viva must stay strictly read-only');
+
+    const studentUiFiles = [
+      'src/components/LandingPage.tsx',
+      'src/components/Dashboard.tsx',
+      'src/components/McqDashboardView.tsx',
+      'src/components/WrittenDashboardView.tsx',
+      'src/components/FullMockExamsView.tsx',
+      'src/components/ProfileView.tsx',
+      'src/components/SubscriptionView.tsx',
+      'src/components/SubjectsView.tsx',
+      'src/components/SyllabusProgressView.tsx',
+      'src/components/VivaModeView.tsx',
+      'src/App.tsx'
+    ];
+    for (const file of studentUiFiles) {
+      const content = fs.readFileSync(path.resolve(file), 'utf-8');
+      assert.equal(
+        /৭২\s*ঘণ্টা|৩\s*দিনের\s*Access|72[- ]?Hour\s*Free\s*Trial|Free\s*App\s*Tour|ট্যুর\s*বিষয়|Free\s*Demo/i.test(content),
+        false,
+        `${file} must not contain removed 72h/3-day/tour/demo copy`
+      );
     }
   });
 });

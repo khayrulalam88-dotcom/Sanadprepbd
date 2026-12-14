@@ -374,7 +374,7 @@ export async function handleExamsAndResultsRoutes(
           throw new WorkerHttpError(
             403,
             'TRIAL_MODEL_TEST_LIMIT_REACHED',
-            'ফ্রি ট্রায়ালে সর্বোচ্চ ৩টি মডেল টেস্টে অংশগ্রহণের সীমা পূর্ণ হয়েছে। সব মডেল টেস্ট আনলক করতে সাবস্ক্রিপশন নিন।'
+            'ফ্রি অ্যাকাউন্টে সর্বোচ্চ ৩টি মডেল টেস্টে অংশগ্রহণের সীমা পূর্ণ হয়েছে। পরবর্তী মডেল টেস্ট আনলক করতে পেইড সাবস্ক্রিপশন গ্রহণ করুন।'
           );
         }
         throw new WorkerHttpError(
@@ -518,7 +518,7 @@ export async function handleExamsAndResultsRoutes(
           throw new WorkerHttpError(
             409,
             'MODEL_TEST_ALREADY_ATTEMPTED',
-            'ফ্রি ট্রায়াল চলাকালীন একই মডেল টেস্টে পুনরায় অংশগ্রহণ করা যায় না।'
+            'ফ্রি কোটায় একই মডেল টেস্টে পুনরায় অংশগ্রহণ করা যায় না।'
           );
         }
         const existingAttempt = await getExamAttemptD1(db, existingTrialRes.attemptId);
@@ -534,7 +534,7 @@ export async function handleExamsAndResultsRoutes(
             throw new WorkerHttpError(
               409,
               'MODEL_TEST_ALREADY_ATTEMPTED',
-              'এই ট্রায়াল মডেল টেস্টটির সময় ইতিমধ্যে শেষ হয়ে গেছে।'
+              'এই মডেল টেস্টটির সময় ইতিমধ্যে শেষ হয়ে গেছে।'
             );
           }
           const resumedQuestions = await loadSanitizedQuestionsForExam(
@@ -628,13 +628,13 @@ export async function handleExamsAndResultsRoutes(
           throw new WorkerHttpError(
             403,
             'TRIAL_MODEL_TEST_LIMIT_REACHED',
-            'ফ্রি ট্রায়ালে সর্বোচ্চ ৩টি মডেল টেস্টে অংশগ্রহণের সীমা পূর্ণ হয়েছে। সব মডেল টেস্ট আনলক করতে সাবস্ক্রিপশন নিন।'
+            'ফ্রি অ্যাকাউন্টে সর্বোচ্চ ৩টি মডেল টেস্টে অংশগ্রহণের সীমা পূর্ণ হয়েছে। পরবর্তী মডেল টেস্ট আনলক করতে পেইড সাবস্ক্রিপশন গ্রহণ করুন।'
           );
         }
         throw new WorkerHttpError(
           409,
           'MODEL_TEST_ALREADY_ATTEMPTED',
-          'ফ্রি ট্রায়াল চলাকালীন একই মডেল টেস্টে পুনরায় অংশগ্রহণ করা যায় না।'
+          'ফ্রি কোটায় একই মডেল টেস্টে পুনরায় অংশগ্রহণ করা যায় না।'
         );
       }
       acquiredTrialReservation = true;

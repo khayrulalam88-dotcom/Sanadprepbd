@@ -181,8 +181,8 @@ export const SyllabusProgressView: React.FC = () => {
               <Lock className="w-4 h-4 shrink-0" />
               <span>
                 {t(
-                  '৭২ ঘণ্টার ফ্রি ট্রায়ালে CPC ও SRA আনলক রয়েছে। বাকি ৫টি বিষয় সম্পূর্ণ আনলক করতে সাবস্ক্রিপশন পাস চালু করুন।',
-                  'During your 72h Free Trial, CPC & SRA are unlocked. Activate a pass to unlock all 7 acts.'
+                  'ফ্রি অ্যাকাউন্টে CPC ও SRA স্থায়ীভাবে আনলক রয়েছে। বাকি ৫টি বিষয় সম্পূর্ণ আনলক করতে সাবস্ক্রিপশন পাস চালু করুন।',
+                  'CPC & SRA are permanently unlocked on Free accounts. Activate a paid pass to unlock all 7 acts.'
                 )}
               </span>
             </span>

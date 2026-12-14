@@ -526,21 +526,31 @@ describe('Dashboard Full Mock Selection & Practice Revisit Regression Tests', ()
     assert.equal(unpublishedResult.exam, null);
     assert.equal(unpublishedResult.reason, 'NO_ACTIVE_FULL_MOCK');
 
-    // Case D: Dashboard routes to dedicated 'tests' list view, removes Free Demo UI copy,
+    // Case D: Simplified Dashboard routes to 3 hubs (mcq_dashboard, written_dashboard, viva_mode),
+    // McqDashboardView routes to dedicated 'tests' list view, removes Free Demo UI copy,
     // and FullMockExamsView renders all active genuine mocks via getEligibleFullMockExams without Demo fallback
     const dashboardSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/Dashboard.tsx'),
+      'utf-8'
+    );
+    const mcqDashboardSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/McqDashboardView.tsx'),
       'utf-8'
     );
     const fullMockListSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/FullMockExamsView.tsx'),
       'utf-8'
     );
-    assert.equal(dashboardSrc.includes('startExam(visibleMockExams[0].id)'), false);
-    assert.ok(dashboardSrc.includes("setActiveScreen('tests')"));
-    assert.ok(dashboardSrc.includes('visibleMockExams.map'));
+    assert.ok(dashboardSrc.includes("setActiveScreen('mcq_dashboard')"));
+    assert.ok(dashboardSrc.includes("setActiveScreen('written_dashboard')"));
+    assert.ok(dashboardSrc.includes("setActiveScreen('viva_mode')"));
     assert.equal(dashboardSrc.includes('Free Demo'), false);
     assert.equal(dashboardSrc.includes('ফ্রি ডেমো'), false);
+    assert.equal(mcqDashboardSrc.includes('startExam(visibleMockExams[0].id)'), false);
+    assert.ok(mcqDashboardSrc.includes("setActiveScreen('tests')"));
+    assert.ok(mcqDashboardSrc.includes('visibleMockExams.map'));
+    assert.equal(mcqDashboardSrc.includes('Free Demo'), false);
+    assert.equal(mcqDashboardSrc.includes('ফ্রি ডেমো'), false);
     assert.ok(fullMockListSrc.includes('getEligibleFullMockExams'));
     assert.equal(fullMockListSrc.includes('exam_model_test_01'), false);
 

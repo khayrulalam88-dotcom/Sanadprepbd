@@ -623,8 +623,8 @@ describe('Subject Practice First Question Regression (All 7 Subjects)', () => {
       assert.equal(checkSecondJson.correctOptionIndex, authSecond.correctOptionIndex);
     }
 
-    // Verify unsubscribed user CANNOT bypass paywall even on a question flagged isDemoSample=true
-    const demoFreeCheck = await handler(
+    // Verify free user can check CPC permanently (200), while locked subject (sub_crpc) stays 403 even if flagged isDemoSample=true
+    const cpcFreeCheck = await handler(
       new Request('https://api.example.com/api/practice/check', {
         method: 'POST',
         headers: {
@@ -639,8 +639,26 @@ describe('Subject Practice First Question Regression (All 7 Subjects)', () => {
       }),
       env
     );
-    assert.equal(demoFreeCheck.status, 403);
-    assert.equal(((await demoFreeCheck.json()) as { error: string }).error, 'SUBSCRIPTION_REQUIRED');
+    assert.equal(cpcFreeCheck.status, 200);
+
+    const lockedCrpcId = expectedFirstIds['sub_crpc'];
+    const lockedFreeCheck = await handler(
+      new Request('https://api.example.com/api/practice/check', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer tok_free',
+          'X-Session-Id': freeSessionId,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          questionId: lockedCrpcId,
+          selectedOption: fullBankMap.get(lockedCrpcId)!.correctOptionIndex
+        })
+      }),
+      env
+    );
+    assert.equal(lockedFreeCheck.status, 403);
+    assert.equal(((await lockedFreeCheck.json()) as { error: string }).error, 'SUBJECT_LOCKED_IN_FREE_TOUR');
   });
 
   test('3. Express parity: first question and subsequent questions load and check cleanly across all 7 subjects', async () => {

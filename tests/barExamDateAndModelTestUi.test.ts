@@ -484,13 +484,13 @@ describe('BAR Special Model Test UI & Announcement-Based Bar Council Exam Date R
     assert.match(out, /DHAKA_TZ_OK/);
 
     // UI components consume getModelTestLiveStatusDisplay & do not render guessed dates
-    const dashboardSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/Dashboard.tsx'), 'utf-8');
+    const mcqDashboardSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/McqDashboardView.tsx'), 'utf-8');
     const fullMockSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/FullMockExamsView.tsx'),
       'utf-8'
     );
-    assert.ok(dashboardSrc.includes('getModelTestLiveStatusDisplay'));
-    assert.ok(dashboardSrc.includes('liveDisplay.statusText'));
+    assert.ok(mcqDashboardSrc.includes('getModelTestLiveStatusDisplay'));
+    assert.ok(mcqDashboardSrc.includes('liveDisplay.statusText'));
     assert.ok(fullMockSrc.includes('getModelTestLiveStatusDisplay'));
     assert.ok(fullMockSrc.includes('liveDisplay.statusText'));
   });
@@ -534,7 +534,7 @@ describe('BAR Special Model Test UI & Announcement-Based Bar Council Exam Date R
     assert.ok(/^\d{4}-\d{2}-\d{2}$/.test(getTodayDateInputDhaka()));
 
     // UI shows exact required Bengali unannounced notice & guards SubscriptionPlansSection / SubscriptionModal / AppContext
-    const dashboardSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/Dashboard.tsx'), 'utf-8');
+    const mcqDashboardSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/McqDashboardView.tsx'), 'utf-8');
     const plansSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/SubscriptionPlansSection.tsx'),
       'utf-8'
@@ -545,7 +545,7 @@ describe('BAR Special Model Test UI & Announcement-Based Bar Council Exam Date R
     );
     const appCtxSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/context/AppContext.tsx'), 'utf-8');
 
-    assert.ok(dashboardSrc.includes('বার কাউন্সিল পরীক্ষার তারিখ এখনো ঘোষণা হয়নি'));
+    assert.ok(mcqDashboardSrc.includes('বার কাউন্সিল পরীক্ষার তারিখ এখনো ঘোষণা হয়নি'));
     assert.ok(plansSrc.includes('বার কাউন্সিল পরীক্ষার তারিখ এখনো ঘোষণা হয়নি'));
     assert.ok(modalSrc.includes('formatBarCouncilExamDateDhaka'));
     // AppContext must preserve empty/unannounced targetExamDate from localStorage without reverting to a hardcoded date

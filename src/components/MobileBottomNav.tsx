@@ -1,5 +1,5 @@
 import React from 'react';
-import { ClipboardCheck, Home, Layers, Menu, TrendingUp, User, BookMarked } from 'lucide-react';
+import { Award, ClipboardCheck, Home, Menu, PenTool, User } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
 interface MobileBottomNavProps {
@@ -34,43 +34,40 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ onOpenPortalDr
       onClick: () => setActiveScreen(homeTarget)
     },
     {
-      key: 'practice',
-      label: t('অনুশীলন', 'Practice'),
-      icon: Layers,
-      isActive:
-        activeScreen === 'subjects' ||
-        activeScreen === 'practice' ||
-        activeScreen === 'previous_year_practice',
-      onClick: () => setActiveScreen('subjects')
-    },
-    {
-      key: 'exams',
-      label: t('পরীক্ষা', 'Exams'),
+      key: 'mcq',
+      label: t('MCQ', 'MCQ'),
       icon: ClipboardCheck,
       isActive:
+        activeScreen === 'mcq_dashboard' ||
+        activeScreen === 'subjects' ||
+        activeScreen === 'practice' ||
+        activeScreen === 'previous_year_practice' ||
         activeScreen === 'tests' ||
         activeScreen === 'exam' ||
+        activeScreen === 'history' ||
         activeScreen === 'result',
-      onClick: () => setActiveScreen('tests')
+      onClick: () => setActiveScreen('mcq_dashboard')
     },
-    isLoggedIn
-      ? {
-          key: 'syllabus',
-          label: t('সিলেবাস', 'Syllabus'),
-          icon: TrendingUp,
-          isActive: activeScreen === 'syllabus_progress' || activeScreen === 'study_materials',
-          onClick: () => setActiveScreen('syllabus_progress')
-        }
-      : {
-          key: 'materials',
-          label: t('পাঠ্যসামগ্রী', 'Materials'),
-          icon: BookMarked,
-          isActive:
-            activeScreen === 'study_materials' ||
-            activeScreen === 'drafting' ||
-            activeScreen === 'problem_solution',
-          onClick: () => setActiveScreen('study_materials')
-        },
+    {
+      key: 'written',
+      label: t('লিখিত', 'Written'),
+      icon: PenTool,
+      isActive:
+        activeScreen === 'written_dashboard' ||
+        activeScreen === 'study_materials' ||
+        activeScreen === 'written_mode' ||
+        activeScreen === 'drafting' ||
+        activeScreen === 'problem_solution' ||
+        activeScreen === 'syllabus_progress',
+      onClick: () => setActiveScreen('written_dashboard')
+    },
+    {
+      key: 'viva',
+      label: t('ভাইভা', 'Viva'),
+      icon: Award,
+      isActive: activeScreen === 'viva_mode',
+      onClick: () => setActiveScreen('viva_mode')
+    },
     isLoggedIn && onOpenPortalDrawer
       ? {
           key: 'menu',
@@ -79,7 +76,6 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ onOpenPortalDr
           isActive:
             activeScreen === 'profile' ||
             activeScreen === 'favourites' ||
-            activeScreen === 'history' ||
             activeScreen === 'leaderboard' ||
             activeScreen === 'subscription' ||
             activeScreen === 'notices' ||
@@ -94,7 +90,6 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ onOpenPortalDr
           isActive:
             activeScreen === 'profile' ||
             activeScreen === 'favourites' ||
-            activeScreen === 'history' ||
             activeScreen === 'admin',
           onClick: () => setActiveScreen('profile')
         }

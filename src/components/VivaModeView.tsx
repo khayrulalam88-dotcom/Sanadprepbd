@@ -329,7 +329,7 @@ export const VivaModeView: React.FC = () => {
             }`}
           >
             {packageAccess.isTrialAccess
-              ? t('ট্যুর বিষয় (CPC ও SRA)', 'Tour Subjects (CPC & SRA)')
+              ? t('ফ্রি বিষয় (CPC ও SRA)', 'Free Subjects (CPC & SRA)')
               : t('সকল ৭টি আইন', 'All 7 Subjects')}
           </button>
           {CANONICAL_LAW_SUBJECT_SECTIONS.map(sec => {

@@ -638,7 +638,7 @@ export async function handlePhase2Routes(
             throw new WorkerHttpError(
               403,
               'TRIAL_MODEL_TEST_LIMIT_REACHED',
-              'ফ্রি ট্রায়ালে সর্বোচ্চ ৩টি মডেল টেস্টে অংশগ্রহণের সীমা পূর্ণ হয়েছে। সব মডেল টেস্ট আনলক করতে সাবস্ক্রিপশন নিন।'
+              'ফ্রি অ্যাকাউন্টে সর্বোচ্চ ৩টি মডেল টেস্টে অংশগ্রহণের সীমা পূর্ণ হয়েছে। পরবর্তী মডেল টেস্ট আনলক করতে পেইড সাবস্ক্রিপশন গ্রহণ করুন।'
             );
           }
           throw new WorkerHttpError(

@@ -327,8 +327,8 @@ export const LoginModal: React.FC = () => {
               <>
                 <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-[11px] font-semibold text-emerald-800 dark:text-emerald-200">
                   {t(
-                    'নতুন নিবন্ধন ও ইমেইল ভেরিফিকেশনের সাথে সাথে ৩ দিনের (৭২ ঘণ্টা) ফ্রি এক্সেস স্বয়ংক্রিয়ভাবে চালু হবে।',
-                    'New verified registrations automatically receive 3 days (72 hours) of free access.'
+                    'নিবন্ধন করেই ৩টি সম্পূর্ণ ফ্রি মডেল টেস্ট এবং CPC ও SRA বিষয়ে স্থায়ী ফ্রি প্রস্তুতি শুরু করুন।',
+                    'Sign up to unlock 3 free Model Tests and permanent free access to CPC & SRA.'
                   )}
                 </div>
                 <div>

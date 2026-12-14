@@ -118,23 +118,23 @@ export const SubjectsView: React.FC = () => {
         </div>
       </div>
 
-      {/* 2-Subject Free App Tour Notice Banner */}
+      {/* 2-Subject Permanent Free Access Banner */}
       {isTrialTour && (
         <div className="bg-gradient-to-r from-[#102A43]/5 via-amber-500/10 to-transparent dark:from-slate-900 dark:via-amber-950/30 dark:to-slate-900 rounded-3xl p-5 sm:p-6 border border-[#D4AF37]/70 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1">
             <p className="text-xs font-extrabold text-[#B38E22] dark:text-[#D4AF37] uppercase tracking-wider">
-              {t('৩ দিনের ফ্রি অ্যাপ ট্যুর (৭২ ঘণ্টা)', '3-Day Free App Tour (72 Hours)')}
+              {t('স্থায়ী ফ্রি প্রস্তুতি (CPC ও SRA)', 'Permanent Free Subjects (CPC & SRA)')}
             </p>
             <h3 className="text-base sm:text-lg font-black text-[#102A43] dark:text-white">
               {t(
-                'দেওয়ানি কার্যবিধি (CPC) ও সুনির্দিষ্ট প্রতিকার আইন (SRA) আনলক রয়েছে',
-                'CPC & Specific Relief Act (SRA) are Unlocked for Your Tour'
+                'দেওয়ানি কার্যবিধি (CPC) ও সুনির্দিষ্ট প্রতিকার আইন (SRA) স্থায়ীভাবে আনলক রয়েছে',
+                'CPC & Specific Relief Act (SRA) are Permanently Unlocked'
               )}
             </h3>
             <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
               {t(
-                'ফ্রি ট্যুরে আপনি ২টি মূল আইনের পূর্ণ অনুশীলন করতে পারবেন। বাকি ৫টি আইন ও সম্পূর্ণ ৭টি বিষয়ের অনুশীলন আনলক করতে যেকোনো পেইড প্যাকেজ বেছে নিন।',
-                'You can explore 2 core subjects (CPC & SRA) during your 3-day Free App Tour. Upgrade to any paid package to unlock all 7 statutory subjects.'
+                'ফ্রি অ্যাকাউন্টে আপনি এই ২টি মূল আইনের পূর্ণ অনুশীলন করতে পারবেন। বাকি ৫টি আইন ও সম্পূর্ণ ৭টি বিষয়ের অনুশীলন আনলক করতে যেকোনো পেইড প্যাকেজ বেছে নিন।',
+                'You can practice these 2 core subjects permanently on a free account. Upgrade to any paid package to unlock all 7 statutory subjects.'
               )}
             </p>
           </div>

@@ -708,7 +708,7 @@ export async function handleWrittenAndVivaRoutes(
         status: 403,
         payload: {
           error: 'SUBSCRIPTION_REQUIRED',
-          message: 'Active subscription or Free App Tour is required for Viva favourites.'
+          message: 'Active student account is required for Viva favourites.'
         }
       };
     }
@@ -783,7 +783,7 @@ export async function handleWrittenAndVivaRoutes(
         status: 403,
         payload: {
           error: 'SUBSCRIPTION_REQUIRED',
-          message: 'Active subscription or Free App Tour is required for Viva favourites.'
+          message: 'Active student account is required for Viva favourites.'
         }
       };
     }
@@ -867,7 +867,7 @@ export async function handleWrittenAndVivaRoutes(
         status: 403,
         payload: {
           error: 'SUBSCRIPTION_REQUIRED',
-          message: 'Active subscription or Free App Tour is required for Viva favourites.'
+          message: 'Active student account is required for Viva favourites.'
         }
       };
     }

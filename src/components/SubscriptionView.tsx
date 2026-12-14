@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Clock, Crown, Receipt } from 'lucide-react';
+import { ArrowLeft, Crown, Receipt } from 'lucide-react';
 import { useApp, useBackDismissibleModal } from '../context/AppContext';
 import { SubscriptionPlansSection } from './SubscriptionPlansSection';
 import { StudentPaymentHistoryModal } from './StudentPaymentHistoryModal';
-import { formatFreeTrialRemainingDhaka, formatModelTestScheduledDateDhaka } from '../lib/dateTimeDhaka';
+import { formatModelTestScheduledDateDhaka } from '../lib/dateTimeDhaka';
 
 export const SubscriptionView: React.FC = () => {
   const {
@@ -12,7 +12,6 @@ export const SubscriptionView: React.FC = () => {
     setActiveScreen,
     activeSubscription,
     complimentaryAccess,
-    freeTrial,
     packageAccess,
     trialModelTestStatus,
     openSubscriptionModal
@@ -22,11 +21,6 @@ export const SubscriptionView: React.FC = () => {
   useBackDismissibleModal('subscription_view_payment_history', showPaymentHistoryModal, () =>
     setShowPaymentHistoryModal(false)
   );
-
-  const trialRemainingText =
-    packageAccess.isTrialAccess && freeTrial?.expiresAt
-      ? formatFreeTrialRemainingDhaka(freeTrial.expiresAt, Date.now(), language)
-      : '';
 
   return (
     <div className="space-y-6 pb-16">
@@ -58,16 +52,10 @@ export const SubscriptionView: React.FC = () => {
                 </>
               ) : packageAccess.isTrialAccess ? (
                 <span className="inline-flex flex-wrap items-center gap-2">
-                  <span>{t('৭২ ঘণ্টার ফ্রি ট্রায়াল সক্রিয়', '72-Hour Free Trial Active')}</span>
-                  {trialRemainingText && (
-                    <span className="inline-flex items-center gap-1 font-mono tabular-nums text-emerald-700 dark:text-emerald-400 font-bold">
-                      <Clock className="w-3.5 h-3.5" />
-                      {trialRemainingText}
-                    </span>
-                  )}
+                  <span>{t('ফ্রি অ্যাকাউন্ট (CPC ও SRA স্থায়ী ফ্রি)', 'Free Account (Permanent CPC & SRA)')}</span>
                   {trialModelTestStatus && (
                     <span className="font-mono tabular-nums font-bold text-[#102A43] dark:text-[#D4AF37]">
-                      · {t('ট্রায়াল মক টেস্ট:', 'Trial Mocks:')}{' '}
+                      · {t('ফ্রি মডেল টেস্ট:', 'Free Mocks:')}{' '}
                       {trialModelTestStatus.attemptsUsed}/{trialModelTestStatus.maxAttempts}
                     </span>
                   )}

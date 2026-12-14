@@ -1416,7 +1416,7 @@ describe('Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs)', () 
     );
     assert.equal(convRes.status, 200);
 
-    // 32a: Free student (post-72h trial) gets 403 SUBSCRIPTION_REQUIRED
+    // 32a: Free student who already consumed 3 free Model Tests gets 403 TRIAL_MODEL_TEST_LIMIT_REACHED
     const freeUid = 'student_free_100';
     h.fsStub.setDoc(
       'users',
@@ -1442,6 +1442,15 @@ describe('Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs)', () 
         h.env
       )
     ).json()) as any;
+    for (let i = 1; i <= 3; i++) {
+      await h.env.DB!
+        .prepare(
+          `INSERT INTO edge_trial_exam_reservations (user_id, exam_id, attempt_id, status, created_at, updated_at)
+           VALUES (?1, ?2, ?3, 'submitted', ?4, ?4)`
+        )
+        .bind(freeUid, `exam_prior_conv_${i}`, `att_conv_prior_${i}`, '2026-11-25T10:00:00.000Z')
+        .run();
+    }
 
     const freeStart = await h.handler(
       new Request('https://worker.example/api/exams/start', {
@@ -1456,7 +1465,7 @@ describe('Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs)', () 
       h.env
     );
     assert.equal(freeStart.status, 403);
-    assert.equal(((await freeStart.json()) as any).error, 'SUBSCRIPTION_REQUIRED');
+    assert.equal(((await freeStart.json()) as any).error, 'TRIAL_MODEL_TEST_LIMIT_REACHED');
 
     // 32b: Pro student receives 100 sanitized questions & gets +1/-0.25 graded out of 100
     const proUid = 'student_pro_100';

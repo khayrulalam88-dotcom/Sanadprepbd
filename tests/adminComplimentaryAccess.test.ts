@@ -500,7 +500,7 @@ describe('Sanad Prep BD — Owner Admin Complimentary Package Access', async () 
     assert.equal(activeRes.access.fullMock, true);
     assert.equal(activeRes.access.favourites, true);
 
-    // Revoke in mirror -> fails closed
+    // Revoke in mirror -> falls back to permanent free tier (fullMock false, CPC/SRA only, accessSource: 'free')
     mirror.complimentaryAccess[uid] = {
       ...mirror.complimentaryAccess[uid]!,
       status: 'revoked',
@@ -515,8 +515,10 @@ describe('Sanad Prep BD — Owner Admin Complimentary Package Access', async () 
       false,
       nowMs
     );
-    assert.equal(revokedRes.access.hasActiveAccess, false);
     assert.equal(revokedRes.access.accessSource, 'free');
+    assert.equal(revokedRes.access.isComplimentaryAccess, false);
+    assert.equal(revokedRes.access.fullMock, false);
+    assert.deepEqual(revokedRes.access.allowedSubjectIds, ['sub_cpc', 'sub_sra']);
   });
 
   test('3. Worker HTTP complimentary flow enforces Owner-only access, grant, duplicate conflict, replace, extend, revoke, and zero revenue inflation', async () => {

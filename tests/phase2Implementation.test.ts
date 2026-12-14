@@ -398,13 +398,21 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
     const future = new Date(Date.now() + 86_400_000 * 30).toISOString();
     const past = new Date(Date.now() - 86_400_000).toISOString();
 
-    const free = evaluatePackageAccess({ isOwner: false, activeSubscription: null });
+    const guest = evaluatePackageAccess({ isAuthenticated: false, isOwner: false, activeSubscription: null });
     assert.deepEqual(
-      [free.fullMock, free.questionBank, free.subjectPractice, free.pyqPractice, free.favourites],
+      [guest.fullMock, guest.questionBank, guest.subjectPractice, guest.pyqPractice, guest.favourites],
       [false, false, false, false, false]
     );
 
+    const free = evaluatePackageAccess({ isOwner: false, activeSubscription: null });
+    assert.deepEqual(
+      [free.fullMock, free.questionBank, free.subjectPractice, free.pyqPractice, free.favourites],
+      [false, true, true, true, true]
+    );
+    assert.deepEqual(free.allowedSubjectIds, ['sub_cpc', 'sub_sra']);
+
     const expired = evaluatePackageAccess({
+      isAuthenticated: false,
       activeSubscription: { packageId: 'pkg_monthly', status: 'active', expiresAt: past }
     });
     assert.deepEqual(
@@ -413,6 +421,7 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
     );
 
     const unknownPkg = evaluatePackageAccess({
+      isAuthenticated: false,
       activeSubscription: { packageId: 'pkg_unknown_tier', status: 'active', expiresAt: future }
     });
     assert.deepEqual(
@@ -693,11 +702,13 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
     const pSess = await (await fetchOrCall(worker, env, 'POST', '/api/auth/session', 'tok-promock', { deviceInfo: 'B2' })).json() as { session: { sessionId: string } };
     const fSess = await (await fetchOrCall(worker, env, 'POST', '/api/auth/session', 'tok-free', { deviceInfo: 'B3' })).json() as { session: { sessionId: string } };
 
-    // Free account MUST be denied Subject Practice & Favourites (403)
-    const fQueueRes = await fetchOrCall(worker, env, 'GET', '/api/practice/queue?subjectId=sub_cpc', 'tok-free', undefined, fSess.session.sessionId);
-    assert.equal(fQueueRes.status, 403);
+    // Free account gets CPC/SRA permanently (200), but locked subjects (sub_crpc) MUST be denied (403)
+    const fCpcQueueRes = await fetchOrCall(worker, env, 'GET', '/api/practice/queue?subjectId=sub_cpc', 'tok-free', undefined, fSess.session.sessionId);
+    assert.equal(fCpcQueueRes.status, 200);
+    const fCrpcQueueRes = await fetchOrCall(worker, env, 'GET', '/api/practice/queue?subjectId=sub_crpc', 'tok-free', undefined, fSess.session.sessionId);
+    assert.equal(fCrpcQueueRes.status, 403);
     const fFavRes = await fetchOrCall(worker, env, 'GET', '/api/favourites', 'tok-free', undefined, fSess.session.sessionId);
-    assert.equal(fFavRes.status, 403);
+    assert.equal(fFavRes.status, 200);
 
     // ProMock (pkg_pro_mock) MUST have Subject Practice & Favourites enabled (200)
     const pQueueRes = await fetchOrCall(worker, env, 'GET', '/api/practice/queue?subjectId=sub_cpc', 'tok-promock', undefined, pSess.session.sessionId);
@@ -996,20 +1007,35 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
       ).json()) as { session: { sessionId: string } };
       const sid = sessJson.session.sessionId;
 
+      if (!tier.packageId) {
+        // Free user: CPC practice & PYQ & favourites are 200, locked subject sub_crpc is 403, first full_mock is 200 (up to 3 total)
+        const cpcPracticeRes = await fetchOrCall(worker, env, 'GET', '/api/practice/queue?subjectId=sub_cpc', tier.token, undefined, sid);
+        assert.equal(cpcPracticeRes.status, 200, 'free CPC subjectPractice status');
+        const crpcPracticeRes = await fetchOrCall(worker, env, 'GET', '/api/practice/queue?subjectId=sub_crpc', tier.token, undefined, sid);
+        assert.equal(crpcPracticeRes.status, 403, 'free locked subjectPractice status');
+        const crpcQbRes = await fetchOrCall(worker, env, 'GET', '/api/questions?subjectId=sub_crpc', tier.token, undefined, sid);
+        assert.equal(crpcQbRes.status, 403, 'free locked questionBank status');
+        const pyqRes = await fetchOrCall(worker, env, 'GET', '/api/previous-year-practice/meta', tier.token, undefined, sid);
+        assert.equal(pyqRes.status, 200, 'free pyqPractice meta status');
+        const favRes = await fetchOrCall(worker, env, 'GET', '/api/favourites', tier.token, undefined, sid);
+        assert.equal(favRes.status, 200, 'free favourites status');
+        continue;
+      }
+
       const fullMockRes = await fetchOrCall(worker, env, 'POST', '/api/exams/start', tier.token, { examId: paidMockExam.id }, sid);
-      assert.equal(fullMockRes.status, tier.expectedStatus, `${tier.packageId || 'free'} fullMock status`);
+      assert.equal(fullMockRes.status, tier.expectedStatus, `${tier.packageId} fullMock status`);
 
       const qbRes = await fetchOrCall(worker, env, 'GET', '/api/questions?paidOnly=true', tier.token, undefined, sid);
-      assert.equal(qbRes.status, tier.expectedStatus, `${tier.packageId || 'free'} questionBank status`);
+      assert.equal(qbRes.status, tier.expectedStatus, `${tier.packageId} questionBank status`);
 
       const practiceRes = await fetchOrCall(worker, env, 'GET', '/api/practice/queue?subjectId=sub_cpc', tier.token, undefined, sid);
-      assert.equal(practiceRes.status, tier.expectedStatus, `${tier.packageId || 'free'} subjectPractice status`);
+      assert.equal(practiceRes.status, tier.expectedStatus, `${tier.packageId} subjectPractice status`);
 
       const pyqRes = await fetchOrCall(worker, env, 'GET', '/api/previous-year-practice/meta', tier.token, undefined, sid);
-      assert.equal(pyqRes.status, tier.expectedStatus, `${tier.packageId || 'free'} pyqPractice status`);
+      assert.equal(pyqRes.status, tier.expectedStatus, `${tier.packageId} pyqPractice status`);
 
       const favRes = await fetchOrCall(worker, env, 'GET', '/api/favourites', tier.token, undefined, sid);
-      assert.equal(favRes.status, tier.expectedStatus, `${tier.packageId || 'free'} favourites status`);
+      assert.equal(favRes.status, tier.expectedStatus, `${tier.packageId} favourites status`);
     }
   });
 });

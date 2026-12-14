@@ -697,6 +697,15 @@ describe('Firestore 429 Quota Protection & D1-First Question Bank', () => {
       exp: Math.floor((virtualNowMs + 3_600_000) / 1000)
     });
     const noSubSess = await establishSession(noSubToken);
+    for (let idx = 1; idx <= 3; idx++) {
+      await env.DB!
+        .prepare(
+          `INSERT INTO edge_trial_exam_reservations (user_id, exam_id, attempt_id, status, created_at, updated_at)
+           VALUES (?1, ?2, ?3, 'submitted', ?4, ?4)`
+        )
+        .bind('student_d1_unsub', `exam_prior_d1_${idx}`, `att_d1_prior_${idx}`, new Date(virtualNowMs - idx * 60_000).toISOString())
+        .run();
+    }
 
     // Advance past D1 freshness TTL AND simulate full Firestore 429 quota exhaustion
     virtualNowMs += 10_000;
@@ -723,9 +732,9 @@ describe('Firestore 429 Quota Protection & D1-First Question Bank', () => {
     assert.ok(model01);
     assert.equal(model01.isPaid, true);
 
-    // Unsubscribed student stays blocked on practice & mock exams even during Firestore 429
+    // Unsubscribed student stays blocked on locked-subject practice & inactive/paid mock exams even during Firestore 429
     const blockedPracRes = await handler(
-      new Request('https://sanadprepbd.pages.dev/api/practice/questions?limit=5&offset=0', {
+      new Request('https://sanadprepbd.pages.dev/api/practice/questions?subjectId=sub_crpc&limit=5&offset=0', {
         headers: { Authorization: `Bearer ${noSubToken}`, 'X-Session-Id': noSubSess }
       }),
       env

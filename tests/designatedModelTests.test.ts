@@ -1098,6 +1098,7 @@ describe('Sanad Prep BD — Three Fixed Designated Model Tests & Atomic 1-Attemp
 
   test('4. Student UI removes Retry/Retake on designated Model Tests while preserving required view invariants', () => {
     const fullMockSrc = fs.readFileSync(path.resolve('src/components/FullMockExamsView.tsx'), 'utf-8');
+    const mcqDashboardSrc = fs.readFileSync(path.resolve('src/components/McqDashboardView.tsx'), 'utf-8');
     const dashboardSrc = fs.readFileSync(path.resolve('src/components/Dashboard.tsx'), 'utf-8');
 
     assert.equal(fullMockSrc.includes('getEligibleFullMockExams'), true);
@@ -1106,11 +1107,12 @@ describe('Sanad Prep BD — Three Fixed Designated Model Tests & Atomic 1-Attemp
     assert.equal(fullMockSrc.includes('ফলাফল দেখুন'), true);
     assert.equal(fullMockSrc.includes('পুনরায় দিন'), false);
 
-    assert.equal(dashboardSrc.includes("setActiveScreen('tests')"), true);
-    assert.equal(dashboardSrc.includes('visibleMockExams.map'), true);
-    assert.equal(dashboardSrc.includes('startExam(visibleMockExams[0].id)'), false);
-    assert.equal(dashboardSrc.includes('Free Demo'), false);
-    assert.equal(dashboardSrc.includes('ফ্রি ডেমো'), false);
-    assert.equal(dashboardSrc.includes('isDesignatedFixedModelTest'), true);
+    assert.equal(dashboardSrc.includes("setActiveScreen('mcq_dashboard')"), true);
+    assert.equal(mcqDashboardSrc.includes("setActiveScreen('tests')"), true);
+    assert.equal(mcqDashboardSrc.includes('visibleMockExams.map'), true);
+    assert.equal(mcqDashboardSrc.includes('startExam(visibleMockExams[0].id)'), false);
+    assert.equal(mcqDashboardSrc.includes('Free Demo'), false);
+    assert.equal(mcqDashboardSrc.includes('ফ্রি ডেমো'), false);
+    assert.equal(mcqDashboardSrc.includes('isDesignatedFixedModelTest'), true);
   });
 });

@@ -78,6 +78,24 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
           icon: LayoutDashboard
         },
         {
+          screen: 'mcq_dashboard',
+          labelBn: 'MCQ হাব',
+          labelEn: 'MCQ Hub',
+          icon: ClipboardCheck
+        },
+        {
+          screen: 'written_dashboard',
+          labelBn: 'Written হাব',
+          labelEn: 'Written Hub',
+          icon: PenTool
+        },
+        {
+          screen: 'viva_mode',
+          labelBn: 'Viva (Read-Only)',
+          labelEn: 'Viva (Read-Only)',
+          icon: Award
+        },
+        {
           screen: 'profile',
           labelBn: 'স্টুডেন্ট প্রোফাইল',
           labelEn: 'Student Profile',
@@ -241,13 +259,11 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
               ? t('প্রো পাস সক্রিয়', 'Pro Pass Active')
               : packageAccess.isComplimentaryAccess
                 ? t('অ্যাডমিন প্রদত্ত পাস', 'Complimentary Pass')
-                : packageAccess.isTrialAccess
-                  ? t('৭২ ঘণ্টার ট্রায়াল', '72h Free Trial')
-                  : t('সীমিত ফ্রি', 'Free Tier')}
+                : t('ফ্রি অ্যাকাউন্ট (CPC ও SRA)', 'Free Account (CPC & SRA)')}
           </span>
           {packageAccess.isTrialAccess && trialModelTestStatus && (
             <span className="font-mono tabular-nums font-bold text-[#D4AF37] shrink-0">
-              {t('মক:', 'Mocks:')} {trialModelTestStatus.attemptsUsed}/{trialModelTestStatus.maxAttempts}
+              {t('ফ্রি মক:', 'Free Mocks:')} {trialModelTestStatus.attemptsUsed}/{trialModelTestStatus.maxAttempts}
             </span>
           )}
           {!packageAccess.isTrialAccess && syllabusProgress && (

@@ -315,7 +315,7 @@ export function registerWrittenAndVivaRoutes(deps: WrittenVivaExpressDeps): void
       if (access && !hasPackageCapability(access, 'favourites')) {
         return res.status(403).json({
           error: 'SUBSCRIPTION_REQUIRED',
-          message: 'Active subscription or Free App Tour is required for Viva favourites.'
+          message: 'Active student account is required for Viva favourites.'
         });
       }
 
@@ -377,7 +377,7 @@ export function registerWrittenAndVivaRoutes(deps: WrittenVivaExpressDeps): void
       if (access && !hasPackageCapability(access, 'favourites')) {
         return res.status(403).json({
           error: 'SUBSCRIPTION_REQUIRED',
-          message: 'Active subscription or Free App Tour is required for Viva favourites.'
+          message: 'Active student account is required for Viva favourites.'
         });
       }
 
@@ -437,7 +437,7 @@ export function registerWrittenAndVivaRoutes(deps: WrittenVivaExpressDeps): void
       if (access && !hasPackageCapability(access, 'favourites')) {
         return res.status(403).json({
           error: 'SUBSCRIPTION_REQUIRED',
-          message: 'Active subscription or Free App Tour is required for Viva favourites.'
+          message: 'Active student account is required for Viva favourites.'
         });
       }
 

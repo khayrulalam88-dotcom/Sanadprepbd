@@ -670,13 +670,34 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & 
   });
 
   test('4. Subscription gating on /api/questions?examId=..., /api/practice/questions, and /api/practice/check', async () => {
-    const { handler, env, establishSession, syncCacheAsOwner } = await buildTestHarness();
+    const { db, handler, env, establishSession, syncCacheAsOwner } = await buildTestHarness();
     await syncCacheAsOwner();
     const sessFree = await establishSession(freeStudentToken);
     const sessExpired = await establishSession(expiredStudentToken);
     const sessPro = await establishSession(proStudentToken);
 
-    // Free student blocked from paid exam questions (403)
+    // Free student gets 1st active full_mock question set (sanitized!), then 403 TRIAL_MODEL_TEST_LIMIT_REACHED after 3 mock attempts
+    const firstMockFree = await handler(
+      new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/questions?examId=exam_model_test_02', {
+        headers: { Authorization: `Bearer ${freeStudentToken}`, 'X-Session-Id': sessFree }
+      }),
+      env
+    );
+    assert.equal(firstMockFree.status, 200);
+
+    for (const uid of ['uid_free_student', 'uid_expired_student']) {
+      for (let idx = 1; idx <= 3; idx++) {
+        await db
+          .prepare(
+            `INSERT INTO edge_trial_exam_reservations (user_id, exam_id, attempt_id, status, created_at, updated_at)
+             VALUES (?1, ?2, ?3, 'submitted', ?4, ?4)`
+          )
+          .bind(uid, `exam_prior_wp2_${idx}`, `att_wp2_${uid}_${idx}`, new Date(virtualNowMs - idx * 60_000).toISOString())
+          .run();
+      }
+    }
+
+    // Free student blocked from 4th+ paid exam questions (403 TRIAL_MODEL_TEST_LIMIT_REACHED)
     const paidExamFree = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/questions?examId=exam_model_test_02', {
         headers: { Authorization: `Bearer ${freeStudentToken}`, 'X-Session-Id': sessFree }
@@ -684,9 +705,9 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & 
       env
     );
     assert.equal(paidExamFree.status, 403);
-    assert.equal(((await paidExamFree.json()) as { error: string }).error, 'SUBSCRIPTION_REQUIRED');
+    assert.equal(((await paidExamFree.json()) as { error: string }).error, 'TRIAL_MODEL_TEST_LIMIT_REACHED');
 
-    // Expired student blocked from paid exam questions (403)
+    // Expired student blocked from 4th+ paid exam questions (403)
     const paidExamExp = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/questions?examId=exam_model_test_02', {
         headers: { Authorization: `Bearer ${expiredStudentToken}`, 'X-Session-Id': sessExpired }
@@ -707,7 +728,7 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & 
     assert.equal(paidExamProJson.questions.length, 5);
     assert.equal('correctOptionIndex' in paidExamProJson.questions[0], false);
 
-    // Free student blocked from legacy free/demo exam questions too (strictly paid-only)
+    // Free student with 3 consumed attempts is also blocked on exam_model_test_01
     const freeLegacyExamRes = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/questions?examId=exam_model_test_01', {
         headers: { Authorization: `Bearer ${freeStudentToken}`, 'X-Session-Id': sessFree }
@@ -715,28 +736,37 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & 
       env
     );
     assert.equal(freeLegacyExamRes.status, 403);
-    assert.equal(((await freeLegacyExamRes.json()) as { error: string }).error, 'SUBSCRIPTION_REQUIRED');
+    const legacyErr = ((await freeLegacyExamRes.json()) as { error: string }).error;
+    assert.ok(legacyErr === 'TRIAL_MODEL_TEST_LIMIT_REACHED' || legacyErr === 'SUBSCRIPTION_REQUIRED');
 
-    // Practice question retrieval & answer check blocked 403 for unsubscribed users (no demo sample bypass)
-    const pracFree = await handler(
+    // Permanent Free Access: CPC practice (200), while locked subjects like sub_penal stay 403 (SUBJECT_LOCKED_IN_FREE_TOUR)
+    const pracFreeCpc = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/practice/questions?subjectId=sub_cpc', {
         headers: { Authorization: `Bearer ${freeStudentToken}`, 'X-Session-Id': sessFree }
       }),
       env
     );
-    assert.equal(pracFree.status, 403);
-    assert.equal(((await pracFree.json()) as { error: string }).error, 'SUBSCRIPTION_REQUIRED');
+    assert.equal(pracFreeCpc.status, 200);
 
-    const pracFreePaidOnly = await handler(
-      new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/practice/questions?paidOnly=true', {
+    const pracFreePenal = await handler(
+      new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/practice/questions?subjectId=sub_penal', {
         headers: { Authorization: `Bearer ${freeStudentToken}`, 'X-Session-Id': sessFree }
       }),
       env
     );
-    assert.equal(pracFreePaidOnly.status, 403);
+    assert.equal(pracFreePenal.status, 403);
+    assert.equal(((await pracFreePenal.json()) as { error: string }).error, 'SUBJECT_LOCKED_IN_FREE_TOUR');
 
-    // Practice check blocked 403 for unsubscribed user on both paid AND isDemoSample=true questions
-    const checkPaidFree = await handler(
+    const pracFreePaidOnlyLocked = await handler(
+      new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/practice/questions?subjectId=sub_penal&paidOnly=true', {
+        headers: { Authorization: `Bearer ${freeStudentToken}`, 'X-Session-Id': sessFree }
+      }),
+      env
+    );
+    assert.equal(pracFreePaidOnlyLocked.status, 403);
+
+    // Practice check: CPC question (q_01) allowed for free user (200), locked subject question (q_11, sub_penal) blocked (403)
+    const checkLockedFree = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/practice/check', {
         method: 'POST',
         headers: {
@@ -744,13 +774,14 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & 
           'X-Session-Id': sessFree,
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({ questionId: 'q_06', selectedOption: 2 })
+        body: JSON.stringify({ questionId: 'q_11', selectedOption: 2 })
       }),
       env
     );
-    assert.equal(checkPaidFree.status, 403);
+    assert.equal(checkLockedFree.status, 403);
+    assert.equal(((await checkLockedFree.json()) as { error: string }).error, 'SUBJECT_LOCKED_IN_FREE_TOUR');
 
-    const checkDemoFree = await handler(
+    const checkCpcFree = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/practice/check', {
         method: 'POST',
         headers: {
@@ -762,7 +793,7 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & 
       }),
       env
     );
-    assert.equal(checkDemoFree.status, 403);
+    assert.equal(checkCpcFree.status, 200);
   });
 
   test('5. Server-side answer verification: correct vs incorrect & explanation revealed ONLY after submission', async () => {

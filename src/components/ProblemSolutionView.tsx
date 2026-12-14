@@ -128,7 +128,7 @@ export const ProblemSolutionView: React.FC = () => {
             }`}
           >
             {packageAccess.isTrialAccess
-              ? t('ট্যুর বিষয় (CPC ও SRA)', 'Tour Subjects (CPC & SRA)')
+              ? t('ফ্রি বিষয় (CPC ও SRA)', 'Free Subjects (CPC & SRA)')
               : t('সকল সমস্যা', 'All Problems')}
           </button>
           {CANONICAL_LAW_SUBJECT_SECTIONS.map(sec => {

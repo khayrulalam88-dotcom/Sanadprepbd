@@ -808,9 +808,9 @@ describe('Student Profile (SPB-ID), 72h Trial Model Tests, Real Syllabus Progres
     assert.equal(fourthAttempt.status, 403);
     assert.equal(((await fourthAttempt.json()) as { error: string }).error, 'TRIAL_MODEL_TEST_LIMIT_REACHED');
 
-    // Expire 72h Trial -> unselected and unused student (new student) or after expiry is blocked with SUBSCRIPTION_REQUIRED
+    // Permanent Free Access (no 72h expiry): even after 72h+, CPC/SRA remains unlocked and 4th Model Test stays blocked with TRIAL_MODEL_TEST_LIMIT_REACHED
     nowMs += FREE_TRIAL_DURATION_MS + 60_000;
-    const expiredStart = await handler(
+    const after72hAttempt = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/exams/start', {
         method: 'POST',
         headers: { Authorization: `Bearer ${trialTok}`, 'X-Session-Id': sessionId, 'Content-Type': 'application/json' },
@@ -818,8 +818,8 @@ describe('Student Profile (SPB-ID), 72h Trial Model Tests, Real Syllabus Progres
       }),
       env
     );
-    assert.equal(expiredStart.status, 403);
-    assert.equal(((await expiredStart.json()) as { error: string }).error, 'SUBSCRIPTION_REQUIRED');
+    assert.equal(after72hAttempt.status, 403);
+    assert.equal(((await after72hAttempt.json()) as { error: string }).error, 'TRIAL_MODEL_TEST_LIMIT_REACHED');
   });
 
   test('3. Worker: Real Syllabus Progress prevents double-counting, excludes drafts/deleted, isolates UIDs & locks non-CPC/SRA in trial', async () => {
