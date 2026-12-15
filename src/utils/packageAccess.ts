@@ -418,9 +418,9 @@ export function isSubjectAccessible(
 export function getSubjectAccessDenialMessage(
   _subjectId?: string | null,
   language: Language = 'bn',
-  isTrialActive = false
+  isFreeTier = false
 ): string {
-  if (isTrialActive) {
+  if (isFreeTier) {
     return language === 'bn'
       ? 'ফ্রি অ্যাকাউন্টে দেওয়ানি কার্যবিধি (CPC) এবং সুনির্দিষ্ট প্রতিকার আইন (SRA) স্থায়ীভাবে আনলক রয়েছে। এই বিষয়সহ সকল ৭টি বিষয় আনলক করতে পেইড সাবস্ক্রিপশন গ্রহণ করুন।'
       : 'Free accounts permanently unlock Code of Civil Procedure (CPC) and Specific Relief Act (SRA). Upgrade to a paid subscription to unlock all 7 Bar Council subjects.';
