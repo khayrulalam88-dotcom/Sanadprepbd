@@ -182,6 +182,7 @@ export const AdminWrittenModelExamsTab: React.FC = () => {
 
   return (
     <div className="space-y-5">
+      <style>{'@media print { body * { visibility: hidden !important; } .written-model-result-print, .written-model-result-print * { visibility: visible !important; } .written-model-result-print { position: absolute; inset: 0; } }'}</style>
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-2">
         <div className="flex items-center justify-between gap-3">
           <div>
@@ -257,7 +258,7 @@ export const AdminWrittenModelExamsTab: React.FC = () => {
               <button disabled={busy || selectedAttempt.status !== 'graded'} onClick={() => void publishResult()} className="rounded-lg bg-teal-700 text-white px-3 py-2 text-xs font-bold"><Send className="inline w-3.5 h-3.5 mr-1"/>{t('শিক্ষার্থীর কাছে প্রকাশ','Publish to student')}</button>
               <button onClick={() => window.print()} className="rounded-lg bg-slate-100 dark:bg-slate-800 px-3 py-2 text-xs font-bold"><Printer className="inline w-3.5 h-3.5 mr-1"/>{t('মার্কশিট প্রিন্ট / PDF','Print / PDF marksheet')}</button>
             </div>}
-            {(selectedAttempt.status === 'received' || selectedAttempt.status === 'graded') && <div className="hidden print:block text-black bg-white p-8">
+            {(selectedAttempt.status === 'received' || selectedAttempt.status === 'graded') && <div className="written-model-result-print hidden print:block text-black bg-white p-8">
               <h1 className="text-2xl font-bold text-center">সনদ প্রস্তুতি বিডি</h1><h2 className="text-lg font-bold text-center mt-2">{selectedExam.title}</h2>
               <p className="mt-5">শিক্ষার্থী: {selectedAttempt.studentName} ({selectedAttempt.studentEmail})</p>
               <table className="w-full border-collapse mt-5 text-sm"><thead><tr><th className="border p-2 text-left">প্রশ্ন</th><th className="border p-2">প্রাপ্ত নম্বর</th><th className="border p-2">পূর্ণমান</th></tr></thead><tbody>{selectedExam.questions.map(q => <tr key={q.id}><td className="border p-2">{q.titleBn}</td><td className="border p-2 text-center">{gradeDrafts[q.id]?.awardedMarks || 0}</td><td className="border p-2 text-center">{q.maxMarks}</td></tr>)}</tbody></table>
