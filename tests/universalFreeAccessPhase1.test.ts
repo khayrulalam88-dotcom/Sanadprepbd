@@ -609,7 +609,7 @@ describe('Sanad Prep BD — Permanent Free CPC/SRA Access, Three Free Model Test
       }),
       env
     );
-    assert.equal(favAllowedCpcRes.status, 403);
+    assert.equal(favAllowedCpcRes.status, 200);
 
     const favLockedCrpcRes = await handler(
       new Request('https://api.sanadprepbd.com/api/favourites?subjectId=sub_crpc', {
