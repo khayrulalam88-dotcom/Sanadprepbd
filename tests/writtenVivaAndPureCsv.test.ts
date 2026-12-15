@@ -1348,7 +1348,11 @@ describe('Sanad Prep BD — Written Mode, Read-Only Viva Mode, Pure CSV & Isolat
       assert.equal(impViva.status, 200);
 
       // Student reads written question & submits answer
-      const wList = (await (await fetch(`${baseUrl}/api/written/questions?subjectId=sub_crpc`)).json()) as {
+      const wListRes = await fetch(`${baseUrl}/api/written/questions?subjectId=sub_crpc`);
+      assert.equal(wListRes.status, 401);
+      const wList = (await (await fetch(`${baseUrl}/api/written/questions?subjectId=sub_crpc`, {
+        headers: { Authorization: `Bearer ${stuToken}`, 'X-Session-Id': stuSess.sessionId }
+      })).json()) as {
         items: Array<{ id: string }>;
       };
       assert.equal(wList.items.length, 1);
@@ -1380,7 +1384,11 @@ describe('Sanad Prep BD — Written Mode, Read-Only Viva Mode, Pure CSV & Isolat
       assert.equal(revRes.status, 200);
 
       // Viva read-only, favourites parity & 404 on viva submission
-      const vivaGet = await fetch(`${baseUrl}/api/viva/questions?subjectId=sub_crpc`);
+      const unauthVivaGet = await fetch(`${baseUrl}/api/viva/questions?subjectId=sub_crpc`);
+      assert.equal(unauthVivaGet.status, 401);
+      const vivaGet = await fetch(`${baseUrl}/api/viva/questions?subjectId=sub_crpc`, {
+        headers: { Authorization: `Bearer ${stuToken}`, 'X-Session-Id': stuSess.sessionId }
+      });
       assert.equal(vivaGet.status, 200);
       const vivaJson = (await vivaGet.json()) as { readOnly?: boolean; items: Array<{ id: string }> };
       assert.equal(vivaJson.readOnly, true);
