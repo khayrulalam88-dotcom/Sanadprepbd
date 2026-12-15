@@ -7602,75 +7602,7 @@ export function createSanadPrepApp(options?: {
     }
   });
 
-  app.get('/api/admin/trial-model-tests', requireFirebaseAuth, requireOwnerAdmin, async (_req, res) => {
-    try {
-      const config = await getTrialModelTestsConfigExpress({
-        mirror,
-        db,
-        useFirestoreDb: useFirestore(),
-        allowMemoryFallback
-      });
-      return res.json({ config });
-    } catch (err) {
-      return sendRouteError(res, 'GET /api/admin/trial-model-tests', err);
-    }
-  });
 
-  app.post('/api/admin/trial-model-tests', requireFirebaseAuth, requireOwnerAdmin, async (req: AuthenticatedRequest, res) => {
-    try {
-      const body = (req.body || {}) as Record<string, unknown>;
-      const rawList = Array.isArray(body.examIds)
-        ? body.examIds
-        : Array.isArray(body.selectedExamIds)
-        ? body.selectedExamIds
-        : null;
-      if (!rawList) {
-        return res.status(400).json({ error: 'INVALID_REQUEST', message: 'examIds array is required.' });
-      }
-      const dedupIds = Array.from(new Set(rawList.map(v => String(v ?? '').trim()).filter(Boolean)));
-      if (dedupIds.length > MAX_TRIAL_MODEL_TESTS) {
-        return res.status(400).json({
-          error: 'MAX_TRIAL_EXAMS_EXCEEDED',
-          message: `ফ্রি ট্রায়ালের জন্য সর্বোচ্চ ${MAX_TRIAL_MODEL_TESTS}টি মডেল টেস্ট নির্বাচন করা যায়।`
-        });
-      }
-
-      for (const eid of dedupIds) {
-        const exam = await getAuthoritativeExam(
-          eid,
-          mirror,
-          db,
-          allowMemoryFallback,
-          useFirestore()
-        );
-        if (
-          !exam ||
-          exam.isDeleted ||
-          exam.type !== 'full_mock' ||
-          isDemoFullMockExam(exam) ||
-          exam.published === false ||
-          exam.isActive === false
-        ) {
-          return res.status(400).json({
-            error: 'INVALID_TRIAL_EXAM',
-            message: `Exam "${eid}" is not an active published regular Model Test.`
-          });
-        }
-      }
-
-      const config = await saveTrialModelTestsConfigExpress({
-        examIds: dedupIds,
-        updatedBy: req.authUser!.email || req.authUser!.uid,
-        mirror,
-        db,
-        useFirestoreDb: useFirestore(),
-        allowMemoryFallback
-      });
-      return res.json({ success: true, config });
-    } catch (err) {
-      return sendRouteError(res, 'POST /api/admin/trial-model-tests', err);
-    }
-  });
 
   app.use('/api', (_req, res) => {
     return res.status(404).json({
