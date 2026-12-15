@@ -96,6 +96,7 @@ export const WrittenModelExamsView: React.FC = () => {
 
   return (
     <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4">
+      <style>{'@media print { body * { visibility: hidden !important; } .student-written-result-print, .student-written-result-print * { visibility: visible !important; } .student-written-result-print { position: absolute; inset: 0; } }'}</style>
       <div className="flex items-center justify-between gap-3">
         <div><h2 className="text-base font-black text-[#102A43] dark:text-white flex items-center gap-2"><FileText className="w-5 h-5 text-[#D4AF37]"/>{t('লিখিত মডেল পরীক্ষা','Written Model Exams')}</h2>
           <p className="text-xs text-slate-500 mt-1">{t('হাতে লিখে PDF খাতা WhatsApp-এ জমা দিন।','Write by hand and submit your PDF answer script through WhatsApp.')}</p></div>
@@ -152,7 +153,7 @@ export const WrittenModelExamsView: React.FC = () => {
           </div>)}
         </div>}
       </>}
-      {selectedExam && attempt?.resultPublishedAt && <div className="rounded-xl border border-slate-200 bg-white p-5 text-black">
+      {selectedExam && attempt?.resultPublishedAt && <div className="student-written-result-print rounded-xl border border-slate-200 bg-white p-5 text-black">
         <h3 className="text-center font-black text-lg">সনদ প্রস্তুতি বিডি — {selectedExam.title}</h3><p className="mt-3 text-sm">{t('শিক্ষার্থী:','Student:')} {attempt.studentName}</p>
         <p className="text-sm font-bold mt-2">{t('প্রাপ্ত নম্বর:','Score:')} {attempt.totalAwarded} / {selectedExam.totalMarks}</p>
         {attempt.grades?.map(g => <p key={g.questionId} className="text-xs mt-2">{selectedExam.questions?.find(q => q.id === g.questionId)?.titleBn || g.questionId}: {g.awardedMarks}/{g.maxMarks} — {g.feedback}</p>)}
