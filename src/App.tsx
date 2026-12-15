@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { Component, Suspense, lazy, useState } from 'react';
+import React, { Component, Suspense, lazy, useEffect, useState } from 'react';
 import { AppProvider, useApp, useBackDismissibleModal } from './context/AppContext';
 import { Navbar } from './components/Navbar';
 import { LandingPage } from './components/LandingPage';
