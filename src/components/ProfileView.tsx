@@ -97,7 +97,7 @@ export const ProfileView: React.FC = () => {
   const displayPhone = profileAggregate?.phone || currentUser.phone;
   const displayPhoto = profileAggregate?.photoUrl || currentUser.photoUrl || '';
   const registeredAt = profileAggregate?.registeredAt || currentUser.createdAt;
-  const effectiveTrialStatus = profileAggregate?.trialModelTests || trialModelTestStatus;
+  const effectiveFreeModelTestStatus = profileAggregate?.trialModelTests || trialModelTestStatus;
   const effectiveSyllabus = profileAggregate?.syllabusProgress || syllabusProgress;
   const effectiveExamHistory = profileAggregate?.examHistory || examResults;
   const effectivePaymentHistory = profileAggregate?.paymentHistory || paymentRequests;
@@ -382,7 +382,7 @@ export const ProfileView: React.FC = () => {
                 <span>
                   {t('ফ্রি মডেল টেস্ট:', 'Free Model Tests:')}{' '}
                   <strong className="font-mono">
-                    {effectiveTrialStatus?.attemptsUsed ?? 0}/{effectiveTrialStatus?.maxAttempts ?? 3}
+                    {effectiveFreeModelTestStatus?.attemptsUsed ?? 0}/{effectiveFreeModelTestStatus?.maxAttempts ?? 3}
                   </strong>
                 </span>
                 <span aria-hidden="true">·</span>
