@@ -234,7 +234,7 @@ export async function handleExamsAndResultsRoutes(
         legacyTitle.includes('নিজেকে যাচাই') ||
         legacyTitle.includes('যাচাই করুন') ||
         legacyTitle.includes('verification') ||
-        /\\bdemo\\b/.test(legacyTitle)
+        /\bdemo\b/.test(legacyTitle)
       ) {
         return false;
       }
