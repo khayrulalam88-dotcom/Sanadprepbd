@@ -1051,6 +1051,58 @@ export interface WrittenSubmission {
   updatedAt: string;
 }
 
+export interface WrittenModelExamQuestion {
+  id: string;
+  subjectId: CanonicalSubjectId;
+  titleBn: string;
+  promptBn: string;
+  statutoryReference: string;
+  maxMarks: number;
+}
+
+export interface WrittenModelExam {
+  id: string;
+  title: string;
+  description: string;
+  durationMinutes: number;
+  status: 'draft' | 'live' | 'closed';
+  startsAt?: string | null;
+  endsAt?: string | null;
+  totalMarks: number;
+  questionCount: number;
+  createdAt?: string;
+  updatedAt?: string;
+  questions?: WrittenModelExamQuestion[];
+  attempt?: WrittenModelExamAttempt | null;
+}
+
+export interface WrittenModelExamGrade {
+  questionId: string;
+  awardedMarks: number;
+  maxMarks: number;
+  feedback: string;
+}
+
+export interface WrittenModelExamAttempt {
+  id: string;
+  examId: string;
+  userId: string;
+  studentName: string;
+  studentEmail: string;
+  startedAt: string;
+  dueAt: string;
+  whatsappOpenedAt?: string | null;
+  receivedAt?: string | null;
+  status: 'in_progress' | 'whatsapp_opened' | 'received' | 'graded';
+  totalAwarded?: number | null;
+  overallFeedback?: string;
+  resultPublishedAt?: string | null;
+  gradedAt?: string | null;
+  grades?: WrittenModelExamGrade[];
+  examTitle?: string;
+  examTotalMarks?: number;
+}
+
 /** Strictly Read-Only Viva Q&A item (no audio/voice recording or viva submission records). */
 export interface VivaQuestion {
   id: string;
