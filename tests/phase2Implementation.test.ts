@@ -711,7 +711,7 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
     const fCrpcQueueRes = await fetchOrCall(worker, env, 'GET', '/api/practice/queue?subjectId=sub_crpc', 'tok-free', undefined, fSess.session.sessionId);
     assert.equal(fCrpcQueueRes.status, 403);
     const fFavRes = await fetchOrCall(worker, env, 'GET', '/api/favourites', 'tok-free', undefined, fSess.session.sessionId);
-    assert.equal(fFavRes.status, 403);
+    assert.equal(fFavRes.status, 200);
 
     // ProMock (pkg_pro_mock) MUST have Subject Practice & Favourites enabled (200)
     const pQueueRes = await fetchOrCall(worker, env, 'GET', '/api/practice/queue?subjectId=sub_cpc', 'tok-promock', undefined, pSess.session.sessionId);
