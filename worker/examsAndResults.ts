@@ -215,13 +215,14 @@ export async function handleExamsAndResultsRoutes(
       if (!eId) return false;
       const resolvedExam = examMap.get(eId);
       if (resolvedExam) {
-        if (
-          resolvedExam.type !== 'full_mock' ||
-          resolvedExam.published === false ||
-          isDemoFullMockExam(resolvedExam)
-        ) return false;
-        // Soft deletion hides an exam from active catalogs, but must not erase
-        // its already-earned historical leaderboard merit.
+        if (resolvedExam.type !== 'full_mock' || isDemoFullMockExam(resolvedExam)) {
+          return false;
+        }
+        // Unpublished exams are excluded while active, but soft deletion also
+        // clears published/isActive. Preserve merit earned before that deletion.
+        if (resolvedExam.isDeleted !== true && resolvedExam.published === false) {
+          return false;
+        }
         return true;
       }
       const legacyTitle = `${entry.examTitleBn || ''} ${entry.examTitleEn || ''}`.toLowerCase();
