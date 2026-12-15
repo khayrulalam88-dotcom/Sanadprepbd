@@ -522,7 +522,7 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
     );
     assert.equal(adminCheckRes.status, 403);
 
-    // Free student gets permanent PYQ access on CPC & SRA (200), while locked subjects (sub_crpc) remain blocked 403
+    // Free student gets permanent CPC/SRA MCQ access, but PYQ practice remains a paid capability
     const sessFreeRes = await handler(
       new Request('https://api.example.com/api/auth/session', {
         method: 'POST',
