@@ -88,7 +88,7 @@ export const FullMockExamsView: React.FC = () => {
         byId.set(exam.id, exam);
       }
     }
-    // Preserve designated order first, then any additional admin-selected trial full mocks
+    // Preserve designated order first, then any additional other Live full Model Tests
     const ordered: typeof exams = [];
     for (const d of designatedModelTests) {
       if (byId.has(d.id)) {
