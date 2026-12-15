@@ -61,16 +61,11 @@ export const FullMockExamsView: React.FC = () => {
     [exams]
   );
 
-  // Free Student Model Tests: if Admin selected specific examIds, show those; otherwise show eligible active Model Tests
-  const trialSelectedExams = useMemo(() => {
-    if (!packageAccess.isTrialAccess || !trialModelTestStatus) return [];
-    const selectedIds = (trialModelTestStatus.selectedExamIds || []).filter(Boolean);
-    if (selectedIds.length > 0) {
-      const selectedSet = new Set(selectedIds);
-      return exams.filter(e => isGenuineActiveFullMock(e) && selectedSet.has(e.id));
-    }
+  // Permanent free students can choose any currently Live full Model Tests.
+  const freeModelTestExams = useMemo(() => {
+    if (packageAccess.accessLevel !== 'free') return [];
     return exams.filter(e => isGenuineActiveFullMock(e));
-  }, [exams, packageAccess.isTrialAccess, trialModelTestStatus]);
+  }, [exams, packageAccess.accessLevel]);
 
   const eligibleResult = useMemo(() => {
     return getEligibleFullMockExams({
@@ -85,7 +80,7 @@ export const FullMockExamsView: React.FC = () => {
   // For Free students, show eligible Model Tests for their 3 free attempts plus any already-taken tests.
   const displayedExams = useMemo(() => {
     const byId = new Map(eligibleResult.exams.map(e => [e.id, e]));
-    for (const exam of trialSelectedExams) {
+    for (const exam of freeModelTestExams) {
       if (!byId.has(exam.id)) byId.set(exam.id, exam);
     }
     for (const exam of designatedModelTests) {
@@ -105,7 +100,7 @@ export const FullMockExamsView: React.FC = () => {
       ordered.push(extra);
     }
     return ordered;
-  }, [designatedModelTests, eligibleResult.exams, trialSelectedExams, userTakenExamMap]);
+  }, [designatedModelTests, eligibleResult.exams, freeModelTestExams, userTakenExamMap]);
 
   const handleStartExam = async (examId: string) => {
     if (startingExamId) return;
@@ -156,7 +151,7 @@ export const FullMockExamsView: React.FC = () => {
       </div>
 
       {/* Free Student 3-Model-Test Quota Banner */}
-      {packageAccess.isTrialAccess && (
+      {packageAccess.accessLevel === 'free' && (
         <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="space-y-0.5">
             <p className="font-black text-[#102A43] dark:text-[#D4AF37]">
@@ -184,8 +179,8 @@ export const FullMockExamsView: React.FC = () => {
         <ShieldCheck className="w-4 h-4 text-[#0D9488] dark:text-teal-400 shrink-0 mt-0.5" />
         <span>
           {t(
-            'অ্যাডমিন নির্ধারিত ৩টি মডেল টেস্টের প্রতিটি একজন শিক্ষার্থী সর্বোচ্চ ১ বার দিতে পারবেন। অসম্পূর্ণ সেশন সময় থাকা পর্যন্ত পুনরায় চালু করা যাবে, কিন্তু একবার সাবমিট হলে কেবল ফলাফল দেখা যাবে।',
-            'Each of the 3 designated Model Tests is locked to 1 attempt per student. An in-progress session resumes until its server deadline; once submitted, only result review is permitted.'
+            'সব Live Model Test দেখা যাবে। প্রতিটি শিক্ষার্থী যেকোনো ৩টি মডেল টেস্ট বিনামূল্যে বেছে নিতে পারবেন; এরপর পরবর্তী টেস্টের জন্য পেইড প্যাকেজ প্রয়োজন।',
+            'All Live Model Tests are visible. Every student may choose any 3 for free; a paid package is required for subsequent tests.'
           )}
         </span>
       </div>
@@ -259,10 +254,8 @@ export const FullMockExamsView: React.FC = () => {
             const isStartingThis = startingExamId === exam.id;
             const totalQuestionCount = exam.questionIds?.length || 100;
             const launchCheck = hasExamLaunchAccess(packageAccess, exam, trialModelTestStatus);
-            const isTrialSelected = Boolean(
-              packageAccess.isTrialAccess && trialModelTestStatus?.selectedExamIds.includes(exam.id)
-            );
-            const isInProgressTrial = trialModelTestStatus?.inProgressExamId === exam.id;
+            const isFreeModelTest = packageAccess.accessLevel === 'free';
+            const isInProgressFreeModelTest = trialModelTestStatus?.inProgressExamId === exam.id;
 
             return (
               <div
@@ -277,8 +270,8 @@ export const FullMockExamsView: React.FC = () => {
                   <div className="flex items-center justify-between gap-2 mb-3 text-[11px]">
                     <div className="flex items-center gap-2 font-bold">
                       <span className="uppercase tracking-wider text-[#102A43] dark:text-[#D4AF37] tabular-nums">
-                        {isTrialSelected
-                          ? t('ফ্রি মডেল টেস্ট', 'Free Model Test')
+                        {isFreeModelTest
+                          ? t(`ফ্রি সুযোগ · মডেল টেস্ট ০${idx + 1}`, `Free allowance · Model Test 0${idx + 1}`)
                           : t(`মডেল টেস্ট ০${idx + 1}`, `Model Test 0${idx + 1}`)}
                       </span>
                       <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
@@ -382,7 +375,7 @@ export const FullMockExamsView: React.FC = () => {
                           <span>
                             {isStartingThis
                               ? t('শুরু হচ্ছে...', 'Starting...')
-                              : isInProgressTrial
+                              : isInProgressFreeModelTest
                                 ? t('চলমান পরীক্ষা চালান', 'Resume Exam')
                                 : t('পরীক্ষা শুরু করুন', 'Start Exam')}
                           </span>
