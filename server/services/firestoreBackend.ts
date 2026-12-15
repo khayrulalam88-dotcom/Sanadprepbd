@@ -857,35 +857,10 @@ export async function getFreeTrialStatusExpress(params: {
   useFirestoreDb?: boolean;
   nowMs?: number;
 }): Promise<FreeTrialAccess> {
-  const nowMs = params.nowMs ?? Date.now();
-  if (params.isOwner) {
-    return createIneligibleFreeTrialSummary('not_applicable', 'OWNER_ADMIN');
-  }
-  const db = params.db || adminDb;
-  const useFirestoreDb = params.useFirestoreDb !== false;
-
-  if (useFirestoreDb) {
-    try {
-      const snap = await db.collection('freeTrials').doc(params.uid).get();
-      if (snap.exists) {
-        const rec = docToFreeTrialRecord((snap.data() || {}) as Record<string, unknown>, snap.id);
-        if (rec) return recordToFreeTrialAccess(rec, nowMs);
-      }
-      return createIneligibleFreeTrialSummary('ineligible', 'NO_TRIAL_RECORD');
-    } catch (err) {
-      if (!params.allowMemoryFallback) throw err;
-    }
-  }
-
-  if (!params.allowMemoryFallback) {
-    throw new Error('FIRESTORE_UNAVAILABLE: Trial check requires Firestore in production.');
-  }
-
-  const memRec = params.mirror.freeTrials[params.uid];
-  if (memRec) {
-    return recordToFreeTrialAccess(memRec, nowMs);
-  }
-  return createIneligibleFreeTrialSummary('ineligible', 'NO_TRIAL_RECORD');
+  return createIneligibleFreeTrialSummary(
+    'not_applicable',
+    params.isOwner ? 'OWNER_ADMIN' : 'FREE_TRIAL_REMOVED'
+  );
 }
 
 async function hasPriorAccountActivityExpress(params: {
@@ -928,187 +903,10 @@ export async function provisionOrGetFreeTrialExpress(params: {
   useFirestoreDb?: boolean;
   nowMs?: number;
 }): Promise<FreeTrialAccess> {
-  const nowMs = params.nowMs ?? Date.now();
-  if (params.isOwner) {
-    return createIneligibleFreeTrialSummary('not_applicable', 'OWNER_ADMIN');
-  }
-
-  const db = params.db || adminDb;
-  const useFirestoreDb = params.useFirestoreDb !== false;
-  const allowMemoryFallback = Boolean(params.allowMemoryFallback);
-
-  const existing = await getFreeTrialStatusExpress({
-    uid: params.uid,
-    isOwner: false,
-    mirror: params.mirror,
-    db,
-    allowMemoryFallback,
-    useFirestoreDb,
-    nowMs
-  });
-  if (
-    existing.trialGranted ||
-    (existing.denialReason && existing.denialReason !== 'NO_TRIAL_RECORD')
-  ) {
-    return existing;
-  }
-
-  const normalizedEmail = normalizeTrialEmailExpress(params.email);
-  const nowIso = new Date(nowMs).toISOString();
-
-  // Check normalized email uniqueness across all existing granted trials
-  let duplicateEmailUid: string | null = null;
-  if (normalizedEmail) {
-    if (useFirestoreDb) {
-      try {
-        const emailSnap = await db
-          .collection('freeTrials')
-          .where('normalizedEmail', '==', normalizedEmail)
-          .get();
-        if (emailSnap && !emailSnap.empty) {
-          const hitDoc = emailSnap.docs.find(
-            d => d.id !== params.uid && d.data()?.trialGranted === true
-          );
-          if (hitDoc) {
-            duplicateEmailUid = hitDoc.id;
-          }
-        }
-      } catch {
-        // Non-fatal fallback if index or query unavailable
-      }
-    } else if (allowMemoryFallback) {
-      const memDup = Object.values(params.mirror.freeTrials).find(
-        t => t.normalizedEmail === normalizedEmail && t.trialGranted && t.uid !== params.uid
-      );
-      if (memDup) duplicateEmailUid = memDup.uid;
-    }
-  }
-
-  const saveTrialRecord = async (rec: FreeTrialRecord): Promise<void> => {
-    if (useFirestoreDb) {
-      await db.collection('freeTrials').doc(rec.uid).set({
-        uid: rec.uid,
-        normalizedEmail: rec.normalizedEmail,
-        registeredAt: isoToTimestamp(rec.registeredAt),
-        activatedAt: isoToTimestamp(rec.activatedAt),
-        expiresAt: isoToTimestamp(rec.expiresAt),
-        status: rec.status,
-        trialGranted: rec.trialGranted,
-        denialReason: rec.denialReason,
-        createdAt: isoToTimestamp(rec.createdAt),
-        updatedAt: isoToTimestamp(rec.updatedAt)
-      });
-    } else if (allowMemoryFallback) {
-      params.mirror.freeTrials[rec.uid] = rec;
-    }
-  };
-
-  if (duplicateEmailUid) {
-    await saveTrialRecord({
-      uid: params.uid,
-      normalizedEmail,
-      registeredAt: nowIso,
-      activatedAt: nowIso,
-      expiresAt: nowIso,
-      status: 'expired',
-      trialGranted: false,
-      denialReason: 'TRIAL_ALREADY_USED_FOR_EMAIL',
-      createdAt: nowIso,
-      updatedAt: nowIso
-    }).catch(() => undefined);
-    return createIneligibleFreeTrialSummary('ineligible', 'TRIAL_ALREADY_USED_FOR_EMAIL');
-  }
-
-  let registeredAtMs: number | null = null;
-  if (useFirestoreDb) {
-    const userSnap = await db.collection('users').doc(params.uid).get().catch(() => null);
-    if (userSnap?.exists) {
-      const uData = userSnap.data() || {};
-      const candidateIso =
-        timestampToIso(userSnap.createTime) ||
-        timestampToIso(uData.createdAt) ||
-        (typeof uData.createdAt === 'string' ? uData.createdAt : undefined);
-      if (candidateIso) {
-        const parsed = Date.parse(candidateIso);
-        if (Number.isFinite(parsed)) registeredAtMs = Math.min(parsed, nowMs);
-      }
-    }
-    if (registeredAtMs === null && adminAuth) {
-      const authRecord = await adminAuth.getUser(params.uid).catch(() => null);
-      if (authRecord?.metadata?.creationTime) {
-        const parsed = Date.parse(authRecord.metadata.creationTime);
-        if (Number.isFinite(parsed)) registeredAtMs = Math.min(parsed, nowMs);
-      }
-    }
-  } else if (allowMemoryFallback) {
-    const memUser = params.mirror.users[params.uid];
-    if (memUser?.createdAt) {
-      const parsed = Date.parse(memUser.createdAt);
-      if (Number.isFinite(parsed)) registeredAtMs = Math.min(parsed, nowMs);
-    }
-  }
-
-  const hasPriorActivity = await hasPriorAccountActivityExpress({
-    uid: params.uid,
-    mirror: params.mirror,
-    db,
-    allowMemoryFallback,
-    useFirestoreDb
-  });
-
-  if (registeredAtMs === null) {
-    if (!params.isNewRegistration || hasPriorActivity) {
-      return createIneligibleFreeTrialSummary(
-        'ineligible',
-        hasPriorActivity ? 'TRIAL_INELIGIBLE_EXISTING_ACCOUNT' : 'REGISTRATION_TIMESTAMP_REQUIRED'
-      );
-    }
-    registeredAtMs = nowMs;
-  } else if (hasPriorActivity) {
-    await saveTrialRecord({
-      uid: params.uid,
-      normalizedEmail,
-      registeredAt: new Date(registeredAtMs).toISOString(),
-      activatedAt: new Date(registeredAtMs).toISOString(),
-      expiresAt: new Date(registeredAtMs).toISOString(),
-      status: 'expired',
-      trialGranted: false,
-      denialReason: 'TRIAL_INELIGIBLE_EXISTING_ACCOUNT',
-      createdAt: nowIso,
-      updatedAt: nowIso
-    }).catch(() => undefined);
-    return createIneligibleFreeTrialSummary('ineligible', 'TRIAL_INELIGIBLE_EXISTING_ACCOUNT');
-  }
-
-  const registeredAtIso = new Date(registeredAtMs).toISOString();
-  const activatedAtMs = nowMs;
-  const activatedAtIso = new Date(activatedAtMs).toISOString();
-  const expiresAtMs = activatedAtMs + FREE_TRIAL_DURATION_MS;
-  const expiresAtIso = new Date(expiresAtMs).toISOString();
-  const isActive = expiresAtMs > nowMs;
-
-  const rec: FreeTrialRecord = {
-    uid: params.uid,
-    normalizedEmail,
-    registeredAt: registeredAtIso,
-    activatedAt: activatedAtIso,
-    expiresAt: expiresAtIso,
-    status: isActive ? 'active' : 'expired',
-    trialGranted: true,
-    denialReason: null,
-    createdAt: nowIso,
-    updatedAt: nowIso
-  };
-  await saveTrialRecord(rec);
-
-  return buildFreeTrialAccessSummary({
-    registeredAt: registeredAtIso,
-    activatedAt: activatedAtIso,
-    expiresAt: expiresAtIso,
-    trialGranted: true,
-    denialReason: null,
-    nowMs
-  });
+  return createIneligibleFreeTrialSummary(
+    'not_applicable',
+    params.isOwner ? 'OWNER_ADMIN' : 'FREE_TRIAL_REMOVED'
+  );
 }
 
 export function normalizeComplimentaryAccessDocExpress(
@@ -1171,6 +969,7 @@ export function normalizeComplimentaryAccessDocExpress(
     isComplimentary: true
   };
 }
+
 
 export async function getComplimentaryAccessForUserExpress(params: {
   uid: string;
@@ -3669,7 +3468,6 @@ export async function getTrialModelTestStatusExpress(params: {
   allowMemoryFallback: boolean;
 }): Promise<TrialModelTestStatus> {
   const db = params.db || adminDb;
-  const config = await getTrialModelTestsConfigExpress(params);
   const reservations: Array<{
     examId: string;
     attemptId: string;
@@ -3684,38 +3482,37 @@ export async function getTrialModelTestStatusExpress(params: {
       .catch(() => null);
     snap?.forEach(d => {
       const r = (d.data() || {}) as Record<string, unknown>;
-      const eId = String(r.examId || '').trim();
-      if (!eId) return;
-      const st = String(r.status || 'in_progress');
+      const examId = String(r.examId || '').trim();
+      if (!examId) return;
+      const status = String(r.status || 'in_progress');
       reservations.push({
-        examId: eId,
+        examId,
         attemptId: String(r.attemptId || ''),
-        status: st === 'submitted' ? 'submitted' : st === 'timed_out' ? 'timed_out' : 'in_progress'
+        status: status === 'submitted' ? 'submitted' : status === 'timed_out' ? 'timed_out' : 'in_progress'
       });
     });
   } else if (params.allowMemoryFallback) {
     Object.values(params.mirror.trialExamReservations)
       .filter(r => r.userId === params.uid)
-      .forEach(r => {
-        reservations.push({
-          examId: r.examId,
-          attemptId: r.attemptId,
-          status: r.status
-        });
-      });
+      .forEach(r => reservations.push({
+        examId: r.examId,
+        attemptId: r.attemptId,
+        status: r.status
+      }));
+  } else {
+    throw new Error('FIRESTORE_UNAVAILABLE');
   }
 
   const attemptedExamIds = Array.from(new Set(reservations.map(r => r.examId)));
   const inProgress = reservations.find(r => r.status === 'in_progress');
-  const maxAttempts = Math.max(1, config.maxAttempts || MAX_TRIAL_MODEL_TESTS);
   const attemptsUsed = attemptedExamIds.length;
   return {
-    selectedExamIds: config.examIds,
-    maxAttempts,
+    selectedExamIds: [],
+    maxAttempts: MAX_TRIAL_MODEL_TESTS,
     attemptsUsed,
-    attemptsRemaining: Math.max(0, maxAttempts - attemptsUsed),
+    attemptsRemaining: Math.max(0, MAX_TRIAL_MODEL_TESTS - attemptsUsed),
     attemptedExamIds,
-    inProgressExamId: inProgress ? inProgress.examId : null
+    inProgressExamId: inProgress?.examId || null
   };
 }
 

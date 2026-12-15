@@ -148,33 +148,34 @@ export async function ensureWrittenVivaTablesD1(db: D1Database): Promise<void> {
   ensuredWrittenVivaTables.add(db);
 }
 
-async function resolveOptionalWrittenVivaAccess(
+async function resolveRequiredWrittenVivaAccess(
   ctx: WrittenVivaWorkerContext
 ): Promise<PackageAccessProfile | null> {
-  if (!extractBearerToken(ctx.request)) return null;
   const db = ctx.env.DB;
-  if (!db) return null;
-  try {
-    const authUser = await authenticateFirebaseRequest(ctx.request, {
-      projectId: ctx.projectId,
-      environment: ctx.env.ENVIRONMENT,
-      jwksFetcher: ctx.jwksFetcher,
-      tokenVerifier: ctx.tokenVerifier,
-      nowMs: ctx.nowMs
-    });
-    if (isOwnerUser(authUser, ctx.env)) return null;
-    const userClient = ctx.firestoreClient.withToken(authUser.idToken);
-    const { access } = await resolveUserPackageAccessKeyless(
-      db,
-      userClient,
-      authUser,
-      ctx.env,
-      ctx.nowMs
-    );
-    return access;
-  } catch {
-    return null;
-  }
+  if (!db) throw new WorkerHttpError(503, 'DATABASE_UNAVAILABLE', 'Student content is temporarily unavailable.');
+  const authUser = await authenticateFirebaseRequest(ctx.request, {
+    projectId: ctx.projectId,
+    environment: ctx.env.ENVIRONMENT,
+    jwksFetcher: ctx.jwksFetcher,
+    tokenVerifier: ctx.tokenVerifier,
+    nowMs: ctx.nowMs
+  });
+  const sessionId = ctx.request.headers.get('x-session-id') || '';
+  await validateAndTouchSessionD1(db, {
+    sessionId,
+    uid: authUser.uid,
+    nowIso: new Date(ctx.nowMs).toISOString()
+  });
+  if (isOwnerUser(authUser, ctx.env)) return null;
+  const userClient = ctx.firestoreClient.withToken(authUser.idToken);
+  const { access } = await resolveUserPackageAccessKeyless(
+    db,
+    userClient,
+    authUser,
+    ctx.env,
+    ctx.nowMs
+  );
+  return access;
 }
 
 async function parseBody(request: Request, maxBytes = 1_048_576): Promise<Record<string, unknown>> {
@@ -453,8 +454,8 @@ export async function handleWrittenAndVivaRoutes(
       return { status: 400, payload: { error: 'INVALID_CATEGORY', message: 'Invalid contentCategory.' } };
     }
 
-    const optionalAccess = await resolveOptionalWrittenVivaAccess(ctx);
-    if (optionalAccess?.isTrialAccess && subjectId && subjectId !== 'all' && !isSubjectAccessible(optionalAccess, subjectId)) {
+    const optionalAccess = await resolveRequiredWrittenVivaAccess(ctx);
+    if (optionalAccess?.accessLevel === 'free' && subjectId && subjectId !== 'all' && !isSubjectAccessible(optionalAccess, subjectId)) {
       return {
         status: 403,
         payload: {
@@ -465,7 +466,7 @@ export async function handleWrittenAndVivaRoutes(
     }
 
     let items = (await listWrittenQuestionsD1(db)).filter(q => q.published && !q.isDeleted);
-    if (optionalAccess?.isTrialAccess) {
+    if (optionalAccess?.accessLevel === 'free') {
       items = items.filter(q => isSubjectAccessible(optionalAccess, q.subjectId));
     }
     if (subjectId && subjectId !== 'all') {
@@ -552,7 +553,7 @@ export async function handleWrittenAndVivaRoutes(
     const userClient = firestoreClient.withToken(authUser.idToken);
     if (!isOwnerUser(authUser, env)) {
       const { access } = await resolveUserPackageAccessKeyless(db, userClient, authUser, env, nowMs);
-      if (access.isTrialAccess && !isSubjectAccessible(access, question.subjectId)) {
+      if (access.accessLevel === 'free' && !isSubjectAccessible(access, question.subjectId)) {
         return {
           status: 403,
           payload: {
@@ -646,8 +647,8 @@ export async function handleWrittenAndVivaRoutes(
       return { status: 400, payload: { error: 'INVALID_CATEGORY', message: 'Invalid contentCategory.' } };
     }
 
-    const optionalAccess = await resolveOptionalWrittenVivaAccess(ctx);
-    if (optionalAccess?.isTrialAccess && subjectId && subjectId !== 'all' && !isSubjectAccessible(optionalAccess, subjectId)) {
+    const optionalAccess = await resolveRequiredWrittenVivaAccess(ctx);
+    if (optionalAccess?.accessLevel === 'free' && subjectId && subjectId !== 'all' && !isSubjectAccessible(optionalAccess, subjectId)) {
       return {
         status: 403,
         payload: {
@@ -658,7 +659,7 @@ export async function handleWrittenAndVivaRoutes(
     }
 
     let items = (await listVivaQuestionsD1(db)).filter(v => v.published && !v.isDeleted);
-    if (optionalAccess?.isTrialAccess) {
+    if (optionalAccess?.accessLevel === 'free') {
       items = items.filter(v => isSubjectAccessible(optionalAccess, v.subjectId));
     }
     if (subjectId && subjectId !== 'all') {
@@ -717,7 +718,7 @@ export async function handleWrittenAndVivaRoutes(
     if (subjectId && subjectId !== 'all' && !isCanonicalLawSubjectId(subjectId)) {
       return { status: 400, payload: { error: 'INVALID_SUBJECT_ID', message: 'Invalid subjectId.' } };
     }
-    if (access.isTrialAccess && subjectId && subjectId !== 'all' && !isSubjectAccessible(access, subjectId)) {
+    if (access.accessLevel === 'free' && subjectId && subjectId !== 'all' && !isSubjectAccessible(access, subjectId)) {
       return {
         status: 403,
         payload: {
@@ -751,7 +752,7 @@ export async function handleWrittenAndVivaRoutes(
       if (!q) continue;
       const effSubject = q.subjectId;
       if (subjectId && subjectId !== 'all' && effSubject !== subjectId) continue;
-      if (access.isTrialAccess && !isSubjectAccessible(access, effSubject)) continue;
+      if (access.accessLevel === 'free' && !isSubjectAccessible(access, effSubject)) continue;
       favourites.push({
         vivaQuestionId: qid,
         subjectId: effSubject,
@@ -808,7 +809,7 @@ export async function handleWrittenAndVivaRoutes(
         status: 403,
         payload: {
           error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
-          message: getSubjectAccessDenialMessage(item.subjectId, 'bn', access.isTrialAccess)
+          message: getSubjectAccessDenialMessage(item.subjectId, 'bn', access.accessLevel === 'free')
         }
       };
     }

@@ -302,20 +302,21 @@ export function evaluatePackageAccess(params: {
     return { ...EMPTY_ACCESS };
   }
 
-  // Permanent Free Student Tier (no 72h expiry): CPC & Specific Relief Act (SRA) + 3 Free Model Tests
+  // Permanent free student access: CPC + SRA MCQ and Written preparation only.
+  // Model Test quota is enforced independently by the server-side exam attempt ledger.
   return {
     hasActiveAccess: true,
     isOwner: false,
-    isTrialAccess: true,
+    isTrialAccess: false,
     isComplimentaryAccess: false,
     accessSource: 'free',
-    packageId: FREE_TRIAL_PACKAGE_ID,
+    packageId: null,
     accessLevel: 'free',
     allowedSubjectIds: [...FREE_TOUR_ALLOWED_SUBJECT_IDS],
     fullMock: false,
     questionBank: true,
     subjectPractice: true,
-    pyqPractice: true,
+    pyqPractice: false,
     favourites: true
   };
 }
@@ -354,7 +355,7 @@ export interface ExamLaunchAccessCheck {
 }
 
 export function hasExamLaunchAccess(
-  access: Pick<PackageAccessProfile, 'hasActiveAccess' | 'isOwner' | 'isTrialAccess' | 'fullMock'>,
+  access: Pick<PackageAccessProfile, 'hasActiveAccess' | 'isOwner' | 'isTrialAccess' | 'accessLevel' | 'fullMock'>,
   exam: Pick<Exam, 'id' | 'type' | 'isActive' | 'published' | 'isDeleted' | 'subjectId'>,
   trialStatus?: Pick<
     TrialModelTestStatus,
@@ -375,25 +376,14 @@ export function hasExamLaunchAccess(
     return { allowed: true };
   }
 
-  // Free Student Tier (no time expiry): first 3 Model Tests are free anytime
-  if (access.isTrialAccess) {
-    if (exam.type !== 'full_mock') {
-      return { allowed: false, reason: 'SUBSCRIPTION_REQUIRED' };
-    }
-    if (trialStatus?.inProgressExamId === exam.id) {
-      return { allowed: true };
-    }
-    const selectedIds = Array.isArray(trialStatus?.selectedExamIds)
-      ? trialStatus!.selectedExamIds.filter(Boolean)
-      : [];
-    if (selectedIds.length > 0 && !isTrialModelTestUnlocked(exam.id, trialStatus)) {
-      return { allowed: false, reason: 'SUBSCRIPTION_REQUIRED' };
-    }
+  // Permanent free tier: any 3 live full model tests, independent of subject access.
+  if (access.accessLevel === 'free' && exam.type === 'full_mock') {
+    if (trialStatus?.inProgressExamId === exam.id) return { allowed: true };
     const alreadyAttempted = Array.isArray(trialStatus?.attemptedExamIds)
       ? trialStatus!.attemptedExamIds.includes(exam.id)
       : false;
     if (alreadyAttempted) {
-      return { allowed: true };
+      return { allowed: false, reason: 'TRIAL_MODEL_TEST_LIMIT_REACHED' };
     }
     if (Number(trialStatus?.attemptsRemaining ?? 0) <= 0) {
       return { allowed: false, reason: 'TRIAL_MODEL_TEST_LIMIT_REACHED' };

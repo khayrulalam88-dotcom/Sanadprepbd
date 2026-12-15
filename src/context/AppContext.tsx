@@ -146,7 +146,7 @@ import {
   apiMarkNoticeRead,
   apiFetchProfile,
   apiUpdateProfile,
-  apiFetchTrialModelTestStatus,
+  apiFetchFreeModelTestStatus,
   apiFetchSyllabusProgress,
   apiToggleSyllabusCompletion,
   type AdminDashboardStatsResponse
@@ -2608,7 +2608,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     (subjectId?: string | null): boolean => isSubjectAccessible(packageAccess, subjectId),
     [packageAccess]
   );
-  const isProSubscribed = packageAccess.hasActiveAccess;
+  const isProSubscribed = packageAccess.hasActiveAccess && packageAccess.accessLevel !== 'free';
 
   const openAuthGateModal = useCallback((message?: string) => {
     setAuthGateMessage(
@@ -3104,7 +3104,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const refreshTrialModelTestStatus = useCallback(async (): Promise<TrialModelTestStatus | null> => {
     if (!auth?.currentUser) return null;
-    const res = await apiFetchTrialModelTestStatus();
+    const res = await apiFetchFreeModelTestStatus();
     if (!res.ok || !res.data?.status) return null;
     setTrialModelTestStatus(res.data.status);
     return res.data.status;
@@ -3217,7 +3217,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             openSubscriptionModal(packages[0]?.id);
             return {
               success: false,
-              reason: getSubjectAccessDenialMessage(exam.subjectId, language, Boolean(packageAccess.isTrialAccess))
+              reason: getSubjectAccessDenialMessage(exam.subjectId, language, packageAccess.accessLevel === 'free')
             };
           }
           if (launchCheck.reason === 'TRIAL_MODEL_TEST_LIMIT_REACHED') {
@@ -3646,7 +3646,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       openSubscriptionModal(targetPkg?.id);
       return {
         success: false,
-        reason: getSubjectAccessDenialMessage(subjectId, language, Boolean(packageAccess.isTrialAccess))
+        reason: getSubjectAccessDenialMessage(subjectId, language, packageAccess.accessLevel === 'free')
       };
     }
 
@@ -3757,7 +3757,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         openSubscriptionModal(packages.find(p => p.id === 'pkg_monthly')?.id || packages[0]?.id);
         return {
           success: false,
-          error: getSubjectAccessDenialMessage(subjectId, language, Boolean(packageAccess.isTrialAccess))
+          error: getSubjectAccessDenialMessage(subjectId, language, packageAccess.accessLevel === 'free')
         };
       }
       const res = await apiRestartPracticeCycle(subjectId);
@@ -3767,7 +3767,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       await refreshPracticeProgress();
       return { success: true };
     },
-    [hasCapability, isLoggedIn, isProSubscribed, isSubjectUnlocked, language, openAuthGateModal, openSubscriptionModal, packageAccess.isTrialAccess, packages, refreshPracticeProgress]
+    [hasCapability, isLoggedIn, isProSubscribed, isSubjectUnlocked, language, openAuthGateModal, openSubscriptionModal, packageAccess.accessLevel, packages, refreshPracticeProgress]
   );
 
   const checkPracticeAnswer = useCallback(

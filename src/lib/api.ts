@@ -1902,8 +1902,8 @@ export async function apiUpdateProfile(payload: {
   });
 }
 
-export async function apiFetchTrialModelTestStatus() {
-  return apiRequest<{ status: TrialModelTestStatus }>('/api/trial-model-tests/status', {
+export async function apiFetchFreeModelTestStatus() {
+  return apiRequest<{ status: TrialModelTestStatus }>('/api/free-model-tests/status', {
     method: 'GET',
     requireAuth: true
   });

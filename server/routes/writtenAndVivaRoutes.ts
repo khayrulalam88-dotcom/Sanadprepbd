@@ -112,7 +112,7 @@ export function registerWrittenAndVivaRoutes(deps: WrittenVivaExpressDeps): void
   // -------------------------------------------------------
   // WRITTEN MODE PUBLIC/STUDENT READ & SUBMISSIONS
   // -------------------------------------------------------
-  app.get('/api/written/questions', async (req, res) => {
+  app.get('/api/written/questions', requireFirebaseAuth, authenticateSession, async (req, res) => {
     try {
       const subjectId = typeof req.query.subjectId === 'string' ? req.query.subjectId.trim() : '';
       const contentCategory =
@@ -126,8 +126,9 @@ export function registerWrittenAndVivaRoutes(deps: WrittenVivaExpressDeps): void
         return res.status(400).json({ error: 'INVALID_CATEGORY', message: 'Invalid contentCategory.' });
       }
 
-      const optionalAccess = resolveOptionalPackageAccess ? await resolveOptionalPackageAccess(req) : null;
-      if (optionalAccess?.isTrialAccess && subjectId && subjectId !== 'all' && !isSubjectAccessible(optionalAccess, subjectId)) {
+      if (!resolveRequiredPackageAccess) throw new Error('PACKAGE_ACCESS_RESOLVER_UNAVAILABLE');
+      const requiredAccess = await resolveRequiredPackageAccess(req);
+      if (requiredAccess.accessLevel === 'free' && subjectId && subjectId !== 'all' && !isSubjectAccessible(requiredAccess, subjectId)) {
         return res.status(403).json({
           error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
           message: getSubjectAccessDenialMessage(subjectId, 'bn', true)
@@ -138,8 +139,8 @@ export function registerWrittenAndVivaRoutes(deps: WrittenVivaExpressDeps): void
         await listDocs<WrittenQuestion>('writtenQuestions', mirror.writtenQuestions, db, useFirestore())
       ).filter(q => q.published && !q.isDeleted);
 
-      if (optionalAccess?.isTrialAccess) {
-        items = items.filter(q => isSubjectAccessible(optionalAccess, q.subjectId));
+      if (requiredAccess.accessLevel === 'free') {
+        items = items.filter(q => isSubjectAccessible(requiredAccess, q.subjectId));
       }
       if (subjectId && subjectId !== 'all') items = items.filter(q => q.subjectId === subjectId);
       if (contentCategory && contentCategory !== 'all') {
@@ -208,7 +209,7 @@ export function registerWrittenAndVivaRoutes(deps: WrittenVivaExpressDeps): void
 
       if (resolveRequiredPackageAccess) {
         const access = await resolveRequiredPackageAccess(req);
-        if (access.isTrialAccess && !isSubjectAccessible(access, question.subjectId)) {
+        if (access.accessLevel === 'free' && !isSubjectAccessible(access, question.subjectId)) {
           return res.status(403).json({
             error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
             message: getSubjectAccessDenialMessage(question.subjectId, 'bn', true)
@@ -249,7 +250,7 @@ export function registerWrittenAndVivaRoutes(deps: WrittenVivaExpressDeps): void
   // -------------------------------------------------------
   // STRICTLY READ-ONLY VIVA MODE & FAVOURITES (ZERO SUBMISSION/AUDIO ENDPOINTS)
   // -------------------------------------------------------
-  app.get('/api/viva/questions', async (req, res) => {
+  app.get('/api/viva/questions', requireFirebaseAuth, authenticateSession, async (req, res) => {
     try {
       const subjectId = typeof req.query.subjectId === 'string' ? req.query.subjectId.trim() : '';
       const contentCategory =
@@ -264,8 +265,9 @@ export function registerWrittenAndVivaRoutes(deps: WrittenVivaExpressDeps): void
         return res.status(400).json({ error: 'INVALID_CATEGORY', message: 'Invalid contentCategory.' });
       }
 
-      const optionalAccess = resolveOptionalPackageAccess ? await resolveOptionalPackageAccess(req) : null;
-      if (optionalAccess?.isTrialAccess && subjectId && subjectId !== 'all' && !isSubjectAccessible(optionalAccess, subjectId)) {
+      if (!resolveRequiredPackageAccess) throw new Error('PACKAGE_ACCESS_RESOLVER_UNAVAILABLE');
+      const requiredAccess = await resolveRequiredPackageAccess(req);
+      if (requiredAccess.accessLevel === 'free' && subjectId && subjectId !== 'all' && !isSubjectAccessible(requiredAccess, subjectId)) {
         return res.status(403).json({
           error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
           message: getSubjectAccessDenialMessage(subjectId, 'bn', true)
@@ -276,8 +278,8 @@ export function registerWrittenAndVivaRoutes(deps: WrittenVivaExpressDeps): void
         await listDocs<VivaQuestion>('vivaQuestions', mirror.vivaQuestions, db, useFirestore())
       ).filter(v => v.published && !v.isDeleted);
 
-      if (optionalAccess?.isTrialAccess) {
-        items = items.filter(v => isSubjectAccessible(optionalAccess, v.subjectId));
+      if (requiredAccess.accessLevel === 'free') {
+        items = items.filter(v => isSubjectAccessible(requiredAccess, v.subjectId));
       }
       if (subjectId && subjectId !== 'all') items = items.filter(v => v.subjectId === subjectId);
       if (contentCategory && contentCategory !== 'all') {
@@ -323,7 +325,7 @@ export function registerWrittenAndVivaRoutes(deps: WrittenVivaExpressDeps): void
       if (subjectId && subjectId !== 'all' && !isCanonicalLawSubjectId(subjectId)) {
         return res.status(400).json({ error: 'INVALID_SUBJECT_ID', message: 'Invalid subjectId.' });
       }
-      if (access?.isTrialAccess && subjectId && subjectId !== 'all' && !isSubjectAccessible(access, subjectId)) {
+      if (access?.accessLevel === 'free' && subjectId && subjectId !== 'all' && !isSubjectAccessible(access, subjectId)) {
         return res.status(403).json({
           error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
           message: getSubjectAccessDenialMessage(subjectId, 'bn', true)
@@ -355,7 +357,7 @@ export function registerWrittenAndVivaRoutes(deps: WrittenVivaExpressDeps): void
         const q = vivaMap.get(fav.vivaQuestionId);
         if (!q) continue;
         if (subjectId && subjectId !== 'all' && q.subjectId !== subjectId) continue;
-        if (access?.isTrialAccess && !isSubjectAccessible(access, q.subjectId)) continue;
+        if (access?.accessLevel === 'free' && !isSubjectAccessible(access, q.subjectId)) continue;
         favourites.push({
           vivaQuestionId: q.id,
           subjectId: q.subjectId,
@@ -395,7 +397,7 @@ export function registerWrittenAndVivaRoutes(deps: WrittenVivaExpressDeps): void
       if (access && !isSubjectAccessible(access, item.subjectId)) {
         return res.status(403).json({
           error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
-          message: getSubjectAccessDenialMessage(item.subjectId, 'bn', access.isTrialAccess)
+          message: getSubjectAccessDenialMessage(item.subjectId, 'bn', access.accessLevel === 'free')
         });
       }
 

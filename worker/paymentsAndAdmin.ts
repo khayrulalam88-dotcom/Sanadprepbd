@@ -4643,7 +4643,7 @@ export async function handlePaymentsAndAdminRoutes(
     return { status: 200, payload: { success: true, profile } };
   }
 
-  if (pathname === '/api/trial-model-tests/status' && method === 'GET') {
+  if (pathname === '/api/free-model-tests/status' && method === 'GET') {
     const authUser = await authenticateFirebaseRequest(ctx.request, {
       projectId,
       environment: env.ENVIRONMENT,
@@ -4661,136 +4661,7 @@ export async function handlePaymentsAndAdminRoutes(
     return { status: 200, payload: { status } };
   }
 
-  if (pathname === '/api/admin/trial-model-tests' && method === 'GET') {
-    const authUser = await authenticateFirebaseRequest(ctx.request, {
-      projectId,
-      environment: env.ENVIRONMENT,
-      jwksFetcher: ctx.jwksFetcher,
-      tokenVerifier: ctx.tokenVerifier,
-      nowMs
-    });
-    assertOwnerAdmin(authUser, env);
 
-    const ownerClient = firestoreClient.withToken(authUser.idToken);
-    const config = await getTrialModelTestsConfigD1(db, ownerClient);
-    return { status: 200, payload: { config } };
-  }
-
-  if (pathname === '/api/admin/trial-model-tests' && method === 'POST') {
-    const authUser = await authenticateFirebaseRequest(ctx.request, {
-      projectId,
-      environment: env.ENVIRONMENT,
-      jwksFetcher: ctx.jwksFetcher,
-      tokenVerifier: ctx.tokenVerifier,
-      nowMs
-    });
-    assertOwnerAdmin(authUser, env);
-
-    const body = await parsePhase3JsonBody(ctx.request);
-    const rawList = Array.isArray(body.examIds)
-      ? body.examIds
-      : Array.isArray(body.selectedExamIds)
-      ? body.selectedExamIds
-      : null;
-    if (!rawList) {
-      throw new WorkerHttpError(400, 'INVALID_REQUEST', 'examIds array is required.');
-    }
-
-    const dedupIds = Array.from(new Set(rawList.map(v => String(v ?? '').trim()).filter(Boolean)));
-    if (dedupIds.length > MAX_TRIAL_MODEL_TESTS) {
-      throw new WorkerHttpError(
-        400,
-        'MAX_TRIAL_EXAMS_EXCEEDED',
-        `ফ্রি ট্রায়ালের জন্য সর্বোচ্চ ${MAX_TRIAL_MODEL_TESTS}টি মডেল টেস্ট নির্বাচন করা যায়।`
-      );
-    }
-
-    const ownerClient = firestoreClient.withToken(authUser.idToken);
-    const [fsDocs, d1Exams] = await Promise.all([
-      ownerClient
-        .listDocuments<Record<string, unknown>>('exams', {
-          pageSize: 200,
-          maxPages: 5,
-          fallbackToRunQueryOn403: true
-        })
-        .catch(() => [] as Array<Record<string, unknown> & { id: string }>),
-      listExamsFromCacheD1(db).catch(() => [] as Exam[])
-    ]);
-
-    const examMap = new Map<string, Exam>();
-    for (const s of INITIAL_EXAMS) examMap.set(s.id, s);
-    for (const d of d1Exams) examMap.set(d.id, d);
-    for (const f of fsDocs) {
-      const e = f as unknown as Exam;
-      examMap.set(f.id, {
-        ...e,
-        id: f.id,
-        isActive: e.isActive !== undefined ? Boolean(e.isActive) : !e.isPaid,
-        isDeleted: Boolean(e.isDeleted)
-      });
-    }
-
-    for (const eid of dedupIds) {
-      const exam = examMap.get(eid);
-      if (
-        !exam ||
-        exam.isDeleted ||
-        exam.type !== 'full_mock' ||
-        isDemoFullMockExam(exam) ||
-        exam.published === false ||
-        exam.isActive === false
-      ) {
-        throw new WorkerHttpError(
-          400,
-          'INVALID_TRIAL_EXAM',
-          `Exam "${eid}" is not an active published regular Model Test.`
-        );
-      }
-    }
-
-    const updatedBy = authUser.email || authUser.uid;
-    const config = await saveTrialModelTestsConfigD1(db, {
-      examIds: dedupIds,
-      updatedBy,
-      nowIso
-    });
-
-    const auditEntry: AuditLog = {
-      id: makeAuditId(nowMs),
-      userId: authUser.uid,
-      userName: updatedBy,
-      action: 'TRIAL_MODEL_TESTS_UPDATED',
-      details: `Updated 72h Free Trial Model Tests (${config.examIds.length}/${MAX_TRIAL_MODEL_TESTS}): ${config.examIds.join(', ') || 'none'}`,
-      timestamp: nowIso
-    };
-
-    await ownerClient
-      .commitWrites([
-        {
-          type: 'set',
-          collection: 'config',
-          docId: 'trialModelTests',
-          data: {
-            examIds: config.examIds,
-            selectedExamIds: config.examIds,
-            maxAttempts: config.maxAttempts,
-            updatedAt: nowIso,
-            updatedBy
-          }
-        },
-        {
-          type: 'set',
-          collection: 'auditLogs',
-          docId: auditEntry.id,
-          data: { ...auditEntry }
-        }
-      ])
-      .catch(() => undefined);
-
-    await writeAuditLogD1(db, auditEntry, true);
-
-    return { status: 200, payload: { success: true, config } };
-  }
 
   return null;
 }
