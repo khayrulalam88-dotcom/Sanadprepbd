@@ -217,19 +217,18 @@ export async function handleExamsAndResultsRoutes(
       if (resolvedExam) {
         if (
           resolvedExam.type !== 'full_mock' ||
-          resolvedExam.isDeleted === true ||
           resolvedExam.published === false ||
           isDemoFullMockExam(resolvedExam)
         ) return false;
-        // A completed genuine Model Test remains part of historical merit even after
-        // the Owner turns off its Live switch.
+        // Soft deletion hides an exam from active catalogs, but must not erase
+        // its already-earned historical leaderboard merit.
         return true;
       }
       const legacyTitle = `${entry.examTitleBn || ''} ${entry.examTitleEn || ''}`.toLowerCase();
       if (
         eId.startsWith('sub_test_') ||
-        eId.includes('demo') ||
         eId.startsWith('custom_') ||
+        eId.includes('demo') ||
         legacyTitle.includes('ডেমো') ||
         legacyTitle.includes('নিজেকে যাচাই') ||
         legacyTitle.includes('যাচাই করুন') ||
@@ -238,8 +237,9 @@ export async function handleExamsAndResultsRoutes(
       ) {
         return false;
       }
-      // Unknown exam definitions cannot be verified as official full Model Tests.
-      return false;
+      // Older completed Model Tests may predate the cached exam catalog.
+      // Retain only entries explicitly identifiable as Model Tests by title.
+      return legacyTitle.includes('মডেল টেস্ট') || legacyTitle.includes('model test');
     };
 
     const mergedMap = new Map<string, LeaderboardEntry>();
