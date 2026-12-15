@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, ClipboardList, FileText, Loader2, Plus, Printer, RefreshCw, Send, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, ClipboardList, Plus, Printer, RefreshCw, Send, ShieldCheck } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
   apiAdminCreateWrittenModelExam,
@@ -134,6 +134,7 @@ export const AdminWrittenModelExamsTab: React.FC = () => {
       const res = await apiAdminMarkWrittenModelExamReceived(attempt.id);
       if (!res.ok) throw new Error(res.error?.message || 'Unable to update submission');
       if (selectedExam) await loadAttempts(selectedExam);
+      setSelectedAttempt(prev => prev ? { ...prev, status: 'received', receivedAt: new Date().toISOString() } : prev);
       setNotice(t('WhatsApp খাতা গ্রহণ করা হয়েছে হিসেবে চিহ্নিত হয়েছে।', 'Submission marked as received.'));
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Error'); }
     finally { setBusy(false); }
@@ -240,19 +241,19 @@ export const AdminWrittenModelExamsTab: React.FC = () => {
           {selectedAttempt && selectedExam?.questions && <div className="border-t border-slate-200 dark:border-slate-700 pt-3 space-y-3">
             <div className="flex items-center justify-between gap-2"><p className="font-bold text-sm">{selectedAttempt.studentName}</p><span className="text-xs text-slate-500">{selectedAttempt.status}</span></div>
             {selectedAttempt.status === 'whatsapp_opened' && <button disabled={busy} onClick={() => void markReceived(selectedAttempt)} className="rounded-lg bg-teal-50 text-teal-800 px-3 py-2 text-xs font-bold"><CheckCircle2 className="inline w-3.5 h-3.5 mr-1"/>{t('PDF খাতা পেয়েছি','Mark PDF received')}</button>}
-            {selectedExam.questions.map(q => <div key={q.id} className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 space-y-2">
+            {(['received', 'graded'].includes(selectedAttempt.status)) && selectedExam.questions.map(q => <div key={q.id} className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 space-y-2">
               <p className="text-xs font-bold">{q.titleBn} · {q.maxMarks} {t('নম্বর','marks')}</p>
               <input type="number" min={0} max={q.maxMarks} step="0.5" value={gradeDrafts[q.id]?.awardedMarks ?? ''} onChange={e => setGradeDrafts(prev => ({ ...prev, [q.id]: { awardedMarks: e.target.value, feedback: prev[q.id]?.feedback || '' } }))} placeholder={t('প্রাপ্ত নম্বর','Awarded marks')} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"/>
               <textarea rows={2} value={gradeDrafts[q.id]?.feedback ?? ''} onChange={e => setGradeDrafts(prev => ({ ...prev, [q.id]: { awardedMarks: prev[q.id]?.awardedMarks || '', feedback: e.target.value } }))} placeholder={t('প্রশ্নভিত্তিক মন্তব্য (ঐচ্ছিক)','Question feedback (optional)')} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-xs"/>
             </div>)}
-            <textarea rows={2} value={overallFeedback} onChange={e => setOverallFeedback(e.target.value)} placeholder={t('সামগ্রিক মন্তব্য','Overall feedback')} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-xs"/>
-            <p className="text-xs font-bold">{t('মোট প্রাপ্ত নম্বর:','Total awarded:')} {selectedTotal} / {selectedExam.totalMarks}</p>
-            <div className="flex flex-wrap gap-2 print:hidden">
+            {(['received', 'graded'].includes(selectedAttempt.status)) && <textarea rows={2} value={overallFeedback} onChange={e => setOverallFeedback(e.target.value)} placeholder={t('সামগ্রিক মন্তব্য','Overall feedback')} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-xs"/>}
+            {(['received', 'graded'].includes(selectedAttempt.status)) && <p className="text-xs font-bold">{t('মোট প্রাপ্ত নম্বর:','Total awarded:')} {selectedTotal} / {selectedExam.totalMarks}</p>}
+            {(['received', 'graded'].includes(selectedAttempt.status)) && <div className="flex flex-wrap gap-2 print:hidden">
               <button disabled={busy} onClick={() => void saveGrades()} className="rounded-lg bg-[#102A43] text-[#D4AF37] px-3 py-2 text-xs font-bold"><ShieldCheck className="inline w-3.5 h-3.5 mr-1"/>{t('ফলাফল সংরক্ষণ','Save grades')}</button>
               <button disabled={busy || selectedAttempt.status !== 'graded'} onClick={() => void publishResult()} className="rounded-lg bg-teal-700 text-white px-3 py-2 text-xs font-bold"><Send className="inline w-3.5 h-3.5 mr-1"/>{t('শিক্ষার্থীর কাছে প্রকাশ','Publish to student')}</button>
               <button onClick={() => window.print()} className="rounded-lg bg-slate-100 dark:bg-slate-800 px-3 py-2 text-xs font-bold"><Printer className="inline w-3.5 h-3.5 mr-1"/>{t('মার্কশিট প্রিন্ট / PDF','Print / PDF marksheet')}</button>
-            </div>
-            <div className="hidden print:block text-black bg-white p-8">
+            </div>}
+            {(['received', 'graded'].includes(selectedAttempt.status)) && <div className="hidden print:block text-black bg-white p-8">
               <h1 className="text-2xl font-bold text-center">সনদ প্রস্তুতি বিডি</h1><h2 className="text-lg font-bold text-center mt-2">{selectedExam.title}</h2>
               <p className="mt-5">শিক্ষার্থী: {selectedAttempt.studentName} ({selectedAttempt.studentEmail})</p>
               <table className="w-full border-collapse mt-5 text-sm"><thead><tr><th className="border p-2 text-left">প্রশ্ন</th><th className="border p-2">প্রাপ্ত নম্বর</th><th className="border p-2">পূর্ণমান</th></tr></thead><tbody>{selectedExam.questions.map(q => <tr key={q.id}><td className="border p-2">{q.titleBn}</td><td className="border p-2 text-center">{gradeDrafts[q.id]?.awardedMarks || 0}</td><td className="border p-2 text-center">{q.maxMarks}</td></tr>)}</tbody></table>
