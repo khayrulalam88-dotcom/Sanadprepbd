@@ -317,7 +317,7 @@ export function evaluatePackageAccess(params: {
     questionBank: true,
     subjectPractice: true,
     pyqPractice: false,
-    favourites: false
+    favourites: true
   };
 }
 
