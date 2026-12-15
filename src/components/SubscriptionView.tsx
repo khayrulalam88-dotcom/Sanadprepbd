@@ -50,7 +50,7 @@ export const SubscriptionView: React.FC = () => {
                     {language === 'bn' ? complimentaryAccess.packageNameBn : complimentaryAccess.packageNameEn}
                   </strong>
                 </>
-              ) : packageAccess.isTrialAccess ? (
+              ) : packageAccess.accessLevel === 'free' ? (
                 <span className="inline-flex flex-wrap items-center gap-2">
                   <span>{t('ফ্রি অ্যাকাউন্ট (CPC ও SRA স্থায়ী ফ্রি)', 'Free Account (Permanent CPC & SRA)')}</span>
                   {trialModelTestStatus && (
