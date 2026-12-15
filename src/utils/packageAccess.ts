@@ -395,7 +395,7 @@ export function hasExamLaunchAccess(
 }
 
 export function isSubjectAccessible(
-  access: Pick<PackageAccessProfile, 'hasActiveAccess' | 'isOwner' | 'isTrialAccess' | 'allowedSubjectIds'>,
+  access: Pick<PackageAccessProfile, 'hasActiveAccess' | 'isOwner' | 'accessLevel' | 'allowedSubjectIds'>,
   subjectId?: string | null
 ): boolean {
   if (access.isOwner) return true;
@@ -404,7 +404,7 @@ export function isSubjectAccessible(
   const allowedList =
     access.allowedSubjectIds !== undefined
       ? access.allowedSubjectIds
-      : access.isTrialAccess
+      : access.accessLevel === 'free'
       ? [...FREE_TOUR_ALLOWED_SUBJECT_IDS]
       : null;
 
