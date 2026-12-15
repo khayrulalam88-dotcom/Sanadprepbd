@@ -679,7 +679,7 @@ describe('Student Profile (SPB-ID), 72h Trial Model Tests, Real Syllabus Progres
     assert.equal(((await resume1.json()) as { attempt: { id: string } }).attempt.id, s1Body.attempt.id);
 
     const statusMid = await handler(
-      new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/trial-model-tests/status', {
+      new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/free-model-tests/status', {
         headers: { Authorization: `Bearer ${studentTok}`, 'X-Session-Id': sessJson.sessionId }
       }),
       env
