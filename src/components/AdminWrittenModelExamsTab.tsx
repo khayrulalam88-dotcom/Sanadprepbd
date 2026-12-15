@@ -250,19 +250,19 @@ export const AdminWrittenModelExamsTab: React.FC = () => {
               <input type="number" min={0} max={q.maxMarks} step="0.5" value={gradeDrafts[q.id]?.awardedMarks ?? ''} onChange={e => setGradeDrafts(prev => ({ ...prev, [q.id]: { awardedMarks: e.target.value, feedback: prev[q.id]?.feedback || '' } }))} placeholder={t('প্রাপ্ত নম্বর','Awarded marks')} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"/>
               <textarea rows={2} value={gradeDrafts[q.id]?.feedback ?? ''} onChange={e => setGradeDrafts(prev => ({ ...prev, [q.id]: { awardedMarks: prev[q.id]?.awardedMarks || '', feedback: e.target.value } }))} placeholder={t('প্রশ্নভিত্তিক মন্তব্য (ঐচ্ছিক)','Question feedback (optional)')} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-xs"/>
             </div>)}
-            {(['received', 'graded'].includes(selectedAttempt.status)) && <textarea rows={2} value={overallFeedback} onChange={e => setOverallFeedback(e.target.value)} placeholder={t('সামগ্রিক মন্তব্য','Overall feedback')} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-xs"/>}
-            {(['received', 'graded'].includes(selectedAttempt.status)) && <p className="text-xs font-bold">{t('মোট প্রাপ্ত নম্বর:','Total awarded:')} {selectedTotal} / {selectedExam.totalMarks}</p>}
-            {(['received', 'graded'].includes(selectedAttempt.status)) && <div className="flex flex-wrap gap-2 print:hidden">
+            {(selectedAttempt.status === 'received' || selectedAttempt.status === 'graded') && <textarea rows={2} value={overallFeedback} onChange={e => setOverallFeedback(e.target.value)} placeholder={t('সামগ্রিক মন্তব্য','Overall feedback')} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-xs"/>}
+            {(selectedAttempt.status === 'received' || selectedAttempt.status === 'graded') && <p className="text-xs font-bold">{t('মোট প্রাপ্ত নম্বর:','Total awarded:')} {selectedTotal} / {selectedExam.totalMarks}</p>}
+            {(selectedAttempt.status === 'received' || selectedAttempt.status === 'graded') && <div className="flex flex-wrap gap-2 print:hidden">
               <button disabled={busy} onClick={() => void saveGrades()} className="rounded-lg bg-[#102A43] text-[#D4AF37] px-3 py-2 text-xs font-bold"><ShieldCheck className="inline w-3.5 h-3.5 mr-1"/>{t('ফলাফল সংরক্ষণ','Save grades')}</button>
               <button disabled={busy || selectedAttempt.status !== 'graded'} onClick={() => void publishResult()} className="rounded-lg bg-teal-700 text-white px-3 py-2 text-xs font-bold"><Send className="inline w-3.5 h-3.5 mr-1"/>{t('শিক্ষার্থীর কাছে প্রকাশ','Publish to student')}</button>
               <button onClick={() => window.print()} className="rounded-lg bg-slate-100 dark:bg-slate-800 px-3 py-2 text-xs font-bold"><Printer className="inline w-3.5 h-3.5 mr-1"/>{t('মার্কশিট প্রিন্ট / PDF','Print / PDF marksheet')}</button>
             </div>}
-            {(['received', 'graded'].includes(selectedAttempt.status)) && <div className="hidden print:block text-black bg-white p-8">
+            {(selectedAttempt.status === 'received' || selectedAttempt.status === 'graded') && <div className="hidden print:block text-black bg-white p-8">
               <h1 className="text-2xl font-bold text-center">সনদ প্রস্তুতি বিডি</h1><h2 className="text-lg font-bold text-center mt-2">{selectedExam.title}</h2>
               <p className="mt-5">শিক্ষার্থী: {selectedAttempt.studentName} ({selectedAttempt.studentEmail})</p>
               <table className="w-full border-collapse mt-5 text-sm"><thead><tr><th className="border p-2 text-left">প্রশ্ন</th><th className="border p-2">প্রাপ্ত নম্বর</th><th className="border p-2">পূর্ণমান</th></tr></thead><tbody>{selectedExam.questions.map(q => <tr key={q.id}><td className="border p-2">{q.titleBn}</td><td className="border p-2 text-center">{gradeDrafts[q.id]?.awardedMarks || 0}</td><td className="border p-2 text-center">{q.maxMarks}</td></tr>)}</tbody></table>
               <p className="font-bold mt-5">মোট নম্বর: {selectedTotal} / {selectedExam.totalMarks}</p><p className="mt-4">মন্তব্য: {overallFeedback}</p><p className="mt-12">পরীক্ষা নিয়ন্ত্রক</p>
-            </div>
+            </div>}
           </div>}
         </section>
       </div>
