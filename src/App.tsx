@@ -195,6 +195,16 @@ const MainContent: React.FC = () => {
     (activeScreen === 'exam' && activeAttempt?.status === 'in_progress') ||
     activeScreen === 'admin_login';
 
+  const isBlockedStudentRoute =
+    !isLoggedIn &&
+    [
+      'dashboard', 'mcq_dashboard', 'written_dashboard', 'viva_mode', 'tests',
+      'exam', 'practice', 'previous_year_practice', 'result', 'subjects',
+      'favourites', 'question_bank', 'history', 'study_materials', 'drafting',
+      'problem_solution', 'written_mode', 'profile', 'syllabus_progress',
+      'leaderboard', 'subscription', 'notices', 'settings'
+    ].includes(activeScreen);
+
   const showPortalSidebar =
     isLoggedIn &&
     activeScreen !== 'landing' &&
@@ -266,7 +276,7 @@ const MainContent: React.FC = () => {
         </div>
       ) : (
         <main className={`flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 ${hideMobileBottomNav ? '' : 'pb-16 md:pb-0'}`}>
-          {activeScreen === 'landing' ? (
+          {activeScreen === 'landing' || isBlockedStudentRoute ? (
             <LandingPage />
           ) : (
             <Suspense fallback={<ScreenLoaderFallback />}>
