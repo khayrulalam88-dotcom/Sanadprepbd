@@ -541,7 +541,7 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
           env
         )
       ).status,
-      200
+      403
     );
     assert.equal(
       (
