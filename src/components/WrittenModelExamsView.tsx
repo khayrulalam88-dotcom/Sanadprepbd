@@ -13,7 +13,7 @@ import type { WrittenModelExam, WrittenModelExamAttempt } from '../types';
 const WHATSAPP_NUMBER = '8801671819027';
 
 export const WrittenModelExamsView: React.FC = () => {
-  const { t, language } = useApp();
+  const { t } = useApp();
   const [exams, setExams] = useState<WrittenModelExam[]>([]);
   const [results, setResults] = useState<WrittenModelExamAttempt[]>([]);
   const [selectedExam, setSelectedExam] = useState<WrittenModelExam | null>(null);
