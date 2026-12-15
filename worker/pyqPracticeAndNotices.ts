@@ -16,7 +16,7 @@ import {
   validatePyqAttemptPayload
 } from '../src/utils/pyqAttemptValidation.ts';
 import {
-  FREE_TOUR_ALLOWED_SUBJECT_IDS,
+  FREE_ACCESS_ALLOWED_SUBJECT_IDS,
   getPackageAccessDenialMessage,
   getSubjectAccessDenialMessage,
   hasPackageCapability,
@@ -523,9 +523,9 @@ export async function handlePyqPracticeAndNoticeRoutes(
       whereClauses.push(`subject_id = ?${pIdx++}`);
       params.push(rawSubjectId);
     } else if (access.accessLevel === 'free') {
-      const placeholders = FREE_TOUR_ALLOWED_SUBJECT_IDS.map(() => `?${pIdx++}`).join(', ');
+      const placeholders = FREE_ACCESS_ALLOWED_SUBJECT_IDS.map(() => `?${pIdx++}`).join(', ');
       whereClauses.push(`subject_id IN (${placeholders})`);
-      params.push(...FREE_TOUR_ALLOWED_SUBJECT_IDS);
+      params.push(...FREE_ACCESS_ALLOWED_SUBJECT_IDS);
     }
     if (!allYears && years.length > 0) {
       const placeholders = years.map(() => `?${pIdx++}`).join(', ');
@@ -790,7 +790,7 @@ export async function handlePyqPracticeAndNoticeRoutes(
       poolBindings.push(subjectId);
       poolConds.push(`q.subject_id = ?${poolBindings.length}`);
     } else if (access.accessLevel === 'free') {
-      const placeholders = FREE_TOUR_ALLOWED_SUBJECT_IDS.map(sid => {
+      const placeholders = FREE_ACCESS_ALLOWED_SUBJECT_IDS.map(sid => {
         poolBindings.push(sid);
         return `?${poolBindings.length}`;
       });
