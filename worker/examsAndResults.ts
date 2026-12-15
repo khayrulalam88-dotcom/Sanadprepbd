@@ -358,7 +358,7 @@ export async function handleExamsAndResultsRoutes(
         env,
         nowMs
       );
-      studentTrialStatus = access.isTrialAccess
+      studentTrialStatus = access.accessLevel === 'free'
         ? await getTrialModelTestStatusD1(db, authUser.uid, userClient)
         : null;
       const launchCheck = hasExamLaunchAccess(access, exam, studentTrialStatus);
@@ -367,7 +367,7 @@ export async function handleExamsAndResultsRoutes(
           throw new WorkerHttpError(
             403,
             'SUBJECT_LOCKED_IN_FREE_TOUR',
-            getSubjectAccessDenialMessage(exam.subjectId, 'bn', Boolean(access.isTrialAccess))
+            getSubjectAccessDenialMessage(exam.subjectId, 'bn', access.accessLevel === 'free')
           );
         }
         if (launchCheck.reason === 'TRIAL_MODEL_TEST_LIMIT_REACHED') {
@@ -383,7 +383,7 @@ export async function handleExamsAndResultsRoutes(
           getPackageAccessDenialMessage('fullMock', 'bn', subCheck.active)
         );
       }
-      isTrialControlledForStudent = Boolean(access.isTrialAccess) && exam.type === 'full_mock';
+      isTrialControlledForStudent = access.accessLevel === 'free' && exam.type === 'full_mock';
     }
     if ((exam.isActive === false || exam.published === false) && !isOwner) {
       throw new WorkerHttpError(
