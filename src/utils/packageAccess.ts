@@ -24,8 +24,8 @@ export type PackageCapabilityKey =
   | 'pyqPractice'
   | 'favourites';
 
-export const FREE_TOUR_ALLOWED_SUBJECT_IDS = ['sub_cpc', 'sub_sra'] as const;
-export type FreeTourAllowedSubjectId = (typeof FREE_TOUR_ALLOWED_SUBJECT_IDS)[number];
+export const FREE_ACCESS_ALLOWED_SUBJECT_IDS = ['sub_cpc', 'sub_sra'] as const;
+export type FreeTourAllowedSubjectId = (typeof FREE_ACCESS_ALLOWED_SUBJECT_IDS)[number];
 
 export interface PackageAccessProfile {
   hasActiveAccess: boolean;
@@ -312,7 +312,7 @@ export function evaluatePackageAccess(params: {
     accessSource: 'free',
     packageId: null,
     accessLevel: 'free',
-    allowedSubjectIds: [...FREE_TOUR_ALLOWED_SUBJECT_IDS],
+    allowedSubjectIds: [...FREE_ACCESS_ALLOWED_SUBJECT_IDS],
     fullMock: false,
     questionBank: true,
     subjectPractice: true,
@@ -405,7 +405,7 @@ export function isSubjectAccessible(
     access.allowedSubjectIds !== undefined
       ? access.allowedSubjectIds
       : access.accessLevel === 'free'
-      ? [...FREE_TOUR_ALLOWED_SUBJECT_IDS]
+      ? [...FREE_ACCESS_ALLOWED_SUBJECT_IDS]
       : null;
 
   if (allowedList === null) return true;
