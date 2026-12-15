@@ -553,7 +553,7 @@ export async function handleWrittenAndVivaRoutes(
     const userClient = firestoreClient.withToken(authUser.idToken);
     if (!isOwnerUser(authUser, env)) {
       const { access } = await resolveUserPackageAccessKeyless(db, userClient, authUser, env, nowMs);
-      if (access.isTrialAccess && !isSubjectAccessible(access, question.subjectId)) {
+      if (access.accessLevel === 'free' && !isSubjectAccessible(access, question.subjectId)) {
         return {
           status: 403,
           payload: {
@@ -718,7 +718,7 @@ export async function handleWrittenAndVivaRoutes(
     if (subjectId && subjectId !== 'all' && !isCanonicalLawSubjectId(subjectId)) {
       return { status: 400, payload: { error: 'INVALID_SUBJECT_ID', message: 'Invalid subjectId.' } };
     }
-    if (access.isTrialAccess && subjectId && subjectId !== 'all' && !isSubjectAccessible(access, subjectId)) {
+    if (access.accessLevel === 'free' && subjectId && subjectId !== 'all' && !isSubjectAccessible(access, subjectId)) {
       return {
         status: 403,
         payload: {
@@ -752,7 +752,7 @@ export async function handleWrittenAndVivaRoutes(
       if (!q) continue;
       const effSubject = q.subjectId;
       if (subjectId && subjectId !== 'all' && effSubject !== subjectId) continue;
-      if (access.isTrialAccess && !isSubjectAccessible(access, effSubject)) continue;
+      if (access.accessLevel === 'free' && !isSubjectAccessible(access, effSubject)) continue;
       favourites.push({
         vivaQuestionId: qid,
         subjectId: effSubject,
@@ -809,7 +809,7 @@ export async function handleWrittenAndVivaRoutes(
         status: 403,
         payload: {
           error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
-          message: getSubjectAccessDenialMessage(item.subjectId, 'bn', access.isTrialAccess)
+          message: getSubjectAccessDenialMessage(item.subjectId, 'bn', access.accessLevel === 'free')
         }
       };
     }
