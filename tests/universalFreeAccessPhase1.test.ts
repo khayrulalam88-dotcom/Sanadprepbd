@@ -891,6 +891,20 @@ describe('Sanad Prep BD — Permanent Free CPC/SRA Access, Three Free Model Test
       totalMarks: 2,
       questionIds: ['q_tour_cpc_1']
     });
+    for (const id of ['exam_mock_paid_2', 'exam_mock_paid_3', 'exam_mock_paid_4']) {
+      fsStub.setDoc('exams', id, {
+        id,
+        titleBn: 'মডেল টেস্ট',
+        titleEn: 'Model Test',
+        type: 'full_mock',
+        isPaid: false,
+        isActive: true,
+        published: true,
+        durationMinutes: 60,
+        totalMarks: 2,
+        questionIds: ['q_tour_cpc_1']
+      });
+    }
     fsStub.setDoc('exams', 'exam_sub_cpc_timed', {
       id: 'exam_sub_cpc_timed',
       titleBn: 'CPC Timed',
@@ -1004,6 +1018,39 @@ describe('Sanad Prep BD — Permanent Free CPC/SRA Access, Three Free Model Test
       env
     );
     assert.equal(startFirstMock.status, 200, '1st full_mock should be unlocked for free student');
+
+    for (const [examId, label] of [
+      ['exam_mock_paid_2', '2nd'],
+      ['exam_mock_paid_3', '3rd']
+    ] as const) {
+      const nextMock = await handler(
+        new Request('https://api.sanadprepbd.com/api/exams/start', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${reloginToken}`,
+            'X-Session-Id': reloginJson.sessionId,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ examId })
+        }),
+        env
+      );
+      assert.equal(nextMock.status, 200, `${label} arbitrary Live Model Test should be free`);
+    }
+
+    const fourthMock = await handler(
+      new Request('https://api.sanadprepbd.com/api/exams/start', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${reloginToken}`,
+          'X-Session-Id': reloginJson.sessionId,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ examId: 'exam_mock_paid_4' })
+      }),
+      env
+    );
+    assert.equal(fourthMock.status, 403, '4th Live Model Test must require paid access');
 
     const startBlockedSubjectExam = await handler(
       new Request('https://api.sanadprepbd.com/api/exams/start', {
