@@ -148,14 +148,14 @@ export const WrittenModelExamsView: React.FC = () => {
           {results.map(result => <div key={result.id} className="rounded-xl border border-slate-200 dark:border-slate-700 p-3">
             <p className="font-bold text-sm">{result.examTitle}</p><p className="text-xs text-slate-500 mt-1">{result.totalAwarded} / {result.examTotalMarks} {t('নম্বর','marks')}</p>
             {result.overallFeedback && <p className="text-xs mt-2">{result.overallFeedback}</p>}
-            <button onClick={() => { setSelectedExam({ id: result.examId, title: result.examTitle || '', description: '', durationMinutes: 0, status: 'closed', totalMarks: result.examTotalMarks || 0, questionCount: result.grades?.length || 0, questions: [] }); setAttempt(result); }} className="mt-2 inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 px-3 py-2 text-xs font-bold"><Download className="w-3.5 h-3.5"/>{t('ফলাফল দেখুন / PDF প্রিন্ট','View result / Print PDF')}</button>
+            <button onClick={() => { setSelectedExam({ id: result.examId, title: result.examTitle || '', description: '', durationMinutes: 0, status: 'closed', totalMarks: result.examTotalMarks || 0, questionCount: result.examQuestions?.length || 0, questions: result.examQuestions || [] }); setAttempt(result); }} className="mt-2 inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 px-3 py-2 text-xs font-bold"><Download className="w-3.5 h-3.5"/>{t('ফলাফল দেখুন / PDF প্রিন্ট','View result / Print PDF')}</button>
           </div>)}
         </div>}
       </>}
       {selectedExam && attempt?.resultPublishedAt && <div className="rounded-xl border border-slate-200 bg-white p-5 text-black">
         <h3 className="text-center font-black text-lg">সনদ প্রস্তুতি বিডি — {selectedExam.title}</h3><p className="mt-3 text-sm">{t('শিক্ষার্থী:','Student:')} {attempt.studentName}</p>
         <p className="text-sm font-bold mt-2">{t('প্রাপ্ত নম্বর:','Score:')} {attempt.totalAwarded} / {selectedExam.totalMarks}</p>
-        {attempt.grades?.map(g => <p key={g.questionId} className="text-xs mt-2">{g.questionId}: {g.awardedMarks}/{g.maxMarks} — {g.feedback}</p>)}
+        {attempt.grades?.map(g => <p key={g.questionId} className="text-xs mt-2">{selectedExam.questions?.find(q => q.id === g.questionId)?.titleBn || g.questionId}: {g.awardedMarks}/{g.maxMarks} — {g.feedback}</p>)}
         {attempt.overallFeedback && <p className="text-sm mt-3">{attempt.overallFeedback}</p>}
         <button onClick={() => window.print()} className="mt-3 inline-flex items-center gap-2 rounded-lg bg-[#102A43] text-white px-3 py-2 text-xs font-bold print:hidden"><Download className="w-4 h-4"/>{t('PDF ডাউনলোড / প্রিন্ট','Download PDF / Print')}</button>
       </div>}
