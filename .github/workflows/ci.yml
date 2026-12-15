@@ -45,3 +45,6 @@ jobs:
 
       - name: TypeScript typecheck
         run: bun run lint
+
+      - name: Production build
+        run: bun run build
