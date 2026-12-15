@@ -40,7 +40,8 @@ export const LandingPage: React.FC = () => {
     if (isLoggedIn) {
       setActiveScreen(target);
     } else {
-      openAuthModal('signin');
+      // New visitors must register before entering any preparation module.
+      openAuthModal('signup');
     }
   };
 
