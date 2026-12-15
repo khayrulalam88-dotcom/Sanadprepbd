@@ -59,7 +59,6 @@ import type {
   SyllabusEntityType,
   SyllabusProgressDashboard,
   TrashEntityType,
-  TrialModelTestsConfig,
   TrialModelTestStatus,
   UserProfile,
   UserRole,
@@ -1905,21 +1904,6 @@ export async function apiUpdateProfile(payload: {
 export async function apiFetchFreeModelTestStatus() {
   return apiRequest<{ status: TrialModelTestStatus }>('/api/free-model-tests/status', {
     method: 'GET',
-    requireAuth: true
-  });
-}
-
-export async function apiAdminFetchTrialModelTests() {
-  return apiRequest<{ config: TrialModelTestsConfig }>('/api/admin/trial-model-tests', {
-    method: 'GET',
-    requireAuth: true
-  });
-}
-
-export async function apiAdminSaveTrialModelTests(examIds: string[]) {
-  return apiRequest<{ success: boolean; config: TrialModelTestsConfig }>('/api/admin/trial-model-tests', {
-    method: 'POST',
-    body: { examIds },
     requireAuth: true
   });
 }
