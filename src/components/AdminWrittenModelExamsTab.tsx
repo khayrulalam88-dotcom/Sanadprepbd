@@ -111,7 +111,7 @@ export const AdminWrittenModelExamsTab: React.FC = () => {
           maxMarks: Math.max(1, Number(marks[q.id] || q.maxMarks))
         }))
       });
-      if (!res.ok) throw new Error(res.error?.message || 'Unable to create exam');
+      if (!res.ok) throw new Error(res.message || 'Unable to create exam');
       setTitle(''); setDescription(''); setSelectedIds([]); setMarks({}); setPublishNow(false);
       setNotice(t('লিখিত মডেল পরীক্ষা তৈরি হয়েছে।', 'Written model exam created.'));
       await load();
@@ -124,7 +124,7 @@ export const AdminWrittenModelExamsTab: React.FC = () => {
     setBusy(true);
     try {
       const res = await apiAdminSetWrittenModelExamStatus(exam.id, status);
-      if (!res.ok) throw new Error(res.error?.message || 'Unable to update status');
+      if (!res.ok) throw new Error(res.message || 'Unable to update status');
       setNotice(t('পরীক্ষার অবস্থা আপডেট হয়েছে।', 'Exam status updated.'));
       await load();
       if (selectedExam?.id === exam.id) await loadAttempts({ ...exam, status });
@@ -136,7 +136,7 @@ export const AdminWrittenModelExamsTab: React.FC = () => {
     setBusy(true);
     try {
       const res = await apiAdminMarkWrittenModelExamReceived(attempt.id);
-      if (!res.ok) throw new Error(res.error?.message || 'Unable to update submission');
+      if (!res.ok) throw new Error(res.message || 'Unable to update submission');
       if (selectedExam) await loadAttempts(selectedExam);
       setSelectedAttempt(prev => prev ? { ...prev, status: 'received', receivedAt: new Date().toISOString() } : prev);
       setNotice(t('WhatsApp খাতা গ্রহণ করা হয়েছে হিসেবে চিহ্নিত হয়েছে।', 'Submission marked as received.'));
@@ -159,7 +159,7 @@ export const AdminWrittenModelExamsTab: React.FC = () => {
     setBusy(true);
     try {
       const res = await apiAdminGradeWrittenModelExamAttempt(selectedAttempt.id, { grades, overallFeedback });
-      if (!res.ok) throw new Error(res.error?.message || 'Unable to save grades');
+      if (!res.ok) throw new Error(res.message || 'Unable to save grades');
       setNotice(t('ফলাফল খসড়া হিসেবে সংরক্ষিত হয়েছে।', 'Grades saved as a draft.'));
       await loadAttempts(selectedExam);
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Error'); }
@@ -171,7 +171,7 @@ export const AdminWrittenModelExamsTab: React.FC = () => {
     setBusy(true);
     try {
       const res = await apiAdminPublishWrittenModelExamResult(selectedAttempt.id);
-      if (!res.ok) throw new Error(res.error?.message || 'Unable to publish result');
+      if (!res.ok) throw new Error(res.message || 'Unable to publish result');
       setNotice(t('ফলাফল শিক্ষার্থীর অ্যাকাউন্টে প্রকাশিত হয়েছে।', 'Result published to the student account.'));
       if (selectedExam) await loadAttempts(selectedExam);
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Error'); }
