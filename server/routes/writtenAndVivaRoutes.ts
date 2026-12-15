@@ -209,7 +209,7 @@ export function registerWrittenAndVivaRoutes(deps: WrittenVivaExpressDeps): void
 
       if (resolveRequiredPackageAccess) {
         const access = await resolveRequiredPackageAccess(req);
-        if (access.isTrialAccess && !isSubjectAccessible(access, question.subjectId)) {
+        if (access.accessLevel === 'free' && !isSubjectAccessible(access, question.subjectId)) {
           return res.status(403).json({
             error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
             message: getSubjectAccessDenialMessage(question.subjectId, 'bn', true)
@@ -325,7 +325,7 @@ export function registerWrittenAndVivaRoutes(deps: WrittenVivaExpressDeps): void
       if (subjectId && subjectId !== 'all' && !isCanonicalLawSubjectId(subjectId)) {
         return res.status(400).json({ error: 'INVALID_SUBJECT_ID', message: 'Invalid subjectId.' });
       }
-      if (access?.isTrialAccess && subjectId && subjectId !== 'all' && !isSubjectAccessible(access, subjectId)) {
+      if (access?.accessLevel === 'free' && subjectId && subjectId !== 'all' && !isSubjectAccessible(access, subjectId)) {
         return res.status(403).json({
           error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
           message: getSubjectAccessDenialMessage(subjectId, 'bn', true)
@@ -357,7 +357,7 @@ export function registerWrittenAndVivaRoutes(deps: WrittenVivaExpressDeps): void
         const q = vivaMap.get(fav.vivaQuestionId);
         if (!q) continue;
         if (subjectId && subjectId !== 'all' && q.subjectId !== subjectId) continue;
-        if (access?.isTrialAccess && !isSubjectAccessible(access, q.subjectId)) continue;
+        if (access?.accessLevel === 'free' && !isSubjectAccessible(access, q.subjectId)) continue;
         favourites.push({
           vivaQuestionId: q.id,
           subjectId: q.subjectId,
@@ -397,7 +397,7 @@ export function registerWrittenAndVivaRoutes(deps: WrittenVivaExpressDeps): void
       if (access && !isSubjectAccessible(access, item.subjectId)) {
         return res.status(403).json({
           error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
-          message: getSubjectAccessDenialMessage(item.subjectId, 'bn', access.isTrialAccess)
+          message: getSubjectAccessDenialMessage(item.subjectId, 'bn', access.accessLevel === 'free')
         });
       }
 
