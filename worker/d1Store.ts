@@ -2946,21 +2946,16 @@ export async function listTrialExamReservationsForUserD1(
 export async function getTrialModelTestStatusD1(
   db: D1Database,
   userId: string,
-  firestoreClient?: FirestoreRestClient | null
+  _firestoreClient?: FirestoreRestClient | null
 ): Promise<TrialModelTestStatus> {
-  const [config, reservations] = await Promise.all([
-    getTrialModelTestsConfigD1(db, firestoreClient),
-    listTrialExamReservationsForUserD1(db, userId)
-  ]);
-  const maxAttempts = config.maxAttempts || MAX_TRIAL_MODEL_TESTS;
+  const reservations = await listTrialExamReservationsForUserD1(db, userId);
   const attemptsUsed = reservations.length;
-  const attemptsRemaining = Math.max(0, maxAttempts - attemptsUsed);
   const inProgress = reservations.find(r => r.status === 'in_progress');
   return {
-    selectedExamIds: config.examIds,
-    maxAttempts,
+    selectedExamIds: [],
+    maxAttempts: MAX_TRIAL_MODEL_TESTS,
     attemptsUsed,
-    attemptsRemaining,
+    attemptsRemaining: Math.max(0, MAX_TRIAL_MODEL_TESTS - attemptsUsed),
     attemptedExamIds: reservations.map(r => r.examId),
     inProgressExamId: inProgress?.examId || null
   };
