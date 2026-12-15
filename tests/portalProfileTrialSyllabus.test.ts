@@ -624,6 +624,15 @@ describe('Student Profile (SPB-ID), 72h Trial Model Tests, Real Syllabus Progres
       FIREBASE_DATABASE_ID: EXPECTED_FIREBASE_DATABASE_ID
     };
 
+    const syncRes = await handler(
+      new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/admin/questions/sync-cache', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${ownerTok}` }
+      }),
+      env
+    );
+    assert.equal(syncRes.status, 200);
+
     const sessRes = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/auth/session', {
         method: 'POST',
