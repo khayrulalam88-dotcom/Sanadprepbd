@@ -238,12 +238,12 @@ export async function handleWrittenModelExamRoutes(
 
   if (pathname === root + '/my/results' && method === 'GET') {
     const user = await authenticate(ctx);
-    const rows = await db.prepare(`SELECT a.*, e.title AS exam_title, e.total_marks AS exam_total_marks
+    const rows = await db.prepare(`SELECT a.*, e.title AS exam_title, e.total_marks AS exam_total_marks, e.question_snapshot_json
       FROM edge_written_model_attempts a JOIN edge_written_model_exams e ON e.id = a.exam_id
       WHERE a.user_id = ?1 AND a.result_published_at IS NOT NULL ORDER BY a.graded_at DESC`)
       .bind(user.uid).all<Record<string, unknown>>();
     return { status: 200, payload: { results: rows.results.map(row => ({
-      ...publicAttempt(row, true), examTitle: String(row.exam_title), examTotalMarks: Number(row.exam_total_marks)
+      ...publicAttempt(row, true), examTitle: String(row.exam_title), examTotalMarks: Number(row.exam_total_marks), examQuestions: (JSON.parse(String(row.question_snapshot_json || '[]')) as ExamQuestion[]).map(({ modelAnswerBn: _answer, ...q }) => q)
     })) } };
   }
 
@@ -253,6 +253,9 @@ export async function handleWrittenModelExamRoutes(
     const row = await db.prepare(`SELECT * FROM edge_written_model_exams WHERE id = ?1 AND status = 'live'`)
       .bind(decodeURIComponent(studentDetail[1])).first<Record<string, unknown>>();
     if (!row) return { status: 404, payload: { error: 'EXAM_NOT_FOUND' } };
+    if ((row.starts_at && Date.parse(String(row.starts_at)) > nowMs) || (row.ends_at && Date.parse(String(row.ends_at)) < nowMs)) {
+      return { status: 409, payload: { error: 'EXAM_WINDOW_CLOSED', message: 'এই পরীক্ষার সময়সীমা এখন চালু নেই।' } };
+    }
     const access = await studentAccess(ctx, user);
     const qs = JSON.parse(String(row.question_snapshot_json || '[]')) as ExamQuestion[];
     if (qs.some(q => access && !isSubjectAccessible(access, q.subjectId))) {
