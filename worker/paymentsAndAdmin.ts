@@ -4643,7 +4643,7 @@ export async function handlePaymentsAndAdminRoutes(
     return { status: 200, payload: { success: true, profile } };
   }
 
-  if (pathname === '/api/trial-model-tests/status' && method === 'GET') {
+  if (pathname === '/api/free-model-tests/status' && method === 'GET') {
     const authUser = await authenticateFirebaseRequest(ctx.request, {
       projectId,
       environment: env.ENVIRONMENT,
