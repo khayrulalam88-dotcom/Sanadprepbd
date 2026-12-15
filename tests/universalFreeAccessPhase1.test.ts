@@ -31,7 +31,7 @@ import {
   type UserSubscription
 } from '../src/types/index.ts';
 import {
-  FREE_TOUR_ALLOWED_SUBJECT_IDS,
+  FREE_ACCESS_ALLOWED_SUBJECT_IDS,
   buildFreeTrialAccessSummary,
   evaluatePackageAccess,
   isFreeTrialActive,
@@ -396,7 +396,7 @@ describe('Sanad Prep BD — Permanent Free CPC/SRA Access, Three Free Model Test
       },
       { fullMock: false, questionBank: true, subjectPractice: true, pyqPractice: false, favourites: true }
     );
-    assert.deepEqual(trialAccess.allowedSubjectIds, [...FREE_TOUR_ALLOWED_SUBJECT_IDS]);
+    assert.deepEqual(trialAccess.allowedSubjectIds, [...FREE_ACCESS_ALLOWED_SUBJECT_IDS]);
     assert.equal(isSubjectAccessible(trialAccess, 'sub_cpc'), true);
     assert.equal(isSubjectAccessible(trialAccess, 'sub_sra'), true);
     assert.equal(isSubjectAccessible(trialAccess, 'sub_crpc'), false);
@@ -410,7 +410,7 @@ describe('Sanad Prep BD — Permanent Free CPC/SRA Access, Three Free Model Test
     });
     assert.equal(after72hAccess.hasActiveAccess, true);
     assert.equal(after72hAccess.accessLevel, 'free');
-    assert.deepEqual(after72hAccess.allowedSubjectIds, [...FREE_TOUR_ALLOWED_SUBJECT_IDS]);
+    assert.deepEqual(after72hAccess.allowedSubjectIds, [...FREE_ACCESS_ALLOWED_SUBJECT_IDS]);
 
     // Unauthenticated guest visitors have no active student access
     const guestAccess = evaluatePackageAccess({
