@@ -20,8 +20,6 @@ type ExamQuestion = {
   modelAnswerBn: string;
 };
 
-type ExamQuestionPublic = Omit<ExamQuestion, 'modelAnswerBn'>;
-
 type ExamStatus = 'draft' | 'live' | 'closed';
 type AttemptStatus = 'in_progress' | 'whatsapp_opened' | 'received' | 'graded';
 
@@ -302,7 +300,7 @@ export async function handleWrittenModelExamRoutes(
     const attempt = await db.prepare('SELECT * FROM edge_written_model_attempts WHERE id = ?1 AND user_id = ?2')
       .bind(id, user.uid).first<Record<string, unknown>>();
     if (!attempt) return { status: 404, payload: { error: 'ATTEMPT_NOT_FOUND' } };
-    if (Date.parse(String(attempt.due_at)) < nowMs && attempt.status === 'in_progress') {
+    if (Date.parse(String(attempt.due_at)) < nowMs) {
       return { status: 409, payload: { error: 'TIME_EXPIRED', message: 'পরীক্ষার সময় শেষ হয়েছে।' } };
     }
     if (attempt.status !== 'in_progress' && attempt.status !== 'whatsapp_opened') {
@@ -404,6 +402,9 @@ export async function handleWrittenModelExamRoutes(
     const attempt = await db.prepare('SELECT a.*, e.question_snapshot_json, e.total_marks FROM edge_written_model_attempts a JOIN edge_written_model_exams e ON e.id = a.exam_id WHERE a.id = ?1')
       .bind(id).first<Record<string, unknown>>();
     if (!attempt) return { status: 404, payload: { error: 'ATTEMPT_NOT_FOUND' } };
+    if (!['received', 'graded'].includes(String(attempt.status))) {
+      return { status: 409, payload: { error: 'ANSWER_SHEET_NOT_RECEIVED', message: 'আগে WhatsApp থেকে খাতা গ্রহণ হয়েছে হিসেবে চিহ্নিত করুন।' } };
+    }
     const questions = JSON.parse(String(attempt.question_snapshot_json || '[]')) as ExamQuestion[];
     if (!Array.isArray(body.grades)) throw new WorkerHttpError(400, 'INVALID_GRADES', 'Question-wise grades are required.');
     const submitted = body.grades as Array<Record<string, unknown>>;
