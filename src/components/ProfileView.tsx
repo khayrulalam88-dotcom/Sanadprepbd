@@ -85,7 +85,7 @@ export const ProfileView: React.FC = () => {
   const daysRemaining = activeSubscription ? calculateDaysRemaining(activeSubscription.expiresAt) : 0;
   const hasPaidSubscription =
     Boolean(activeSubscription && daysRemaining > 0) ||
-    Boolean(isProSubscribed && !packageAccess.isTrialAccess && !packageAccess.isComplimentaryAccess);
+    Boolean(isProSubscribed && packageAccess.accessSource === 'paid');
   const compDaysRemaining = complimentaryAccess ? calculateDaysRemaining(complimentaryAccess.expiresAt) : 0;
   const isComplimentaryActive =
     !hasPaidSubscription &&
