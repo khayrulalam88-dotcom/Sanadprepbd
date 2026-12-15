@@ -11,7 +11,8 @@
     "clean": "rm -rf dist dist-server server.js",
     "lint": "tsc --noEmit",
     "test": "bun test",
-    "test:firestore-rules": "bun test tests/firestoreRules.emulator.test.ts"
+    "test:firestore-rules": "bun test tests/firestoreRules.emulator.test.ts",
+    "deploy:production": "bun run build && bunx wrangler deploy --config wrangler.production.jsonc"
   },
   "dependencies": {
     "@napi-rs/canvas": "^1.2.1",
