@@ -287,7 +287,7 @@ export const AdminComplimentaryTab: React.FC = () => {
   const getTierLabel = (tier: AdminStudentSearchItem['effectiveAccessSource']) => {
     if (tier === 'paid') return { text: t('পেইড পাস', 'Paid'), cls: 'text-emerald-700 dark:text-emerald-400' };
     if (tier === 'complimentary') return { text: t('কমপ্লিমেন্টারি', 'Complimentary'), cls: 'text-[#0D9488] dark:text-teal-400' };
-    if (tier === 'free_trial') return { text: t('৭২ ঘণ্টা ট্রায়াল', '72h Trial'), cls: 'text-amber-700 dark:text-amber-300' };
+    if (tier === 'free_trial') return { text: t('ফ্রি অ্যাক্সেস', 'Free Access'), cls: 'text-slate-500 dark:text-slate-400' };
     return { text: t('ফ্রি', 'Free'), cls: 'text-slate-500 dark:text-slate-400' };
   };
 
