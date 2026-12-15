@@ -717,8 +717,15 @@ describe('Sanad Prep BD — Written Mode, Read-Only Viva Mode, Pure CSV & Isolat
     assert.equal(wDraftRes.status, 200);
 
     // Public/Student GET returns ONLY published questions
-    const listRes = await handler(
+    const unauthWrittenRead = await handler(
       new Request('https://sanadprepbd.com/api/written/questions?subjectId=sub_cpc'),
+      env
+    );
+    assert.equal(unauthWrittenRead.status, 401);
+    const listRes = await handler(
+      new Request('https://sanadprepbd.com/api/written/questions?subjectId=sub_cpc', {
+        headers: { Authorization: `Bearer ${studentToken}`, 'X-Session-Id': stuSess }
+      }),
       env
     );
     assert.equal(listRes.status, 200);
@@ -829,7 +836,11 @@ describe('Sanad Prep BD — Written Mode, Read-Only Viva Mode, Pure CSV & Isolat
     );
     assert.equal(vivaCreate2.status, 200);
 
-    const vivaRead = await handler(new Request('https://sanadprepbd.com/api/viva/questions?subjectId=sub_sra&topicId=Possession%20Suit'), env);
+    const unauthVivaRead = await handler(new Request('https://sanadprepbd.com/api/viva/questions?subjectId=sub_sra&topicId=Possession%20Suit'), env);
+    assert.equal(unauthVivaRead.status, 401);
+    const vivaRead = await handler(new Request('https://sanadprepbd.com/api/viva/questions?subjectId=sub_sra&topicId=Possession%20Suit', {
+      headers: { Authorization: `Bearer ${studentToken}`, 'X-Session-Id': stuSess }
+    }), env);
     assert.equal(vivaRead.status, 200);
     const vivaBody = (await vivaRead.json()) as { readOnly?: boolean; topics?: string[]; items: Array<{ id: string }> };
     assert.equal(vivaBody.readOnly, true);
