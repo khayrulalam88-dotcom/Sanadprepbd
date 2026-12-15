@@ -1021,7 +1021,7 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
         const pyqRes = await fetchOrCall(worker, env, 'GET', '/api/previous-year-practice/meta', tier.token, undefined, sid);
         assert.equal(pyqRes.status, 403, 'free pyqPractice requires paid access');
         const favRes = await fetchOrCall(worker, env, 'GET', '/api/favourites', tier.token, undefined, sid);
-        assert.equal(favRes.status, 403, 'free favourites require paid access');
+        assert.equal(favRes.status, 200, 'free CPC/SRA favourites remain available');
         continue;
       }
 
