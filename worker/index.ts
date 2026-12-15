@@ -48,6 +48,7 @@ import { handleUnifiedBankRoutes } from './unifiedBank.ts';
 import { handlePyqPracticeAndNoticeRoutes } from './pyqPracticeAndNotices.ts';
 import { handleContentAndMaterialsRoutes } from './contentAndMaterials.ts';
 import { handleWrittenAndVivaRoutes } from './writtenAndViva.ts';
+import { handleWrittenModelExamRoutes } from './writtenModelExams.ts';
 
 export { assertOwnerAdmin, isOwnerUser };
 
@@ -864,6 +865,31 @@ export function createWorkerHandler(deps?: WorkerDependencies) {
           jsonResponse(contentResult.status, contentResult.payload, {
             ...rateLimitHeaders,
             ...(contentResult.headers || {})
+          }),
+          request,
+          pathname,
+          isProduction,
+          corsOrigin
+        );
+      }
+
+      const writtenModelExamResult = await handleWrittenModelExamRoutes({
+        request,
+        url,
+        pathname,
+        method,
+        env,
+        projectId,
+        nowMs,
+        firestoreClient,
+        jwksFetcher: deps?.jwksFetcher,
+        tokenVerifier: deps?.tokenVerifier
+      });
+      if (writtenModelExamResult) {
+        return withStandardHeaders(
+          jsonResponse(writtenModelExamResult.status, writtenModelExamResult.payload, {
+            ...rateLimitHeaders,
+            ...(writtenModelExamResult.headers || {})
           }),
           request,
           pathname,
