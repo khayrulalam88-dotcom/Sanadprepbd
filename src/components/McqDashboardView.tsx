@@ -27,9 +27,9 @@ import {
   getModelTestLiveStatusDisplay
 } from '../lib/dateTimeDhaka';
 import {
-  getDesignatedFixedModelTests,
   isDesignatedFixedModelTest,
-  isGenuineActiveFullMock
+  isGenuineActiveFullMock,
+  isDemoFullMockExam
 } from '../lib/fullMockSelection';
 import type { PreviousYearPracticeAttempt } from '../types';
 import { hasExamLaunchAccess } from '../utils/packageAccess';
@@ -68,7 +68,24 @@ export const McqDashboardView: React.FC = () => {
   const [pyqAttempts, setPyqAttempts] = useState<PreviousYearPracticeAttempt[]>([]);
   const [countdownNowMs, setCountdownNowMs] = useState<number>(() => Date.now());
 
-  const examStats = useMemo(() => computeExamStats(examResults), [examResults]);
+  const examResultsForAnalytics = useMemo(() => {
+    const examById = new Map(exams.map(exam => [exam.id, exam]));
+    return examResults.filter(result => {
+      if (result.examType !== 'full_mock') return false;
+      const exam = examById.get(result.examId);
+      if (exam) return !exam.isDeleted && !isDemoFullMockExam(exam);
+      const title = (result.examTitleBn + ' ' + result.examTitleEn).toLowerCase();
+      return !(
+        title.includes('ডেমো') ||
+        title.includes('নিজেকে যাচাই') ||
+        title.includes('যাচাই করুন') ||
+        title.includes('verification') ||
+        /\bdemo\b/.test(title)
+      );
+    });
+  }, [examResults, exams]);
+
+  const examStats = useMemo(() => computeExamStats(examResultsForAnalytics), [examResultsForAnalytics]);
   const practiceStats = useMemo(
     () =>
       computePracticeStats({
@@ -82,20 +99,20 @@ export const McqDashboardView: React.FC = () => {
   const streakSummary = useMemo(
     () =>
       calculateStudyStreak({
-        examResults,
+        examResults: examResultsForAnalytics,
         answeredQuestions,
         pyqAttempts
       }),
-    [examResults, answeredQuestions, pyqAttempts]
+    [examResultsForAnalytics, answeredQuestions, pyqAttempts]
   );
 
   const studyProgressPct = practiceStats.coveragePercent;
 
   const userTakenExamMap = useMemo(() => {
     const map = new Map<string, (typeof examResults)[0]>();
-    examResults.forEach(r => map.set(r.examId, r));
+    examResultsForAnalytics.forEach(r => map.set(r.examId, r));
     return map;
-  }, [examResults]);
+  }, [examResultsForAnalytics]);
 
   const daysRemaining = activeSubscription ? calculateDaysRemaining(activeSubscription.expiresAt) : 0;
   const hasPaidSubscription =
@@ -107,13 +124,12 @@ export const McqDashboardView: React.FC = () => {
   const isComplimentaryActive =
     !hasPaidSubscription &&
     Boolean(packageAccess.isComplimentaryAccess && complimentaryAccess && compDaysRemaining > 0);
-  const isFreeAccount = !hasPaidSubscription && !isComplimentaryActive && Boolean(packageAccess.isTrialAccess);
+  const isFreeAccount = !hasPaidSubscription && !isComplimentaryActive && packageAccess.accessLevel === 'free';
   const canAccessPaidMocks = hasCapability('fullMock');
 
   const visibleMockExams = useMemo(() => {
-    const designated = getDesignatedFixedModelTests(exams);
     const activeGeneralMocks = exams.filter(e => isGenuineActiveFullMock(e));
-    const pool = designated.length > 0 ? designated : activeGeneralMocks;
+    const pool = activeGeneralMocks;
 
     return pool.filter(e => {
       if (e.isDeleted) return false;
@@ -123,15 +139,12 @@ export const McqDashboardView: React.FC = () => {
         return e.isActive === true;
       }
       if (isFreeAccount) {
-        const selectedIds = trialModelTestStatus?.selectedExamIds || [];
-        if (selectedIds.length > 0) {
-          return e.isActive === true && selectedIds.includes(e.id);
-        }
+        // Free students may choose any three currently Live Model Tests.
         return isGenuineActiveFullMock(e);
       }
       return false;
     });
-  }, [exams, canAccessPaidMocks, isFreeAccount, trialModelTestStatus?.selectedExamIds, userTakenExamMap]);
+  }, [exams, canAccessPaidMocks, isFreeAccount, userTakenExamMap]);
 
   const examCountdown = useMemo(
     () => getBarCouncilExamCountdown(examDateConfig.targetExamDate, countdownNowMs),

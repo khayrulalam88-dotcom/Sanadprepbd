@@ -215,16 +215,32 @@ export async function handleExamsAndResultsRoutes(
       if (!eId) return false;
       const resolvedExam = examMap.get(eId);
       if (resolvedExam) {
-        if (resolvedExam.type !== 'full_mock' || isDemoFullMockExam(resolvedExam)) return false;
-        if (!resolvedExam.isDeleted && (resolvedExam.published === false || resolvedExam.isActive === false)) {
+        if (resolvedExam.type !== 'full_mock' || isDemoFullMockExam(resolvedExam)) {
+          return false;
+        }
+        // Unpublished exams are excluded while active, but soft deletion also
+        // clears published/isActive. Preserve merit earned before that deletion.
+        if (resolvedExam.isDeleted !== true && resolvedExam.published === false) {
           return false;
         }
         return true;
       }
-      if (eId.startsWith('sub_test_') || eId.includes('demo') || eId.startsWith('custom_')) {
+      const legacyTitle = `${entry.examTitleBn || ''} ${entry.examTitleEn || ''}`.toLowerCase();
+      if (
+        eId.startsWith('sub_test_') ||
+        eId.startsWith('custom_') ||
+        eId.includes('demo') ||
+        legacyTitle.includes('ডেমো') ||
+        legacyTitle.includes('নিজেকে যাচাই') ||
+        legacyTitle.includes('যাচাই করুন') ||
+        legacyTitle.includes('verification') ||
+        /\bdemo\b/.test(legacyTitle)
+      ) {
         return false;
       }
-      return true;
+      // Older completed Model Tests may predate the cached exam catalog.
+      // Retain only entries explicitly identifiable as Model Tests by title.
+      return legacyTitle.includes('মডেল টেস্ট') || legacyTitle.includes('model test');
     };
 
     const mergedMap = new Map<string, LeaderboardEntry>();
@@ -244,10 +260,14 @@ export async function handleExamsAndResultsRoutes(
       }
     }
 
-    // Deduplicate per (userId, examId) keeping highest score / earliest time
+    // One best result per student for the overall board; one best result per
+    // student for a selected Model Test. This prevents repeat appearances.
     const dedupMap = new Map<string, LeaderboardEntry>();
     for (const entry of mergedMap.values()) {
-      const dedupKey = `${entry.userId || entry.id}__${entry.examId}`;
+      const studentKey = String(entry.userId || entry.id);
+      const dedupKey = examId && examId !== 'all'
+        ? `${studentKey}__${entry.examId}`
+        : studentKey;
       const prev = dedupMap.get(dedupKey);
       if (
         !prev ||

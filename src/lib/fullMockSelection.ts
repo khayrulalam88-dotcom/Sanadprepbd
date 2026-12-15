@@ -55,11 +55,14 @@ export function isDemoFullMockExam(exam: Exam): boolean {
   if (exam.type !== 'full_mock') return false;
   const meta = exam as Exam & { isDemo?: boolean; isDemoSample?: boolean };
   if (meta.isDemo === true || meta.isDemoSample === true) return true;
-  if (!exam.isPaid) return true;
 
   const combinedText = `${exam.titleBn || ''} ${exam.titleEn || ''} ${exam.descriptionBn || ''} ${exam.descriptionEn || ''}`.toLowerCase();
   return (
     combinedText.includes('free demo') ||
+    combinedText.includes('নিজেকে যাচাই') ||
+    combinedText.includes('যাচাই করুন') ||
+    combinedText.includes('verification exam') ||
+    combinedText.includes('verification test') ||
     combinedText.includes('ফ্রি ডেমো') ||
     /\bdemo\b/.test(combinedText) ||
     combinedText.includes('ডেমো')

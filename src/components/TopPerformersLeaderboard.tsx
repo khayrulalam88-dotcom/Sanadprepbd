@@ -67,9 +67,24 @@ export const TopPerformersLeaderboard: React.FC<Props> = ({
     };
   }, [selectedExamId]);
 
+  const eligibleOwnResults = useMemo(
+    () => examResults.filter(r => {
+      if (r.examType !== 'full_mock') return false;
+      const title = (r.examTitleBn + ' ' + r.examTitleEn).toLowerCase();
+      return !(
+        title.includes('ডেমো') ||
+        title.includes('নিজেকে যাচাই') ||
+        title.includes('যাচাই করুন') ||
+        title.includes('verification') ||
+        /\bdemo\b/.test(title)
+      );
+    }),
+    [examResults]
+  );
+
   const isOwnLeaderboardEntry = useCallback(
     (entry: PublicLeaderboardEntry): boolean => {
-      return examResults.some(
+      return eligibleOwnResults.some(
         r =>
           r.submittedAt === entry.completedAt &&
           r.finalScore === entry.score &&
@@ -77,12 +92,22 @@ export const TopPerformersLeaderboard: React.FC<Props> = ({
           (r.examTitleEn === entry.examTitleEn || r.examTitleBn === entry.examTitleBn)
       );
     },
-    [examResults]
+    [eligibleOwnResults]
   );
 
   // Filtered and sorted leaderboard entries
   const filteredEntries = useMemo(() => {
-    let list = [...(selectedExamId !== 'all' && examFilteredEntries ? examFilteredEntries : leaderboardEntries)];
+    let list = [...(selectedExamId !== 'all' && examFilteredEntries ? examFilteredEntries : leaderboardEntries)]
+      .filter(entry => {
+        const title = (entry.examTitleBn + ' ' + entry.examTitleEn).toLowerCase();
+        return !(
+          title.includes('ডেমো') ||
+          title.includes('নিজেকে যাচাই') ||
+          title.includes('যাচাই করুন') ||
+          title.includes('verification') ||
+          /\bdemo\b/.test(title)
+        );
+      });
 
     // Filter by Exam title fallback when examFilteredEntries is unavailable
     if (selectedExamId !== 'all' && !examFilteredEntries) {
