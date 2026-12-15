@@ -622,7 +622,7 @@ describe('Sanad Prep BD — Permanent Free CPC/SRA Access, Three Free Model Test
     );
     assert.equal(favLockedCrpcRes.status, 403);
     const favLockedCrpcJson = (await favLockedCrpcRes.json()) as { error: string };
-    assert.equal(favLockedCrpcJson.error, 'SUBSCRIPTION_REQUIRED');
+    assert.equal(favLockedCrpcJson.error, 'SUBJECT_LOCKED_IN_FREE_TOUR');
 
     // Repeat signup with the same email receives the same permanent free tier; there is no trial allocation
     const REPEAT_UID = 'repeat_uid_2';
