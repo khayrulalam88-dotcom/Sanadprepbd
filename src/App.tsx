@@ -123,6 +123,7 @@ const MainContent: React.FC = () => {
     t,
     isLoggedIn,
     setActiveScreen,
+    openAuthModal,
     showCustomTestModal,
     setShowCustomTestModal,
     showLoginModal,
@@ -155,6 +156,40 @@ const MainContent: React.FC = () => {
   useBackDismissibleModal('mobile_portal_drawer', mobilePortalDrawerOpen, () =>
     setMobilePortalDrawerOpen(false)
   );
+
+  // Student preparation routes must never render for unauthenticated visitors,
+  // including direct URLs, restored browser history, and stale navigation state.
+  useEffect(() => {
+    const studentOnlyScreens = new Set([
+      'dashboard',
+      'mcq_dashboard',
+      'written_dashboard',
+      'viva_mode',
+      'tests',
+      'exam',
+      'practice',
+      'previous_year_practice',
+      'result',
+      'subjects',
+      'favourites',
+      'question_bank',
+      'history',
+      'study_materials',
+      'drafting',
+      'problem_solution',
+      'written_mode',
+      'profile',
+      'syllabus_progress',
+      'leaderboard',
+      'subscription',
+      'notices',
+      'settings'
+    ]);
+    if (!isLoggedIn && studentOnlyScreens.has(activeScreen)) {
+      setActiveScreen('landing', { replaceHistory: true });
+      openAuthModal('signup');
+    }
+  }, [activeScreen, isLoggedIn, openAuthModal, setActiveScreen]);
 
   const hideMobileBottomNav =
     (activeScreen === 'exam' && activeAttempt?.status === 'in_progress') ||
