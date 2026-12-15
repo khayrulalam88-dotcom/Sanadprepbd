@@ -3669,7 +3669,6 @@ export async function getTrialModelTestStatusExpress(params: {
   allowMemoryFallback: boolean;
 }): Promise<TrialModelTestStatus> {
   const db = params.db || adminDb;
-  const config = await getTrialModelTestsConfigExpress(params);
   const reservations: Array<{
     examId: string;
     attemptId: string;
@@ -3684,38 +3683,37 @@ export async function getTrialModelTestStatusExpress(params: {
       .catch(() => null);
     snap?.forEach(d => {
       const r = (d.data() || {}) as Record<string, unknown>;
-      const eId = String(r.examId || '').trim();
-      if (!eId) return;
-      const st = String(r.status || 'in_progress');
+      const examId = String(r.examId || '').trim();
+      if (!examId) return;
+      const status = String(r.status || 'in_progress');
       reservations.push({
-        examId: eId,
+        examId,
         attemptId: String(r.attemptId || ''),
-        status: st === 'submitted' ? 'submitted' : st === 'timed_out' ? 'timed_out' : 'in_progress'
+        status: status === 'submitted' ? 'submitted' : status === 'timed_out' ? 'timed_out' : 'in_progress'
       });
     });
   } else if (params.allowMemoryFallback) {
     Object.values(params.mirror.trialExamReservations)
       .filter(r => r.userId === params.uid)
-      .forEach(r => {
-        reservations.push({
-          examId: r.examId,
-          attemptId: r.attemptId,
-          status: r.status
-        });
-      });
+      .forEach(r => reservations.push({
+        examId: r.examId,
+        attemptId: r.attemptId,
+        status: r.status
+      }));
+  } else {
+    throw new Error('FIRESTORE_UNAVAILABLE');
   }
 
   const attemptedExamIds = Array.from(new Set(reservations.map(r => r.examId)));
   const inProgress = reservations.find(r => r.status === 'in_progress');
-  const maxAttempts = Math.max(1, config.maxAttempts || MAX_TRIAL_MODEL_TESTS);
   const attemptsUsed = attemptedExamIds.length;
   return {
-    selectedExamIds: config.examIds,
-    maxAttempts,
+    selectedExamIds: [],
+    maxAttempts: MAX_TRIAL_MODEL_TESTS,
     attemptsUsed,
-    attemptsRemaining: Math.max(0, maxAttempts - attemptsUsed),
+    attemptsRemaining: Math.max(0, MAX_TRIAL_MODEL_TESTS - attemptsUsed),
     attemptedExamIds,
-    inProgressExamId: inProgress ? inProgress.examId : null
+    inProgressExamId: inProgress?.examId || null
   };
 }
 
