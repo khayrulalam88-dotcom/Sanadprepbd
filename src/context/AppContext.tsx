@@ -2608,7 +2608,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     (subjectId?: string | null): boolean => isSubjectAccessible(packageAccess, subjectId),
     [packageAccess]
   );
-  const isProSubscribed = packageAccess.hasActiveAccess;
+  const isProSubscribed = packageAccess.hasActiveAccess && packageAccess.accessLevel !== 'free';
 
   const openAuthGateModal = useCallback((message?: string) => {
     setAuthGateMessage(
