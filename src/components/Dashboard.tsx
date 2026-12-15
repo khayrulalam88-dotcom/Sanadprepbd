@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
   Award,
@@ -7,9 +7,14 @@ import {
   Crown,
   PenTool,
   RefreshCw,
-  Smartphone
+  Smartphone,
+  BookOpen,
+  Lock,
+  Trophy
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { apiFetchLeaderboard } from '../lib/api';
+import type { PublicLeaderboardEntry } from '../types';
 
 export const Dashboard: React.FC = () => {
   const {
@@ -27,8 +32,24 @@ export const Dashboard: React.FC = () => {
     sessionRevokedReason,
     recoverSession,
     isProSubscribed,
-    packageAccess
+    packageAccess,
+    subjects
   } = useApp();
+
+  const [leaderboard, setLeaderboard] = useState<PublicLeaderboardEntry[]>([]);
+  const [leaderboardLoading, setLeaderboardLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    void apiFetchLeaderboard().then(res => {
+      if (!active) return;
+      if (res.ok && res.data?.leaderboard) setLeaderboard(res.data.leaderboard.slice(0, 5));
+      setLeaderboardLoading(false);
+    }).catch(() => {
+      if (active) setLeaderboardLoading(false);
+    });
+    return () => { active = false; };
+  }, []);
 
   const studentIdBadge = profileAggregate?.studentId || currentUser.studentId;
 
@@ -325,6 +346,117 @@ export const Dashboard: React.FC = () => {
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>
+      </section>
+
+      {/* Complete seven-subject syllabus board */}
+      <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 sm:p-7 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2 text-[#0D9488] dark:text-teal-400">
+              <BookOpen className="w-5 h-5" />
+              <span className="text-[11px] font-black uppercase tracking-wider">{t('সম্পূর্ণ সিলেবাস বোর্ড', 'Complete Syllabus Board')}</span>
+            </div>
+            <h2 className="text-xl sm:text-2xl font-black text-[#102A43] dark:text-white mt-1">
+              {t('৭টি আইনের প্রস্তুতির অগ্রগতি', 'Progress Across All 7 Laws')}
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              {t('ধারা, প্রশ্ন-উত্তর, ড্রাফটিং ও প্রবলেম সল্যুশন—প্রতিটি ক্যাটাগরির অগ্রগতি এখানে দেখুন।', 'Track Dhara, Q&A, Drafting, and Problem Solution progress for every subject.')}
+            </p>
+          </div>
+          <button type="button" onClick={() => setActiveScreen('syllabus_progress')} className="text-xs font-bold text-[#0D9488] hover:underline inline-flex items-center gap-1">
+            {t('বিস্তারিত অগ্রগতি', 'View Full Progress')} <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {profileAggregate?.syllabusProgress && (
+          <div className="space-y-2">
+            <div className="flex justify-between text-xs font-bold text-slate-600 dark:text-slate-300">
+              <span>{t('সামগ্রিক সিলেবাস সম্পন্ন', 'Overall Syllabus Completion')}</span>
+              <span className="tabular-nums">{profileAggregate.syllabusProgress.completedItems}/{profileAggregate.syllabusProgress.totalItems} · {profileAggregate.syllabusProgress.overallPercentage}%</span>
+            </div>
+            <div className="h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+              <div className="h-full rounded-full bg-[#0D9488] transition-all" style={{ width: `${profileAggregate.syllabusProgress.overallPercentage}%` }} />
+            </div>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+          {subjects.map(subject => {
+            const progress = profileAggregate?.syllabusProgress?.subjects?.find(item => item.subjectId === subject.id);
+            const locked = progress?.locked ?? (packageAccess.accessLevel === 'free' && !(packageAccess.allowedSubjectIds || []).includes(subject.id));
+            const percent = progress?.percentage ?? 0;
+            return (
+              <div key={subject.id} className={`rounded-2xl border p-4 space-y-3 ${locked ? 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30' : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'}`}>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-black text-[#102A43] dark:text-white">{language === 'bn' ? subject.nameBn : subject.nameEn}</p>
+                    <p className="text-[10px] text-slate-500 font-mono">{subject.code}</p>
+                  </div>
+                  {locked ? <Lock className="w-4 h-4 text-slate-400 shrink-0" /> : <span className="text-xs font-black text-[#0D9488] tabular-nums">{percent}%</span>}
+                </div>
+                <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                  <div className="h-full rounded-full bg-[#0D9488]" style={{ width: `${locked ? 0 : percent}%` }} />
+                </div>
+                <div className="flex justify-between text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">
+                  <span>{locked ? t('পেইড প্যাকেজে আনলক হবে', 'Unlock with a paid plan') : `${progress?.completedItems ?? 0}/${progress?.totalItems ?? 0} ${t('সম্পন্ন', 'completed')}`}</span>
+                  {!locked && <span>{progress?.remainingItems ?? 0} {t('বাকি', 'left')}</span>}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(progress?.categories || []).map(category => (
+                    <div key={category.category} className="rounded-lg bg-slate-50 dark:bg-slate-800/70 px-2 py-1.5">
+                      <p className="text-[9px] text-slate-500 truncate">{language === 'bn' ? category.labelBn : category.labelEn}</p>
+                      <p className="text-[10px] font-bold text-slate-700 dark:text-slate-200 tabular-nums">{category.completedItems}/{category.totalItems}</p>
+                    </div>
+                  ))}
+                  {(!progress?.categories || progress.categories.length === 0) && (
+                    <p className="col-span-2 text-[10px] text-slate-400">{t('সিলেবাস কনটেন্ট প্রস্তুত হচ্ছে', 'Syllabus content is being prepared')}</p>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Real student leaderboard preview; no fabricated ranks */}
+      <section className="rounded-3xl bg-[#102A43] text-white border border-[#243B53] p-5 sm:p-7 space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2 text-[#D4AF37]">
+              <Trophy className="w-5 h-5" />
+              <span className="text-[11px] font-black uppercase tracking-wider">{t('শিক্ষার্থী লিডারবোর্ড', 'Student Leaderboard')}</span>
+            </div>
+            <h2 className="text-xl font-black mt-1">{t('মেধার স্বীকৃতি', 'Merit & Achievement')}</h2>
+          </div>
+          <button type="button" onClick={() => setActiveScreen('leaderboard')} className="text-xs font-bold text-[#D4AF37] hover:underline inline-flex items-center gap-1">
+            {t('সম্পূর্ণ তালিকা', 'Full Leaderboard')} <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+        {leaderboardLoading ? (
+          <p className="text-xs text-slate-300">{t('লিডারবোর্ড লোড হচ্ছে...', 'Loading leaderboard...')}</p>
+        ) : leaderboard.length > 0 ? (
+          <div className="divide-y divide-white/10">
+            {leaderboard.map((entry, index) => (
+              <div key={`${entry.studentName}-${entry.examTitleEn}-${entry.completedAt}-${index}`} className="py-3 flex items-center gap-3">
+                <span className="w-8 h-8 rounded-full bg-white/10 text-[#D4AF37] flex items-center justify-center text-xs font-black tabular-nums">{entry.rank || index + 1}</span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-bold truncate">{entry.studentName}</p>
+                  <p className="text-[10px] text-slate-300 truncate">{language === 'bn' ? entry.examTitleBn : entry.examTitleEn}</p>
+                </div>
+                <div className="text-right shrink-0">
+                  <p className="text-sm font-black text-[#D4AF37] tabular-nums">{entry.percentage.toFixed(1)}%</p>
+                  <p className="text-[10px] text-slate-300 tabular-nums">{entry.score}/{entry.totalMarks}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-2xl border border-white/10 bg-white/5 p-5 text-center">
+            <Trophy className="w-7 h-7 mx-auto text-[#D4AF37] mb-2" />
+            <p className="text-sm font-bold">{t('এখনো কোনো প্রকাশিত ফলাফল নেই', 'No published results yet')}</p>
+            <p className="text-xs text-slate-300 mt-1">{t('শিক্ষার্থীরা মডেল টেস্ট সম্পন্ন করলে প্রকৃত ফলাফলের ভিত্তিতে লিডারবোর্ড তৈরি হবে।', 'The leaderboard will populate from real completed Model Test results.')}</p>
+          </div>
+        )}
       </section>
     </div>
   );
