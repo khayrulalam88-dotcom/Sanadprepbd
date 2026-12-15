@@ -645,7 +645,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [trialModelTestStatus, setTrialModelTestStatus] = useState<TrialModelTestStatus | null>(null);
   const [syllabusProgress, setSyllabusProgress] = useState<SyllabusProgressDashboard | null>(null);
   const [syllabusLoading, setSyllabusLoading] = useState<boolean>(false);
-  const [trialNowMs, setTrialNowMs] = useState<number>(() => Date.now());
+  const [accessNowMs, setAccessNowMs] = useState<number>(() => Date.now());
   const [studyMaterialCategory, setStudyMaterialCategory] = useState<
     'dhara' | 'question_answer' | 'drafting' | 'problem_solution'
   >('dhara');
@@ -2509,12 +2509,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     if (!Number.isFinite(expiresMs)) return;
     const delayMs = expiresMs - Date.now();
     if (delayMs <= 0) {
-      setTrialNowMs(Date.now());
+      setAccessNowMs(Date.now());
       setComplimentaryAccess(prev => (prev ? { ...prev, status: 'expired' } : prev));
       return;
     }
     const timer = window.setTimeout(() => {
-      setTrialNowMs(Date.now());
+      setAccessNowMs(Date.now());
       setComplimentaryAccess(prev => (prev ? { ...prev, status: 'expired' } : prev));
     }, Math.min(delayMs + 250, 2147483000));
     return () => window.clearTimeout(timer);
@@ -2552,9 +2552,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           !!currentUser.uid &&
           currentUser.subscriptionStatus === 'pro' &&
           !!currentUser.subscriptionExpiresAt &&
-          new Date(currentUser.subscriptionExpiresAt).getTime() > trialNowMs,
+          new Date(currentUser.subscriptionExpiresAt).getTime() > accessNowMs,
         complimentaryAccess,
-        nowMs: trialNowMs
+        nowMs: accessNowMs
       }),
     [
       activePackageObj,
@@ -2566,7 +2566,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       currentUser.uid,
       isLoggedIn,
       isOwnerAuthenticated,
-      trialNowMs
+      accessNowMs
     ]
   );
   const hasCapability = useCallback(
@@ -3122,10 +3122,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     if (!statusRes.ok || !statusRes.data) return null;
     if (statusRes.data.complimentaryAccess !== undefined) {
       setComplimentaryAccess(statusRes.data.complimentaryAccess ?? null);
-    }
-    if (statusRes.data.freeTrial !== undefined) {
-      setFreeTrial(statusRes.data.freeTrial ?? null);
-      setTrialNowMs(Date.now());
     }
     if (statusRes.data.trialModelTestStatus) {
       setTrialModelTestStatus(statusRes.data.trialModelTestStatus);
