@@ -3,6 +3,7 @@ import {
   BookOpen,
   CheckCircle2,
   ClipboardCheck,
+  ClipboardList,
   Edit,
   Loader2,
   PenTool,
@@ -11,6 +12,7 @@ import {
   Trash2
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { AdminWrittenModelExamsTab } from './AdminWrittenModelExamsTab';
 import { CANONICAL_LAW_SUBJECT_SECTIONS, CONTENT_CATEGORIES } from '../data/contentSections';
 import {
   apiAdminDeleteVivaQuestion,
@@ -30,7 +32,7 @@ import type {
   WrittenSubmission
 } from '../types';
 
-type SubTab = 'written_questions' | 'written_submissions' | 'viva_questions';
+type SubTab = 'written_questions' | 'written_submissions' | 'written_model_exams' | 'viva_questions';
 
 export const AdminWrittenVivaTab: React.FC = () => {
   const { language, t } = useApp();
@@ -267,6 +269,7 @@ export const AdminWrittenVivaTab: React.FC = () => {
               [
                 { id: 'written_questions', icon: PenTool, labelBn: `লিখিত প্রশ্ন (${writtenQuestions.length})`, labelEn: `Written Qs (${writtenQuestions.length})` },
                 { id: 'written_submissions', icon: ClipboardCheck, labelBn: `উত্তর মূল্যায়ন (${submissions.length})`, labelEn: `Submissions (${submissions.length})` },
+                { id: 'written_model_exams', icon: ClipboardList, labelBn: 'লিখিত মডেল পরীক্ষা', labelEn: 'Written Model Exams' },
                 { id: 'viva_questions', icon: BookOpen, labelBn: `ভাইভা Q&A (${vivaQuestions.length})`, labelEn: `Read-Only Viva (${vivaQuestions.length})` }
               ] as const
             ).map(tab => {
@@ -549,6 +552,8 @@ export const AdminWrittenVivaTab: React.FC = () => {
           )}
         </div>
       )}
+
+      {subTab === 'written_model_exams' && <AdminWrittenModelExamsTab />}
 
       {/* SUBTAB 3: Strictly Read-Only Viva Q&A CRUD */}
       {subTab === 'viva_questions' && (

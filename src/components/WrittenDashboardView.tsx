@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { apiFetchMyWrittenSubmissions } from '../lib/api';
+import { WrittenModelExamsView } from './WrittenModelExamsView';
 import type { WrittenSubmission } from '../types';
 
 export const WrittenDashboardView: React.FC = () => {
@@ -103,6 +104,8 @@ export const WrittenDashboardView: React.FC = () => {
           <span>{t('উত্তর লেখা ও জমা দিন', 'Write & Submit Answers')}</span>
         </button>
       </div>
+
+      <WrittenModelExamsView />
 
       {/* Free Account Tier Notice for Written */}
       {isFreeTier && (
