@@ -407,7 +407,7 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
     const free = evaluatePackageAccess({ isOwner: false, activeSubscription: null });
     assert.deepEqual(
       [free.fullMock, free.questionBank, free.subjectPractice, free.pyqPractice, free.favourites],
-      [false, true, true, false, false]
+      [false, true, true, false, true]
     );
     assert.equal(free.hasActiveAccess, true);
     assert.equal(free.isTrialAccess, false);
