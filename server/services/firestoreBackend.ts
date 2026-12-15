@@ -909,6 +909,68 @@ export async function provisionOrGetFreeTrialExpress(params: {
   );
 }
 
+export function normalizeComplimentaryAccessDocExpress(
+  raw: Record<string, unknown>,
+  fallbackUid: string,
+  nowMs: number = Date.now()
+): ComplimentaryPackageAccess | null {
+  const userId = String(raw.userId || raw.id || fallbackUid || '').trim();
+  const packageIdRaw = String(raw.packageId || '').trim();
+  if (!userId || !isCanonicalComplimentaryPackageId(packageIdRaw)) {
+    return null;
+  }
+  const startedAt =
+    timestampToIso(raw.startedAt) ||
+    (typeof raw.startedAt === 'string' && raw.startedAt ? raw.startedAt : new Date(nowMs).toISOString());
+  const expiresAt =
+    timestampToIso(raw.expiresAt) ||
+    (typeof raw.expiresAt === 'string' && raw.expiresAt ? raw.expiresAt : new Date(0).toISOString());
+  const grantedAt =
+    timestampToIso(raw.grantedAt) ||
+    (typeof raw.grantedAt === 'string' && raw.grantedAt ? raw.grantedAt : startedAt);
+  const updatedAt =
+    timestampToIso(raw.updatedAt) ||
+    (typeof raw.updatedAt === 'string' && raw.updatedAt ? raw.updatedAt : grantedAt);
+  const revokedAt = raw.revokedAt ? (timestampToIso(raw.revokedAt) || String(raw.revokedAt)) : null;
+
+  const rawStatus = String(raw.status || '').trim();
+  const expMs = Date.parse(expiresAt);
+  const status =
+    rawStatus === 'revoked'
+      ? ('revoked' as const)
+      : rawStatus === 'active' && Number.isFinite(expMs) && expMs > nowMs
+      ? ('active' as const)
+      : ('expired' as const);
+
+  const pkgMeta = INITIAL_PACKAGES.find(p => p.id === packageIdRaw);
+  return {
+    id: userId,
+    userId,
+    studentName: String(raw.studentName || ''),
+    studentEmail: String(raw.studentEmail || ''),
+    studentPhone: String(raw.studentPhone || ''),
+    packageId: packageIdRaw as ComplimentaryCanonicalPackageId,
+    packageNameBn: String(raw.packageNameBn || pkgMeta?.nameBn || packageIdRaw),
+    packageNameEn: String(raw.packageNameEn || pkgMeta?.nameEn || packageIdRaw),
+    status,
+    durationDays: Math.max(1, Number(raw.durationDays || 1)),
+    startedAt,
+    expiresAt,
+    grantedByUid: String(raw.grantedByUid || ''),
+    grantedByEmail: String(raw.grantedByEmail || ''),
+    grantedAt,
+    updatedAt,
+    revokedAt,
+    revokedByUid: typeof raw.revokedByUid === 'string' ? raw.revokedByUid : null,
+    revokedByEmail: typeof raw.revokedByEmail === 'string' ? raw.revokedByEmail : null,
+    revokeReason: typeof raw.revokeReason === 'string' ? raw.revokeReason : null,
+    notes: typeof raw.notes === 'string' ? raw.notes : null,
+    source: 'admin_complimentary',
+    isComplimentary: true
+  };
+}
+
+
 export async function getComplimentaryAccessForUserExpress(params: {
   uid: string;
   mirror: MemoryMirror;
