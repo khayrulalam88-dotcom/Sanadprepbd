@@ -55,8 +55,7 @@ import {
   SubscriptionPackage,
   ExamDateConfig,
   AdminExamWithStats,
-  AdminExamAttemptSummary,
-  MAX_TRIAL_MODEL_TESTS
+  AdminExamAttemptSummary
 } from '../types';
 import { BulkImportModal } from './BulkImportModal';
 import { EditUserModal, EditableUserData } from './EditUserModal';
@@ -71,9 +70,7 @@ import {
   apiAdminDeleteExam,
   apiAdminFetchExamAttempts,
   apiAdminFetchExams,
-  apiAdminFetchTrialModelTests,
-  apiAdminRestoreExam,
-  apiAdminSaveTrialModelTests
+  apiAdminRestoreExam
 } from '../lib/api';
 import { auth, OWNER_ADMIN_EMAIL, isVerifiedOwnerAccount, resolveFrontendOwnerAdminUid } from '../lib/firebase';
 import { buildManualQuestionInput } from '../lib/adminQuestionHelpers';
@@ -355,10 +352,6 @@ export const AdminPanel: React.FC = () => {
 
   const [adminExamsList, setAdminExamsList] = useState<AdminExamWithStats[]>([]);
   const [loadingAdminExams, setLoadingAdminExams] = useState<boolean>(false);
-  const [trialSelectedIds, setTrialSelectedIds] = useState<string[]>([]);
-  const [savingTrialSelection, setSavingTrialSelection] = useState<boolean>(false);
-  const [trialSelectionBanner, setTrialSelectionBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
-
   const [attemptsModalExam, setAttemptsModalExam] = useState<AdminExamWithStats | null>(null);
   const [attemptsList, setAttemptsList] = useState<AdminExamAttemptSummary[]>([]);
   const [loadingAttempts, setLoadingAttempts] = useState<boolean>(false);
@@ -668,15 +661,9 @@ export const AdminPanel: React.FC = () => {
   const loadAdminExamControls = React.useCallback(async () => {
     setLoadingAdminExams(true);
     try {
-      const [examsRes, trialRes] = await Promise.all([
-        apiAdminFetchExams(),
-        apiAdminFetchTrialModelTests()
-      ]);
+      const examsRes = await apiAdminFetchExams();
       if (examsRes.ok && examsRes.data?.exams) {
         setAdminExamsList(examsRes.data.exams);
-      }
-      if (trialRes.ok && trialRes.data?.config) {
-        setTrialSelectedIds(trialRes.data.config.examIds || []);
       }
     } finally {
       setLoadingAdminExams(false);
@@ -705,52 +692,6 @@ export const AdminPanel: React.FC = () => {
     }
     return out;
   }, [adminExamsList, exams]);
-
-  const handleToggleTrialExamId = (examId: string) => {
-    setTrialSelectionBanner(null);
-    setTrialSelectedIds(prev => {
-      if (prev.includes(examId)) {
-        return prev.filter(id => id !== examId);
-      }
-      if (prev.length >= MAX_TRIAL_MODEL_TESTS) {
-        setTrialSelectionBanner({
-          type: 'err',
-          text: t(
-            `৭২ ঘণ্টার ফ্রি ট্রায়ালের জন্য সর্বোচ্চ ${MAX_TRIAL_MODEL_TESTS}টি মডেল টেস্ট নির্বাচন করা যাবে।`,
-            `Maximum ${MAX_TRIAL_MODEL_TESTS} Model Tests can be selected for the 72-Hour Free Trial.`
-          )
-        });
-        return prev;
-      }
-      return [...prev, examId];
-    });
-  };
-
-  const handleSaveTrialModelTests = async () => {
-    if (savingTrialSelection) return;
-    setSavingTrialSelection(true);
-    setTrialSelectionBanner(null);
-    try {
-      const res = await apiAdminSaveTrialModelTests(trialSelectedIds);
-      if (!res.ok || !res.data?.success) {
-        setTrialSelectionBanner({
-          type: 'err',
-          text: res.message || t('ট্রায়াল মডেল টেস্ট সংরক্ষণ করা যায়নি।', 'Failed to save Trial Model Tests.')
-        });
-        return;
-      }
-      setTrialSelectedIds(res.data.config.examIds || []);
-      setTrialSelectionBanner({
-        type: 'ok',
-        text: t(
-          `৭২ ঘণ্টার ফ্রি ট্রায়ালে ${res.data.config.examIds.length}টি মডেল টেস্ট সফলভাবে সংরক্ষিত হয়েছে।`,
-          `Saved ${res.data.config.examIds.length} Model Test(s) for 72-Hour Free Trial.`
-        )
-      });
-    } finally {
-      setSavingTrialSelection(false);
-    }
-  };
 
   const handleOpenAttemptsModal = async (exam: AdminExamWithStats) => {
     setAttemptsModalExam(exam);
@@ -1504,85 +1445,7 @@ export const AdminPanel: React.FC = () => {
             </div>
           </div>
 
-          {/* 72-Hour Free Trial Model Tests Selector (0 to 3 published full mocks) */}
-          <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-6 border border-[#D4AF37]/50 shadow-xs space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[#B48A1E] dark:text-[#D4AF37]">
-                  {t('৭২ ঘণ্টার ফ্রি ট্রায়াল নিয়ন্ত্রণ', '72-Hour Free Trial Allowance')}
-                </p>
-                <h3 className="text-base sm:text-lg font-black text-[#102A43] dark:text-white mt-0.5">
-                  {t('৭২ ঘণ্টার ফ্রি ট্রায়াল — মডেল টেস্ট নির্বাচন', 'Select Model Tests for 72-Hour Free Trial')}
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                  {t(
-                    `নিবন্ধনের প্রথম ৭২ ঘণ্টায় একজন শিক্ষার্থী সর্বোচ্চ ${MAX_TRIAL_MODEL_TESTS}টি নির্বাচিত মডেল টেস্ট দিতে পারবেন (নির্বাচিত: ${trialSelectedIds.length}/${MAX_TRIAL_MODEL_TESTS})।`,
-                    `Students in their first 72h Trial can attempt up to ${MAX_TRIAL_MODEL_TESTS} selected Model Tests (${trialSelectedIds.length}/${MAX_TRIAL_MODEL_TESTS} selected).`
-                  )}
-                </p>
-              </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="font-mono text-xs font-black px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#102A43] dark:text-[#D4AF37] tabular-nums">
-                  {trialSelectedIds.length}/{MAX_TRIAL_MODEL_TESTS}
-                </span>
-                <button
-                  type="button"
-                  disabled={savingTrialSelection}
-                  onClick={() => void handleSaveTrialModelTests()}
-                  className="min-h-[38px] px-4 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>{savingTrialSelection ? t('সংরক্ষণ হচ্ছে...', 'Saving...') : t('ট্রায়াল তালিকা সংরক্ষণ', 'Save Trial Selection')}</span>
-                </button>
-              </div>
-            </div>
-
-            {trialSelectionBanner && (
-              <div
-                className={`p-3 rounded-xl border text-xs font-semibold ${
-                  trialSelectionBanner.type === 'ok'
-                    ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
-                    : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
-                }`}
-              >
-                {trialSelectionBanner.text}
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-60 overflow-y-auto pr-1">
-              {mergedAdminExams
-                .filter(ex => !ex.isDeleted && ex.type === 'full_mock' && ex.isActive && ex.published !== false)
-                .map(ex => {
-                  const selected = trialSelectedIds.includes(ex.id);
-                  return (
-                    <label
-                      key={`trial_pick_${ex.id}`}
-                      className={`p-3 rounded-xl border flex items-start gap-2.5 cursor-pointer transition text-xs ${
-                        selected
-                          ? 'bg-amber-50/70 dark:bg-amber-950/30 border-[#D4AF37]'
-                          : 'bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700'
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={selected}
-                        onChange={() => handleToggleTrialExamId(ex.id)}
-                        className="mt-0.5 w-4 h-4 accent-[#102A43] dark:accent-[#D4AF37] shrink-0"
-                      />
-                      <div className="min-w-0">
-                        <p className="font-bold text-[#102A43] dark:text-white truncate">
-                          {language === 'bn' ? ex.titleBn : ex.titleEn}
-                        </p>
-                        <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
-                          {ex.questionIds?.length || 0} MCQs · {ex.durationMinutes}m
-                        </p>
-                      </div>
-                    </label>
-                  );
-                })}
-            </div>
-          </div>
         </div>
       )}
 
