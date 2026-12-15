@@ -339,7 +339,7 @@ function createTrialFirestoreStub() {
   return { fetchImpl, setDoc, getCol };
 }
 
-describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Free Demo Exam Removal', async () => {
+describe('Sanad Prep BD — Permanent Free CPC/SRA Access, Three Free Model Tests & Demo Exam Removal', async () => {
   const keyPair = await generateRs256Keypair('trial_kid_1');
 
   let baseSec = Math.floor(Date.now() / 1000);
@@ -363,7 +363,7 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
     virtualNowMs = baseSec * 1000;
   });
 
-  test('1. PackageAccess matrix preserves Free=false, Paid=true, Active 72h Trial=true, Expired Trial=false', () => {
+  test('1. Permanent free CPC/SRA access is independent of obsolete trial records; paid packages unlock all capabilities', () => {
     const startMs = Date.UTC(2026, 4, 1, 10, 0, 0);
     const trial: FreeTrialAccess = buildFreeTrialAccessSummary({
       registeredAt: new Date(startMs).toISOString(),
@@ -383,8 +383,8 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
       nowMs: startMs + 3600_000
     });
     assert.equal(trialAccess.hasActiveAccess, true);
-    assert.equal(trialAccess.isTrialAccess, true);
-    assert.equal(trialAccess.packageId, FREE_TRIAL_PACKAGE_ID);
+    assert.equal(trialAccess.isTrialAccess, false);
+    assert.equal(trialAccess.packageId, null);
     assert.equal(trialAccess.accessLevel, 'free');
     assert.deepEqual(
       {
@@ -394,7 +394,7 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
         pyqPractice: trialAccess.pyqPractice,
         favourites: trialAccess.favourites
       },
-      { fullMock: false, questionBank: true, subjectPractice: true, pyqPractice: true, favourites: true }
+      { fullMock: false, questionBank: true, subjectPractice: true, pyqPractice: false, favourites: false }
     );
     assert.deepEqual(trialAccess.allowedSubjectIds, [...FREE_TOUR_ALLOWED_SUBJECT_IDS]);
     assert.equal(isSubjectAccessible(trialAccess, 'sub_cpc'), true);
@@ -464,7 +464,7 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
     assert.equal(isSubjectAccessible(paidAccess, 'sub_penal'), true);
   });
 
-  test('2. Worker auto-grants 72h trial on new signup, unlocks 5 features, blocks tampering & duplicate emails, and expires after 72h', async () => {
+  test('2. Worker never provisions a 72-hour trial; permanent CPC/SRA access survives relogin and trial tampering', async () => {
     const db = await createAllMigratedTestD1();
     const fsStub = createTrialFirestoreStub();
 
@@ -546,13 +546,12 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
       sessionId: string;
       freeTrial: FreeTrialAccess;
     };
-    assert.equal(sessJson.freeTrial.status, 'active');
-    assert.equal(sessJson.freeTrial.trialGranted, true);
-    assert.equal(sessJson.freeTrial.durationHours, 72);
-    // Expiry strictly anchored to server timestamp, ignoring 2099 body fields
-    assert.equal(Date.parse(sessJson.freeTrial.expiresAt!), Date.parse(nowIso) + FREE_TRIAL_DURATION_MS);
+    assert.equal(sessJson.freeTrial.status, 'not_applicable');
+    assert.equal(sessJson.freeTrial.trialGranted, false);
+    assert.equal(sessJson.freeTrial.denialReason, 'FREE_TRIAL_REMOVED');
+    assert.equal(sessJson.freeTrial.expiresAt, null);
 
-    // While active (<72h), student can access sub_cpc & sub_sra, while non-tour subjects return 403 SUBJECT_LOCKED_IN_FREE_TOUR
+    // Permanent free access allows CPC/SRA and keeps other subjects locked regardless of elapsed time
     const queueRes = await handler(
       new Request('https://api.sanadprepbd.com/api/practice/queue?subjectId=sub_cpc&limit=25', {
         headers: {
@@ -599,7 +598,7 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
     );
     assert.equal(lockedPyqPenalRes.status, 403);
     const lockedPyqPenalJson = (await lockedPyqPenalRes.json()) as { error: string };
-    assert.equal(lockedPyqPenalJson.error, 'SUBJECT_LOCKED_IN_FREE_TOUR');
+    assert.equal(lockedPyqPenalJson.error, 'SUBSCRIPTION_REQUIRED');
 
     const favAllowedCpcRes = await handler(
       new Request('https://api.sanadprepbd.com/api/favourites?subjectId=sub_cpc', {
@@ -610,7 +609,7 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
       }),
       env
     );
-    assert.equal(favAllowedCpcRes.status, 200);
+    assert.equal(favAllowedCpcRes.status, 403);
 
     const favLockedCrpcRes = await handler(
       new Request('https://api.sanadprepbd.com/api/favourites?subjectId=sub_crpc', {
@@ -623,9 +622,9 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
     );
     assert.equal(favLockedCrpcRes.status, 403);
     const favLockedCrpcJson = (await favLockedCrpcRes.json()) as { error: string };
-    assert.equal(favLockedCrpcJson.error, 'SUBJECT_LOCKED_IN_FREE_TOUR');
+    assert.equal(favLockedCrpcJson.error, 'SUBSCRIPTION_REQUIRED');
 
-    // Repeat signup with SAME normalized email under a different UID must NOT grant a second free trial
+    // Repeat signup with the same email receives the same permanent free tier; there is no trial allocation
     const REPEAT_UID = 'repeat_uid_2';
     const laterIso = new Date(virtualNowMs + 60_000).toISOString();
     fsStub.setDoc('users', REPEAT_UID, {
@@ -654,10 +653,10 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
     assert.equal(repeatRes.status, 200);
     const repeatJson = (await repeatRes.json()) as { freeTrial: FreeTrialAccess };
     assert.equal(repeatJson.freeTrial.trialGranted, false);
-    assert.equal(repeatJson.freeTrial.status, 'ineligible');
-    assert.equal(repeatJson.freeTrial.denialReason, 'TRIAL_ALREADY_USED_FOR_EMAIL');
+    assert.equal(repeatJson.freeTrial.status, 'not_applicable');
+    assert.equal(repeatJson.freeTrial.denialReason, 'FREE_TRIAL_REMOVED');
 
-    // Historical pre-existing student (no timestamp & not new signup) must NOT receive an unexpected new trial
+    // Existing accounts also use the same permanent free tier without trial provisioning
     const OLD_UID = 'legacy_student_uid_3';
     fsStub.setDoc('users', OLD_UID, {
       uid: OLD_UID,
@@ -679,8 +678,9 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
     assert.equal(oldRes.status, 200);
     const oldJson = (await oldRes.json()) as { freeTrial: FreeTrialAccess };
     assert.equal(oldJson.freeTrial.trialGranted, false);
+    assert.equal(oldJson.freeTrial.status, 'not_applicable');
 
-    // Advance virtual clock past 72 hours -> automatic expiration (refresh ID token since 1h Firebase token expired)
+    // Advance the clock well beyond 72 hours; permanent CPC/SRA access must remain unchanged
     virtualNowMs += FREE_TRIAL_DURATION_MS + 1000;
     const token1Later = await issueToken({
       sub: STUDENT_UID,
@@ -698,8 +698,8 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
     );
     assert.equal(expiredStatusRes.status, 200);
     const expiredStatusJson = (await expiredStatusRes.json()) as { freeTrial: FreeTrialAccess };
-    assert.equal(expiredStatusJson.freeTrial.status, 'expired');
-    assert.equal(expiredStatusJson.freeTrial.isExpired, true);
+    assert.equal(expiredStatusJson.freeTrial.status, 'not_applicable');
+    assert.equal(expiredStatusJson.freeTrial.denialReason, 'FREE_TRIAL_REMOVED');
 
     const cpcPracticeAfter72h = await handler(
       new Request('https://api.sanadprepbd.com/api/practice/queue?subjectId=sub_cpc&limit=25', {
@@ -724,7 +724,7 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
     assert.equal(blockedCrpcPractice.status, 403);
   });
 
-  test('3. Express backend parity grants 72h trial, blocks duplicate email, and prioritizes paid subscriptions', async () => {
+  test('3. Express backend also disables trial provisioning and prioritizes paid subscriptions', async () => {
     const mirror = createMemoryMirror();
     const startMs = Date.now() - 10_000;
     const regIso = new Date(startMs).toISOString();
@@ -749,8 +749,9 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
       useFirestoreDb: false,
       nowMs: startMs + 1000
     });
-    assert.equal(trial.status, 'active');
-    assert.equal(trial.trialGranted, true);
+    assert.equal(trial.status, 'not_applicable');
+    assert.equal(trial.trialGranted, false);
+    assert.equal(trial.denialReason, 'FREE_TRIAL_REMOVED');
 
     const { access: accessDuring } = await resolveExpressPackageAccess(
       'exp_u1',
@@ -761,7 +762,8 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
       false
     );
     assert.equal(accessDuring.hasActiveAccess, true);
-    assert.equal(accessDuring.isTrialAccess, true);
+    assert.equal(accessDuring.isTrialAccess, false);
+    assert.equal(accessDuring.accessLevel, 'free');
 
     // Same email with different UID is denied
     mirror.users['exp_u2'] = {
@@ -784,7 +786,8 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
       nowMs: startMs + 2000
     });
     assert.equal(dupTrial.trialGranted, false);
-    assert.equal(dupTrial.denialReason, 'TRIAL_ALREADY_USED_FOR_EMAIL');
+    assert.equal(dupTrial.status, 'not_applicable');
+    assert.equal(dupTrial.denialReason, 'FREE_TRIAL_REMOVED');
 
     // Paid subscription remains active & unaffected even after trial expiration
     mirror.subscriptions.push({
@@ -848,7 +851,7 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
     assert.ok(isOwnerIdx >= 0 && qSyncIdx > isOwnerIdx && pyqSyncIdx > isOwnerIdx);
   });
 
-  test('5. 72h App Tour starts on first successful login (even days after registration), never resets on re-login, blocks all mock/timed exams, and Verification Exam + Free Demo Exam are completely removed', async () => {
+  test('5. Any three Live Model Tests are free permanently; subject tests, legacy demos, and Verification Exam remain blocked', async () => {
     const db = await createAllMigratedTestD1();
     const fsStub = createTrialFirestoreStub();
     const regMs = virtualNowMs;
@@ -956,13 +959,11 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
     );
     assert.equal(loginRes.status, 200);
     const loginJson = (await loginRes.json()) as { sessionId: string; freeTrial: FreeTrialAccess };
-    assert.equal(loginJson.freeTrial.status, 'active');
-    assert.equal(loginJson.freeTrial.trialGranted, true);
-    assert.equal(Date.parse(loginJson.freeTrial.registeredAt!), regMs);
-    assert.equal(Date.parse(loginJson.freeTrial.activatedAt!), firstLoginMs);
-    assert.equal(Date.parse(loginJson.freeTrial.expiresAt!), firstLoginMs + FREE_TRIAL_DURATION_MS);
+    assert.equal(loginJson.freeTrial.status, 'not_applicable');
+    assert.equal(loginJson.freeTrial.trialGranted, false);
+    assert.equal(loginJson.freeTrial.denialReason, 'FREE_TRIAL_REMOVED');
 
-    // Re-login 10 hours later MUST preserve exact original activatedAt & expiresAt (never reset/extend)
+    // Re-login must not create or reset any trial window
     virtualNowMs = firstLoginMs + 10 * 3600 * 1000;
     const reloginToken = await issueToken({
       sub: DELAYED_UID,
@@ -979,17 +980,17 @@ describe('Sanad Prep BD — Universal 3-Day (72-Hour) Free Access & Complete Fre
     );
     assert.equal(reloginRes.status, 200);
     const reloginJson = (await reloginRes.json()) as { sessionId: string; freeTrial: FreeTrialAccess };
-    assert.equal(Date.parse(reloginJson.freeTrial.activatedAt!), firstLoginMs);
-    assert.equal(Date.parse(reloginJson.freeTrial.expiresAt!), firstLoginMs + FREE_TRIAL_DURATION_MS);
+    assert.equal(reloginJson.freeTrial.status, 'not_applicable');
+    assert.equal(reloginJson.freeTrial.denialReason, 'FREE_TRIAL_REMOVED');
 
-    // During 72h tour: /api/exams omits free_demo and marks all exams isPaid=true
+    // The public exam list contains only normal paid/live exam entries; no demo or verification exam
     const examsRes = await handler(new Request('https://api.sanadprepbd.com/api/exams'), env);
     assert.equal(examsRes.status, 200);
     const examsJson = (await examsRes.json()) as { exams: Array<{ id: string; type: string; isPaid: boolean }> };
     assert.equal(examsJson.exams.some(e => e.type === 'free_demo' || e.id === 'exam_legacy_demo'), false);
     assert.ok(examsJson.exams.every(e => e.isPaid === true));
 
-    // Free users get up to 3 active full_mock Model Tests anytime, while subject_test timed exams remain blocked (403 SUBSCRIPTION_REQUIRED)
+    // Every free student may choose any 3 Live full_mock tests; subject_test timed exams remain blocked
     const startFirstMock = await handler(
       new Request('https://api.sanadprepbd.com/api/exams/start', {
         method: 'POST',
