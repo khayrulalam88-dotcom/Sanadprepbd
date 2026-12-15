@@ -7587,7 +7587,7 @@ export function createSanadPrepApp(options?: {
   app.patch('/api/profile', requireFirebaseAuth, authenticateSession, handleUpdateProfileExpress);
   app.put('/api/profile', requireFirebaseAuth, authenticateSession, handleUpdateProfileExpress);
 
-  app.get('/api/trial-model-tests/status', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {
+  app.get('/api/free-model-tests/status', requireFirebaseAuth, authenticateSession, async (req: AuthenticatedRequest, res) => {
     try {
       const status = await getTrialModelTestStatusExpress({
         uid: req.authUser!.uid,
@@ -7598,7 +7598,7 @@ export function createSanadPrepApp(options?: {
       });
       return res.json({ status });
     } catch (err) {
-      return sendRouteError(res, 'GET /api/trial-model-tests/status', err);
+      return sendRouteError(res, 'GET /api/free-model-tests/status', err);
     }
   });
 
