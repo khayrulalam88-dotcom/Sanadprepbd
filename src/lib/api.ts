@@ -66,7 +66,10 @@ import type {
   VivaFavouriteRecord,
   VivaQuestion,
   WrittenQuestion,
-  WrittenSubmission
+  WrittenSubmission,
+  WrittenModelExam,
+  WrittenModelExamAttempt,
+  WrittenModelExamGrade
 } from '../types';
 import type { CsvImportPreviewReport, CsvTemplateSpec } from '../utils/masterCsvParser';
 
@@ -1967,3 +1970,100 @@ export async function apiAdminFetchStudentSyllabusProgress(userId: string) {
   );
 }
 
+
+
+export async function apiFetchWrittenModelExams() {
+  return apiRequest<{ exams: WrittenModelExam[] }>('/api/written-model-exams', { requireAuth: true });
+}
+
+export async function apiFetchWrittenModelExam(id: string) {
+  return apiRequest<{ exam: WrittenModelExam; whatsappNumber: string }>(
+    `/api/written-model-exams/${encodeURIComponent(id)}`,
+    { requireAuth: true }
+  );
+}
+
+export async function apiStartWrittenModelExam(id: string) {
+  return apiRequest<{ attempt: WrittenModelExamAttempt; exam: WrittenModelExam; whatsappNumber: string }>(
+    `/api/written-model-exams/${encodeURIComponent(id)}/start`,
+    { method: 'POST', body: {}, requireAuth: true }
+  );
+}
+
+export async function apiMarkWrittenModelExamWhatsAppOpened(attemptId: string) {
+  return apiRequest<{ success: boolean; status: string }>(
+    `/api/written-model-exams/attempts/${encodeURIComponent(attemptId)}/whatsapp-opened`,
+    { method: 'POST', body: {}, requireAuth: true }
+  );
+}
+
+export async function apiFetchMyWrittenModelExamResults() {
+  return apiRequest<{ results: WrittenModelExamAttempt[] }>('/api/written-model-exams/my/results', {
+    requireAuth: true
+  });
+}
+
+export async function apiAdminFetchWrittenModelExams() {
+  return apiRequest<{ exams: WrittenModelExam[] }>('/api/admin/written-model-exams', {
+    requireAuth: true
+  });
+}
+
+export async function apiAdminCreateWrittenModelExam(payload: {
+  title: string;
+  description: string;
+  durationMinutes: number;
+  status: 'draft' | 'live';
+  startsAt?: string | null;
+  endsAt?: string | null;
+  questions: Array<{
+    id: string;
+    subjectId: CanonicalSubjectId;
+    titleBn: string;
+    promptBn: string;
+    statutoryReference?: string;
+    maxMarks: number;
+  }>;
+}) {
+  return apiRequest<{ success: boolean; exam: WrittenModelExam }>('/api/admin/written-model-exams', {
+    method: 'POST', body: payload, requireAuth: true
+  });
+}
+
+export async function apiAdminSetWrittenModelExamStatus(id: string, status: 'draft' | 'live' | 'closed') {
+  return apiRequest<{ success: boolean; status: string }>(
+    `/api/admin/written-model-exams/${encodeURIComponent(id)}/status`,
+    { method: 'POST', body: { status }, requireAuth: true }
+  );
+}
+
+export async function apiAdminFetchWrittenModelExamAttempts(id: string) {
+  return apiRequest<{ exam: WrittenModelExam; attempts: WrittenModelExamAttempt[] }>(
+    `/api/admin/written-model-exams/${encodeURIComponent(id)}/attempts`,
+    { requireAuth: true }
+  );
+}
+
+export async function apiAdminMarkWrittenModelExamReceived(attemptId: string) {
+  return apiRequest<{ success: boolean; status: string }>(
+    `/api/admin/written-model-exams/attempts/${encodeURIComponent(attemptId)}/received`,
+    { method: 'POST', body: {}, requireAuth: true }
+  );
+}
+
+export async function apiAdminGradeWrittenModelExamAttempt(
+  attemptId: string,
+  payload: { grades: WrittenModelExamGrade[]; overallFeedback: string }
+) {
+  return apiRequest<{ success: boolean; totalAwarded: number; totalMarks: number; published: boolean }>(
+    `/api/admin/written-model-exams/attempts/${encodeURIComponent(attemptId)}/grade`,
+    { method: 'POST', body: payload, requireAuth: true }
+  );
+}
+
+export async function apiAdminPublishWrittenModelExamResult(attemptId: string) {
+  return apiRequest<{ success: boolean; publishedAt: string }>(
+    `/api/admin/written-model-exams/attempts/${encodeURIComponent(attemptId)}/publish`,
+    { method: 'POST', body: {}, requireAuth: true }
+  );
+}
