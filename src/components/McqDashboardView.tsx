@@ -129,9 +129,8 @@ export const McqDashboardView: React.FC = () => {
   const canAccessPaidMocks = hasCapability('fullMock');
 
   const visibleMockExams = useMemo(() => {
-    const designated = getDesignatedFixedModelTests(exams);
     const activeGeneralMocks = exams.filter(e => isGenuineActiveFullMock(e));
-    const pool = designated.length > 0 ? designated : activeGeneralMocks;
+    const pool = activeGeneralMocks;
 
     return pool.filter(e => {
       if (e.isDeleted) return false;
@@ -141,15 +140,12 @@ export const McqDashboardView: React.FC = () => {
         return e.isActive === true;
       }
       if (isFreeAccount) {
-        const selectedIds = trialModelTestStatus?.selectedExamIds || [];
-        if (selectedIds.length > 0) {
-          return e.isActive === true && selectedIds.includes(e.id);
-        }
+        // Free students may choose any three currently Live Model Tests.
         return isGenuineActiveFullMock(e);
       }
       return false;
     });
-  }, [exams, canAccessPaidMocks, isFreeAccount, trialModelTestStatus?.selectedExamIds, userTakenExamMap]);
+  }, [exams, canAccessPaidMocks, isFreeAccount, userTakenExamMap]);
 
   const examCountdown = useMemo(
     () => getBarCouncilExamCountdown(examDateConfig.targetExamDate, countdownNowMs),
