@@ -54,7 +54,7 @@ export const WrittenModelExamsView: React.FC = () => {
     setLoading(true); setError('');
     try {
       const res = await apiFetchWrittenModelExam(exam.id);
-      if (!res.ok || !res.data) throw new Error(res.error?.message || t('পরীক্ষা খোলা যায়নি।','Unable to open exam.'));
+      if (!res.ok || !res.data) throw new Error(res.message || t('পরীক্ষা খোলা যায়নি।','Unable to open exam.'));
       setSelectedExam(res.data.exam);
       setWhatsappNumber(res.data.whatsappNumber || WHATSAPP_NUMBER);
       setAttempt(exam.attempt || null);
@@ -67,7 +67,7 @@ export const WrittenModelExamsView: React.FC = () => {
     setLoading(true); setError('');
     try {
       const res = await apiStartWrittenModelExam(selectedExam.id);
-      if (!res.ok || !res.data) throw new Error(res.error?.message || t('পরীক্ষা শুরু করা যায়নি।','Unable to start exam.'));
+      if (!res.ok || !res.data) throw new Error(res.message || t('পরীক্ষা শুরু করা যায়নি।','Unable to start exam.'));
       setSelectedExam(res.data.exam);
       setAttempt(res.data.attempt);
       setWhatsappNumber(res.data.whatsappNumber || WHATSAPP_NUMBER);
