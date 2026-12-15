@@ -27,7 +27,6 @@ import {
   getModelTestLiveStatusDisplay
 } from '../lib/dateTimeDhaka';
 import {
-  getDesignatedFixedModelTests,
   isDesignatedFixedModelTest,
   isGenuineActiveFullMock,
   isDemoFullMockExam
