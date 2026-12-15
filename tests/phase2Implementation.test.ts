@@ -394,7 +394,7 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
     clearFirebaseJwksCacheForTests();
   });
 
-  test('1. Approved package capability matrix enables all 5 capabilities for all paid packages and disables all 5 for Free', () => {
+  test('1. Permanent free CPC/SRA MCQ and Written access is limited; all paid packages unlock every capability', () => {
     const future = new Date(Date.now() + 86_400_000 * 30).toISOString();
     const past = new Date(Date.now() - 86_400_000).toISOString();
 
@@ -407,8 +407,11 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
     const free = evaluatePackageAccess({ isOwner: false, activeSubscription: null });
     assert.deepEqual(
       [free.fullMock, free.questionBank, free.subjectPractice, free.pyqPractice, free.favourites],
-      [false, true, true, true, true]
+      [false, true, true, false, false]
     );
+    assert.equal(free.hasActiveAccess, true);
+    assert.equal(free.isTrialAccess, false);
+    assert.equal(free.accessLevel, 'free');
     assert.deepEqual(free.allowedSubjectIds, ['sub_cpc', 'sub_sra']);
 
     const expired = evaluatePackageAccess({
@@ -708,7 +711,7 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
     const fCrpcQueueRes = await fetchOrCall(worker, env, 'GET', '/api/practice/queue?subjectId=sub_crpc', 'tok-free', undefined, fSess.session.sessionId);
     assert.equal(fCrpcQueueRes.status, 403);
     const fFavRes = await fetchOrCall(worker, env, 'GET', '/api/favourites', 'tok-free', undefined, fSess.session.sessionId);
-    assert.equal(fFavRes.status, 200);
+    assert.equal(fFavRes.status, 403);
 
     // ProMock (pkg_pro_mock) MUST have Subject Practice & Favourites enabled (200)
     const pQueueRes = await fetchOrCall(worker, env, 'GET', '/api/practice/queue?subjectId=sub_cpc', 'tok-promock', undefined, pSess.session.sessionId);
@@ -1008,7 +1011,7 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
       const sid = sessJson.session.sessionId;
 
       if (!tier.packageId) {
-        // Free user: CPC practice & PYQ & favourites are 200, locked subject sub_crpc is 403, first full_mock is 200 (up to 3 total)
+        // Free user: CPC/SRA MCQ + Written are free; PYQ and favourites require paid access; first 3 live full mocks are free
         const cpcPracticeRes = await fetchOrCall(worker, env, 'GET', '/api/practice/queue?subjectId=sub_cpc', tier.token, undefined, sid);
         assert.equal(cpcPracticeRes.status, 200, 'free CPC subjectPractice status');
         const crpcPracticeRes = await fetchOrCall(worker, env, 'GET', '/api/practice/queue?subjectId=sub_crpc', tier.token, undefined, sid);
@@ -1016,9 +1019,9 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
         const crpcQbRes = await fetchOrCall(worker, env, 'GET', '/api/questions?subjectId=sub_crpc', tier.token, undefined, sid);
         assert.equal(crpcQbRes.status, 403, 'free locked questionBank status');
         const pyqRes = await fetchOrCall(worker, env, 'GET', '/api/previous-year-practice/meta', tier.token, undefined, sid);
-        assert.equal(pyqRes.status, 200, 'free pyqPractice meta status');
+        assert.equal(pyqRes.status, 403, 'free pyqPractice requires paid access');
         const favRes = await fetchOrCall(worker, env, 'GET', '/api/favourites', tier.token, undefined, sid);
-        assert.equal(favRes.status, 200, 'free favourites status');
+        assert.equal(favRes.status, 403, 'free favourites require paid access');
         continue;
       }
 
