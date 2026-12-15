@@ -38,7 +38,7 @@ export const SubjectsView: React.FC = () => {
 
   const canPracticeSubjects = hasCapability('subjectPractice');
   const canPracticePyq = hasCapability('pyqPractice');
-  const isTrialTour = Boolean(packageAccess.isTrialAccess);
+  const isTrialTour = Boolean(packageAccess.accessLevel === 'free');
 
   const fallbackTotalAll = Math.max(questions.length, totalQuestionCount);
   const answeredQuestionIds = Object.keys(answeredQuestions);
