@@ -394,7 +394,7 @@ export const QuestionBankView: React.FC = () => {
                 {subjects.map(s => {
                   const isSelected = selectedSubjectId === s.id;
                   const count = questions.filter(q => q.subjectId === s.id).length;
-                  const lockedInTour = Boolean(packageAccess.isTrialAccess && !isSubjectUnlocked(s.id));
+                  const lockedInTour = Boolean(packageAccess.accessLevel === 'free' && !isSubjectUnlocked(s.id));
                   return (
                     <button
                       key={s.id}
