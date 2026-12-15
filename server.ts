@@ -51,7 +51,7 @@ import {
 } from './src/lib/fullMockSelection.ts';
 import { mergeDefaultSubjectTimedExams } from './src/lib/subjectTimedExams.ts';
 import {
-  FREE_TOUR_ALLOWED_SUBJECT_IDS,
+  FREE_ACCESS_ALLOWED_SUBJECT_IDS,
   getPackageAccessDenialMessage,
   getSubjectAccessDenialMessage,
   hasExamLaunchAccess,
@@ -1152,7 +1152,7 @@ export function createSanadPrepApp(options?: {
             });
           }
           if (!subjectId) {
-            trialAllowedList = [...FREE_TOUR_ALLOWED_SUBJECT_IDS];
+            trialAllowedList = [...FREE_ACCESS_ALLOWED_SUBJECT_IDS];
           }
         }
       }
@@ -1255,7 +1255,7 @@ export function createSanadPrepApp(options?: {
       ).sort((a, b) => a.id.localeCompare(b.id));
 
       if (access.accessLevel === 'free' && !subjectId) {
-        const allowedSet = new Set<string>(FREE_TOUR_ALLOWED_SUBJECT_IDS);
+        const allowedSet = new Set<string>(FREE_ACCESS_ALLOWED_SUBJECT_IDS);
         list = list.filter(q => allowedSet.has(q.subjectId));
       }
       if (subjectId) list = list.filter(q => q.subjectId === subjectId);
@@ -6800,7 +6800,7 @@ export function createSanadPrepApp(options?: {
       if (subjectId && subjectId !== 'all') {
         list = list.filter(q => q.subjectId === subjectId);
       } else if (access.accessLevel === 'free') {
-        const allowedSet = new Set<string>(FREE_TOUR_ALLOWED_SUBJECT_IDS);
+        const allowedSet = new Set<string>(FREE_ACCESS_ALLOWED_SUBJECT_IDS);
         list = list.filter(q => allowedSet.has(q.subjectId));
       }
       if (selectedYears.length > 0) list = list.filter(q => selectedYears.includes(Number(q.examYear)));
