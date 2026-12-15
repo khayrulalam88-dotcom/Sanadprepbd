@@ -622,7 +622,7 @@ export async function handlePhase2Routes(
           env,
           nowMs
         );
-        const trialStatus = access.isTrialAccess
+        const trialStatus = access.accessLevel === 'free'
           ? await getTrialModelTestStatusD1(db, authUser.uid, userClient)
           : null;
         const launchCheck = hasExamLaunchAccess(access, targetExam, trialStatus);
@@ -631,7 +631,7 @@ export async function handlePhase2Routes(
             throw new WorkerHttpError(
               403,
               'SUBJECT_LOCKED_IN_FREE_TOUR',
-              getSubjectAccessDenialMessage(targetExam.subjectId, 'bn', Boolean(access.isTrialAccess))
+              getSubjectAccessDenialMessage(targetExam.subjectId, 'bn', access.accessLevel === 'free')
             );
           }
           if (launchCheck.reason === 'TRIAL_MODEL_TEST_LIMIT_REACHED') {
@@ -727,7 +727,7 @@ export async function handlePhase2Routes(
           getPackageAccessDenialMessage('questionBank', 'bn', subCheck.active)
         );
       }
-      if (access.isTrialAccess) {
+      if (access.accessLevel === 'free') {
         if (subjectId && !isSubjectAccessible(access, subjectId)) {
           throw new WorkerHttpError(
             403,
@@ -826,7 +826,7 @@ export async function handlePhase2Routes(
     }
 
     let practiceAllowedSubjectIds: string[] | undefined;
-    if (access.isTrialAccess) {
+    if (access.accessLevel === 'free') {
       if (subjectId && !isSubjectAccessible(access, subjectId)) {
         throw new WorkerHttpError(
           403,
@@ -944,7 +944,7 @@ export async function handlePhase2Routes(
       throw new WorkerHttpError(
         403,
         'SUBJECT_LOCKED_IN_FREE_TOUR',
-        getSubjectAccessDenialMessage(subjectId, 'bn', Boolean(access.isTrialAccess))
+        getSubjectAccessDenialMessage(subjectId, 'bn', access.accessLevel === 'free')
       );
     }
 
@@ -1002,7 +1002,7 @@ export async function handlePhase2Routes(
       throw new WorkerHttpError(
         403,
         'SUBJECT_LOCKED_IN_FREE_TOUR',
-        getSubjectAccessDenialMessage(subjectId, 'bn', Boolean(access.isTrialAccess))
+        getSubjectAccessDenialMessage(subjectId, 'bn', access.accessLevel === 'free')
       );
     }
 
@@ -1109,7 +1109,7 @@ export async function handlePhase2Routes(
       throw new WorkerHttpError(
         403,
         'SUBJECT_LOCKED_IN_FREE_TOUR',
-        getSubjectAccessDenialMessage(qMeta.subjectId, 'bn', Boolean(access.isTrialAccess))
+        getSubjectAccessDenialMessage(qMeta.subjectId, 'bn', access.accessLevel === 'free')
       );
     }
 
@@ -1206,11 +1206,11 @@ export async function handlePhase2Routes(
       throw new WorkerHttpError(
         403,
         'SUBJECT_LOCKED_IN_FREE_TOUR',
-        getSubjectAccessDenialMessage(subjectId, 'bn', Boolean(access.isTrialAccess))
+        getSubjectAccessDenialMessage(subjectId, 'bn', access.accessLevel === 'free')
       );
     }
     const rawFavourites = await listFavouriteQuestionsD1(db, authUser.uid, subjectId);
-    const favourites = access.isTrialAccess
+    const favourites = access.accessLevel === 'free'
       ? rawFavourites.filter(item => isSubjectAccessible(access, item.subjectId))
       : rawFavourites;
     return {
@@ -1305,7 +1305,7 @@ export async function handlePhase2Routes(
       throw new WorkerHttpError(
         403,
         'SUBJECT_LOCKED_IN_FREE_TOUR',
-        getSubjectAccessDenialMessage(resolvedMeta.subjectId, 'bn', Boolean(access.isTrialAccess))
+        getSubjectAccessDenialMessage(resolvedMeta.subjectId, 'bn', access.accessLevel === 'free')
       );
     }
 
