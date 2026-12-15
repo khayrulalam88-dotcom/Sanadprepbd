@@ -66,7 +66,11 @@ export const AdminWrittenModelExamsTab: React.FC = () => {
     setSelectedExam(exam);
     setSelectedAttempt(null);
     const res = await apiAdminFetchWrittenModelExamAttempts(exam.id);
-    if (res.ok && res.data) setAttempts(res.data.attempts || []);
+    if (res.ok && res.data) {
+      const nextAttempts = res.data.attempts || [];
+      setAttempts(nextAttempts);
+      setSelectedAttempt(prev => prev ? nextAttempts.find(item => item.id === prev.id) || prev : prev);
+    }
     else setAttempts([]);
   };
 
