@@ -1054,7 +1054,7 @@ export function createSanadPrepApp(options?: {
             if (launchCheck.reason === 'SUBJECT_LOCKED_IN_FREE_TOUR') {
               return res.status(403).json({
                 error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
-                message: getSubjectAccessDenialMessage(targetExam.subjectId, 'bn', Boolean(access.isTrialAccess))
+                message: getSubjectAccessDenialMessage(targetExam.subjectId, 'bn', access.accessLevel === 'free')
               });
             }
             if (launchCheck.reason === 'TRIAL_MODEL_TEST_LIMIT_REACHED') {
@@ -1144,7 +1144,7 @@ export function createSanadPrepApp(options?: {
             message: getPackageAccessDenialMessage('questionBank', 'bn', subCheck.active)
           });
         }
-        if (access.isTrialAccess) {
+        if (access.accessLevel === 'free') {
           if (subjectId && !isSubjectAccessible(access, subjectId)) {
             return res.status(403).json({
               error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
@@ -1225,7 +1225,7 @@ export function createSanadPrepApp(options?: {
       }
 
       const subjectId = typeof req.query.subjectId === 'string' ? req.query.subjectId.trim() : undefined;
-      if (access.isTrialAccess) {
+      if (access.accessLevel === 'free') {
         if (subjectId && !isSubjectAccessible(access, subjectId)) {
           return res.status(403).json({
             error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
@@ -1254,7 +1254,7 @@ export function createSanadPrepApp(options?: {
         )
       ).sort((a, b) => a.id.localeCompare(b.id));
 
-      if (access.isTrialAccess && !subjectId) {
+      if (access.accessLevel === 'free' && !subjectId) {
         const allowedSet = new Set<string>(FREE_TOUR_ALLOWED_SUBJECT_IDS);
         list = list.filter(q => allowedSet.has(q.subjectId));
       }
@@ -1329,7 +1329,7 @@ export function createSanadPrepApp(options?: {
       if (!isSubjectAccessible(access, subjectId)) {
         return res.status(403).json({
           error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
-          message: getSubjectAccessDenialMessage(subjectId, 'bn', Boolean(access.isTrialAccess))
+          message: getSubjectAccessDenialMessage(subjectId, 'bn', access.accessLevel === 'free')
         });
       }
       const requestedLimit =
@@ -1378,7 +1378,7 @@ export function createSanadPrepApp(options?: {
       if (!isSubjectAccessible(access, subjectId)) {
         return res.status(403).json({
           error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
-          message: getSubjectAccessDenialMessage(subjectId, 'bn', Boolean(access.isTrialAccess))
+          message: getSubjectAccessDenialMessage(subjectId, 'bn', access.accessLevel === 'free')
         });
       }
       const restarted = await restartSubjectPracticeCycleExpress({
@@ -1458,7 +1458,7 @@ export function createSanadPrepApp(options?: {
       if (!isSubjectAccessible(access, q.subjectId)) {
         return res.status(403).json({
           error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
-          message: getSubjectAccessDenialMessage(q.subjectId, 'bn', Boolean(access.isTrialAccess))
+          message: getSubjectAccessDenialMessage(q.subjectId, 'bn', access.accessLevel === 'free')
         });
       }
 
@@ -1515,7 +1515,7 @@ export function createSanadPrepApp(options?: {
       if (subjectId && subjectId !== 'all' && !isSubjectAccessible(access, subjectId)) {
         return res.status(403).json({
           error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
-          message: getSubjectAccessDenialMessage(subjectId, 'bn', Boolean(access.isTrialAccess))
+          message: getSubjectAccessDenialMessage(subjectId, 'bn', access.accessLevel === 'free')
         });
       }
       const rawFavourites = await listFavouriteQuestionsExpress({
@@ -1527,7 +1527,7 @@ export function createSanadPrepApp(options?: {
         useFirestoreDb: useFirestore(),
         ttlMs: options?.questionBankCacheTtlMs
       });
-      const favourites = access.isTrialAccess
+      const favourites = access.accessLevel === 'free'
         ? rawFavourites.filter(item => isSubjectAccessible(access, item.subjectId))
         : rawFavourites;
       return res.json({ favourites, total: favourites.length });
@@ -1618,7 +1618,7 @@ export function createSanadPrepApp(options?: {
       if (resolvedSubjectId && !isSubjectAccessible(access, resolvedSubjectId)) {
         return res.status(403).json({
           error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
-          message: getSubjectAccessDenialMessage(resolvedSubjectId, 'bn', Boolean(access.isTrialAccess))
+          message: getSubjectAccessDenialMessage(resolvedSubjectId, 'bn', access.accessLevel === 'free')
         });
       }
       const nowIso = new Date().toISOString();
@@ -5634,7 +5634,7 @@ export function createSanadPrepApp(options?: {
           if (launchCheck.reason === 'SUBJECT_LOCKED_IN_FREE_TOUR') {
             return res.status(403).json({
               error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
-              message: getSubjectAccessDenialMessage(exam.subjectId, 'bn', Boolean(access.isTrialAccess))
+              message: getSubjectAccessDenialMessage(exam.subjectId, 'bn', access.accessLevel === 'free')
             });
           }
           if (launchCheck.reason === 'TRIAL_MODEL_TEST_LIMIT_REACHED') {
@@ -5648,7 +5648,7 @@ export function createSanadPrepApp(options?: {
             message: getPackageAccessDenialMessage('fullMock', 'bn', subCheck.active)
           });
         }
-        isTrialFullMockLaunch = Boolean(access.isTrialAccess && exam.type === 'full_mock');
+        isTrialFullMockLaunch = Boolean(access.accessLevel === 'free' && exam.type === 'full_mock');
         trialMaxAttempts = trialStatus.maxAttempts;
       }
 
@@ -6774,7 +6774,7 @@ export function createSanadPrepApp(options?: {
       if (subjectId && subjectId !== 'all' && !isSubjectAccessible(access, subjectId)) {
         return res.status(403).json({
           error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
-          message: getSubjectAccessDenialMessage(subjectId, 'bn', Boolean(access.isTrialAccess))
+          message: getSubjectAccessDenialMessage(subjectId, 'bn', access.accessLevel === 'free')
         });
       }
 
@@ -6799,7 +6799,7 @@ export function createSanadPrepApp(options?: {
       let list = await loadAuthoritativePyqPool();
       if (subjectId && subjectId !== 'all') {
         list = list.filter(q => q.subjectId === subjectId);
-      } else if (access.isTrialAccess) {
+      } else if (access.accessLevel === 'free') {
         const allowedSet = new Set<string>(FREE_TOUR_ALLOWED_SUBJECT_IDS);
         list = list.filter(q => allowedSet.has(q.subjectId));
       }
@@ -6879,7 +6879,7 @@ export function createSanadPrepApp(options?: {
       if (subjectId !== 'all' && !isSubjectAccessible(access, subjectId)) {
         return res.status(403).json({
           error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
-          message: getSubjectAccessDenialMessage(subjectId, 'bn', Boolean(access.isTrialAccess))
+          message: getSubjectAccessDenialMessage(subjectId, 'bn', access.accessLevel === 'free')
         });
       }
       const selectedYearSet = new Set(selectedYears);
@@ -6909,7 +6909,7 @@ export function createSanadPrepApp(options?: {
         if (!isSubjectAccessible(access, row.subjectId)) {
           return res.status(403).json({
             error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
-            message: getSubjectAccessDenialMessage(row.subjectId, 'bn', Boolean(access.isTrialAccess))
+            message: getSubjectAccessDenialMessage(row.subjectId, 'bn', access.accessLevel === 'free')
           });
         }
         const examYear = Number(row.examYear);
@@ -6942,7 +6942,7 @@ export function createSanadPrepApp(options?: {
 
       const matchingPool = pool.filter(q => {
         if (subjectId !== 'all' && q.subjectId !== subjectId) return false;
-        if (subjectId === 'all' && access.isTrialAccess && !isSubjectAccessible(access, q.subjectId)) return false;
+        if (subjectId === 'all' && access.accessLevel === 'free' && !isSubjectAccessible(access, q.subjectId)) return false;
         if (selectedYearSet.size > 0 && !selectedYearSet.has(Number(q.examYear))) return false;
         return true;
       });
