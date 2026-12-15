@@ -59,7 +59,7 @@ export const WrittenDashboardView: React.FC = () => {
     return { total: submissions.length, submitted, reviewed, drafts };
   }, [submissions]);
 
-  const isFreeTier = Boolean(packageAccess.isTrialAccess && !packageAccess.fullMock);
+  const isFreeTier = packageAccess.accessLevel === 'free';
 
   const openMaterialsCategory = (category: 'dhara' | 'question_answer' | 'drafting' | 'problem_solution') => {
     setStudyMaterialCategory(category);
