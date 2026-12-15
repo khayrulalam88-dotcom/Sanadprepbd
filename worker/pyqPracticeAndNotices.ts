@@ -499,7 +499,7 @@ export async function handlePyqPracticeAndNoticeRoutes(
       throw new WorkerHttpError(
         403,
         'SUBJECT_LOCKED_IN_FREE_TOUR',
-        getSubjectAccessDenialMessage(rawSubjectId, 'bn', Boolean(access.isTrialAccess))
+        getSubjectAccessDenialMessage(rawSubjectId, 'bn', access.accessLevel === 'free')
       );
     }
     const { allYears, years } = parseYearsFilter(url);
@@ -522,7 +522,7 @@ export async function handlePyqPracticeAndNoticeRoutes(
     if (rawSubjectId && rawSubjectId !== 'all') {
       whereClauses.push(`subject_id = ?${pIdx++}`);
       params.push(rawSubjectId);
-    } else if (access.isTrialAccess) {
+    } else if (access.accessLevel === 'free') {
       const placeholders = FREE_TOUR_ALLOWED_SUBJECT_IDS.map(() => `?${pIdx++}`).join(', ');
       whereClauses.push(`subject_id IN (${placeholders})`);
       params.push(...FREE_TOUR_ALLOWED_SUBJECT_IDS);
@@ -683,7 +683,7 @@ export async function handlePyqPracticeAndNoticeRoutes(
       throw new WorkerHttpError(
         403,
         'SUBJECT_LOCKED_IN_FREE_TOUR',
-        getSubjectAccessDenialMessage(subjectId, 'bn', Boolean(access.isTrialAccess))
+        getSubjectAccessDenialMessage(subjectId, 'bn', access.accessLevel === 'free')
       );
     }
     const selectedYearSet = new Set(selectedYears);
@@ -746,7 +746,7 @@ export async function handlePyqPracticeAndNoticeRoutes(
         throw new WorkerHttpError(
           403,
           'SUBJECT_LOCKED_IN_FREE_TOUR',
-          getSubjectAccessDenialMessage(row.subject_id, 'bn', Boolean(access.isTrialAccess))
+          getSubjectAccessDenialMessage(row.subject_id, 'bn', access.accessLevel === 'free')
         );
       }
       const examYear = Number(row.exam_year);
@@ -789,7 +789,7 @@ export async function handlePyqPracticeAndNoticeRoutes(
     if (subjectId !== 'all') {
       poolBindings.push(subjectId);
       poolConds.push(`q.subject_id = ?${poolBindings.length}`);
-    } else if (access.isTrialAccess) {
+    } else if (access.accessLevel === 'free') {
       const placeholders = FREE_TOUR_ALLOWED_SUBJECT_IDS.map(sid => {
         poolBindings.push(sid);
         return `?${poolBindings.length}`;
