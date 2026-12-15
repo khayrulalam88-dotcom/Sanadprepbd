@@ -79,7 +79,7 @@ export const TopPerformersLeaderboard: React.FC<Props> = ({
         /\bdemo\b/.test(title)
       );
     }),
-    [eligibleOwnResults]
+    [examResults]
   );
 
   const isOwnLeaderboardEntry = useCallback(
@@ -92,7 +92,7 @@ export const TopPerformersLeaderboard: React.FC<Props> = ({
           (r.examTitleEn === entry.examTitleEn || r.examTitleBn === entry.examTitleBn)
       );
     },
-    [examResults]
+    [eligibleOwnResults]
   );
 
   // Filtered and sorted leaderboard entries
