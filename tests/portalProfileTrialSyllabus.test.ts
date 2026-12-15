@@ -654,8 +654,9 @@ describe('Student Profile (SPB-ID), 72h Trial Model Tests, Real Syllabus Progres
       }),
       env
     );
-    assert.equal(start1.status, 200);
-    const s1Body = (await start1.json()) as { attempt: { id: string } };
+    const start1BodyText = await start1.clone().text();
+    assert.equal(start1.status, 200, start1BodyText);
+    const s1Body = JSON.parse(start1BodyText) as { attempt: { id: string } };
 
     const resume1 = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/exams/start', {
