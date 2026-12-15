@@ -913,7 +913,7 @@ export async function handleContentAndMaterialsRoutes(
         : sectionId && isCanonicalLawSubjectId(sectionId)
         ? sectionId
         : '';
-    if (optionalAccess?.isTrialAccess && targetSub && !isSubjectAccessible(optionalAccess, targetSub)) {
+    if (optionalAccess?.accessLevel === 'free' && targetSub && !isSubjectAccessible(optionalAccess, targetSub)) {
       return {
         status: 403,
         payload: {
@@ -941,7 +941,7 @@ export async function handleContentAndMaterialsRoutes(
         (!chapterId || t.chapterId === chapterId)
     );
     let materials = allMaterials.filter(m => !m.isDeleted && m.published && m.approvedByAdmin);
-    if (optionalAccess?.isTrialAccess) {
+    if (optionalAccess?.accessLevel === 'free') {
       materials = materials.filter(m =>
         isSubjectAccessible(optionalAccess, resolveEffectiveSubjectAndCategory(m).subjectId)
       );
@@ -1030,7 +1030,7 @@ export async function handleContentAndMaterialsRoutes(
         return { status: 404, payload: { error: 'MATERIAL_NOT_FOUND', message: 'Study material not found.' } };
       }
       const optionalAccess = await resolveOptionalContentAccess(ctx);
-      if (optionalAccess?.isTrialAccess) {
+      if (optionalAccess?.accessLevel === 'free') {
         const effSub = resolveEffectiveSubjectAndCategory(item).subjectId;
         if (!isSubjectAccessible(optionalAccess, effSub)) {
           return {
@@ -1134,7 +1134,7 @@ export async function handleContentAndMaterialsRoutes(
     const subjectId = (url.searchParams.get('subjectId') || '').trim();
     const search = (url.searchParams.get('search') || '').trim().toLowerCase();
     const optionalAccess = await resolveOptionalContentAccess(ctx);
-    if (optionalAccess?.isTrialAccess && subjectId && subjectId !== 'all' && !isSubjectAccessible(optionalAccess, subjectId)) {
+    if (optionalAccess?.accessLevel === 'free' && subjectId && subjectId !== 'all' && !isSubjectAccessible(optionalAccess, subjectId)) {
       return {
         status: 403,
         payload: {
@@ -1144,7 +1144,7 @@ export async function handleContentAndMaterialsRoutes(
       };
     }
     let items = (await listDraftingD1(db)).filter(d => !d.isDeleted && d.published);
-    if (optionalAccess?.isTrialAccess) {
+    if (optionalAccess?.accessLevel === 'free') {
       items = items.filter(d => isSubjectAccessible(optionalAccess, resolveEffectiveSubjectAndCategory(d).subjectId));
     }
     if (subjectId && subjectId !== 'all') {
@@ -1166,7 +1166,7 @@ export async function handleContentAndMaterialsRoutes(
     const related = (url.searchParams.get('relatedSubjectId') || url.searchParams.get('subjectId') || '').trim();
     const search = (url.searchParams.get('search') || '').trim().toLowerCase();
     const optionalAccess = await resolveOptionalContentAccess(ctx);
-    if (optionalAccess?.isTrialAccess && related && related !== 'all' && !isSubjectAccessible(optionalAccess, related)) {
+    if (optionalAccess?.accessLevel === 'free' && related && related !== 'all' && !isSubjectAccessible(optionalAccess, related)) {
       return {
         status: 403,
         payload: {
@@ -1176,7 +1176,7 @@ export async function handleContentAndMaterialsRoutes(
       };
     }
     let items = (await listProblemSolutionsD1(db)).filter(p => !p.isDeleted && p.published);
-    if (optionalAccess?.isTrialAccess) {
+    if (optionalAccess?.accessLevel === 'free') {
       items = items.filter(p => isSubjectAccessible(optionalAccess, p.relatedSubjectId || resolveEffectiveSubjectAndCategory(p).subjectId));
     }
     if (related && related !== 'all') {
@@ -1285,7 +1285,7 @@ export async function handleContentAndMaterialsRoutes(
           }
         };
       }
-      if (access.isTrialAccess && !isSubjectAccessible(access, item.subjectId)) {
+      if (access.accessLevel === 'free' && !isSubjectAccessible(access, item.subjectId)) {
         return {
           status: 403,
           payload: {
