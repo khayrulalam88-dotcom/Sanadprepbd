@@ -841,7 +841,7 @@ export class FirestoreRestClient {
 
   async probeConnectivity(): Promise<{ ok: boolean; reason?: string }> {
     try {
-      await this.runQuery({ collection: 'config', limit: 1 });
+      await this.runQuery({ collection: 'subjects', limit: 1 });
       return { ok: true };
     } catch (err) {
       return { ok: false, reason: getSafeDiagnosticError(err).message };
