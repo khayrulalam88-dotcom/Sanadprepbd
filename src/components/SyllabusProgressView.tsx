@@ -157,7 +157,7 @@ export const SyllabusProgressView: React.FC = () => {
         </div>
       </div>
 
-      {/* Overall Progress Bar + Trial Notice */}
+      {/* Overall Progress Bar + Free Access Notice */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold tabular-nums">
           <span className="text-[#102A43] dark:text-white">
