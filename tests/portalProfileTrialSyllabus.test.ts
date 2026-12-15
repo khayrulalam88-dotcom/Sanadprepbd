@@ -560,9 +560,9 @@ describe('Student Profile (SPB-ID), 72h Trial Model Tests, Real Syllabus Progres
     assert.equal(reloginJson.studentId, sessAJson.studentId);
   });
 
-  test('2. Worker: 72h Trial Model Test Admin selection (0-3), atomic 3-attempt cap, resume without double-count & expiry lock', async () => {
+  test('2. Worker: any three Live Model Tests are free, quota is atomic, resume does not double-count, and there is no 72h expiry', async () => {
     const db = await createAllMigratedD1();
-    const keyPair = await generateRs256Keypair('kid_trial_mt');
+    const keyPair = await generateRs256Keypair('kid_free_mt');
     const stub = createWorkerFirestoreStub();
     let nowMs = Date.UTC(2026, 11, 1, 6, 0, 0);
 
@@ -588,17 +588,11 @@ describe('Student Profile (SPB-ID), 72h Trial Model Tests, Real Syllabus Progres
       ...overrides
     });
 
-    stub.setDoc('exams', 'exam_mt_1', mkMock('exam_mt_1'));
-    stub.setDoc('exams', 'exam_mt_2', mkMock('exam_mt_2'));
-    stub.setDoc('exams', 'exam_mt_3', mkMock('exam_mt_3'));
-    stub.setDoc('exams', 'exam_mt_4', mkMock('exam_mt_4'));
-    stub.setDoc('exams', 'exam_mt_unselected', mkMock('exam_mt_unselected'));
+    for (const id of ['exam_mt_1', 'exam_mt_2', 'exam_mt_3', 'exam_mt_4', 'exam_mt_unselected']) {
+      stub.setDoc('exams', id, mkMock(id));
+    }
     stub.setDoc('exams', 'exam_mt_draft', mkMock('exam_mt_draft', { published: false, isActive: false }));
-    stub.setDoc(
-      'exams',
-      'exam_sub_cpc',
-      mkMock('exam_sub_cpc', { type: 'subject_test', subjectId: 'sub_cpc' })
-    );
+    stub.setDoc('exams', 'exam_sub_cpc', mkMock('exam_sub_cpc', { type: 'subject_test', subjectId: 'sub_cpc' }));
 
     const makeTok = (uid: string, email: string, name: string) =>
       signJwt(keyPair.privateKey, keyPair.kid, {
@@ -616,8 +610,7 @@ describe('Student Profile (SPB-ID), 72h Trial Model Tests, Real Syllabus Progres
       });
 
     const ownerTok = await makeTok(OWNER_ADMIN_UID, OWNER_ADMIN_EMAIL, 'Khayrul Alam');
-    const trialTok = await makeTok('uid_trial_stu', 'trial.student@example.com', 'Trial Student');
-
+    const studentTok = await makeTok('uid_free_stu', 'free.student@example.com', 'Free Student');
     const handler = createWorkerHandler({
       jwksFetcher: async () => ({ keys: [keyPair.jwk], maxAgeSeconds: 3600 }),
       fetchImpl: stub.fetchImpl,
@@ -631,114 +624,44 @@ describe('Student Profile (SPB-ID), 72h Trial Model Tests, Real Syllabus Progres
       FIREBASE_DATABASE_ID: EXPECTED_FIREBASE_DATABASE_ID
     };
 
-    // Sync D1 question & exam cache as Owner
-    const syncRes = await handler(
-      new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/admin/questions/sync-cache', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${ownerTok}` }
-      }),
-      env
-    );
-    assert.equal(syncRes.status, 200);
-
-    // Student login -> grants 72h Trial
     const sessRes = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/auth/session', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${trialTok}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userName: 'Trial Student', isNewRegistration: true })
+        headers: { Authorization: `Bearer ${studentTok}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userName: 'Free Student', isNewRegistration: true })
       }),
       env
     );
     assert.equal(sessRes.status, 200);
-    const { sessionId } = (await sessRes.json()) as { sessionId: string };
+    const sessJson = (await sessRes.json()) as { sessionId: string; freeTrial: { status: string; trialGranted: boolean } };
+    assert.equal(sessJson.freeTrial.status, 'not_applicable');
+    assert.equal(sessJson.freeTrial.trialGranted, false);
 
-    // Non-owner blocked from configuring trial model tests (403)
-    const nonOwnerSave = await handler(
+    // Admin's old trial-selection API is removed; students may choose any Live Model Test.
+    const removedAdminApi = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/admin/trial-model-tests', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${trialTok}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ examIds: ['exam_mt_1'] })
+        headers: { Authorization: `Bearer ${ownerTok}` }
       }),
       env
     );
-    assert.equal(nonOwnerSave.status, 403);
+    assert.equal(removedAdminApi.status, 404);
 
-    // > MAX_TRIAL_MODEL_TESTS rejected (400)
-    const tooManySave = await handler(
-      new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/admin/trial-model-tests', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${ownerTok}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ examIds: ['exam_mt_1', 'exam_mt_2', 'exam_mt_3', 'exam_mt_4'] })
-      }),
-      env
-    );
-    assert.equal(tooManySave.status, 400);
-
-    // Draft/unpublished or subject_test rejected (400)
-    const invalidDraftSave = await handler(
-      new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/admin/trial-model-tests', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${ownerTok}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ examIds: ['exam_mt_draft'] })
-      }),
-      env
-    );
-    assert.equal(invalidDraftSave.status, 400);
-
-    const invalidSubSave = await handler(
-      new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/admin/trial-model-tests', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${ownerTok}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ examIds: ['exam_sub_cpc'] })
-      }),
-      env
-    );
-    assert.equal(invalidSubSave.status, 400);
-
-    // Owner saves 3 valid active regular Model Tests
-    const okSave = await handler(
-      new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/admin/trial-model-tests', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${ownerTok}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ examIds: ['exam_mt_1', 'exam_mt_2', 'exam_mt_3'] })
-      }),
-      env
-    );
-    assert.equal(okSave.status, 200);
-    const saveJson = (await okSave.json()) as { config: { examIds: string[]; maxAttempts: number } };
-    assert.deepEqual(saveJson.config.examIds, ['exam_mt_1', 'exam_mt_2', 'exam_mt_3']);
-    assert.equal(saveJson.config.maxAttempts, MAX_TRIAL_MODEL_TESTS);
-
-    // Unselected full_mock & subject_test blocked during 72h Trial
-    const unselectedStart = await handler(
-      new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/exams/start', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${trialTok}`, 'X-Session-Id': sessRes ? sessionId : '', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ examId: 'exam_mt_unselected' })
-      }),
-      env
-    );
-    assert.equal(unselectedStart.status, 403);
-
-    // Start exam_mt_1, verify resume does NOT consume an extra slot, then submit all 3 selected mocks
     const start1 = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/exams/start', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${trialTok}`, 'X-Session-Id': sessionId, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ examId: 'exam_mt_1' })
+        headers: { Authorization: `Bearer ${studentTok}`, 'X-Session-Id': sessJson.sessionId, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ examId: 'exam_mt_unselected' })
       }),
       env
     );
     assert.equal(start1.status, 200);
     const s1Body = (await start1.json()) as { attempt: { id: string } };
 
-    // Resume same in-progress attempt -> keeps same attempt ID and uses 1/3 slots
     const resume1 = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/exams/start', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${trialTok}`, 'X-Session-Id': sessionId, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ examId: 'exam_mt_1' })
+        headers: { Authorization: `Bearer ${studentTok}`, 'X-Session-Id': sessJson.sessionId, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ examId: 'exam_mt_unselected' })
       }),
       env
     );
@@ -747,7 +670,7 @@ describe('Student Profile (SPB-ID), 72h Trial Model Tests, Real Syllabus Progres
 
     const statusMid = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/trial-model-tests/status', {
-        headers: { Authorization: `Bearer ${trialTok}`, 'X-Session-Id': sessionId }
+        headers: { Authorization: `Bearer ${studentTok}`, 'X-Session-Id': sessJson.sessionId }
       }),
       env
     );
@@ -756,51 +679,40 @@ describe('Student Profile (SPB-ID), 72h Trial Model Tests, Real Syllabus Progres
     assert.equal(statusMidJson.status.attemptsUsed, 1);
     assert.equal(statusMidJson.status.attemptsRemaining, 2);
 
-    // Submit 1, start & submit 2, start & submit 3
     await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/exams/submit', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${trialTok}`, 'X-Session-Id': sessionId, 'Content-Type': 'application/json' },
+        headers: { Authorization: `Bearer ${studentTok}`, 'X-Session-Id': sessJson.sessionId, 'Content-Type': 'application/json' },
         body: JSON.stringify({ attemptId: s1Body.attempt.id, answers: {} })
       }),
       env
     );
 
-    for (const eid of ['exam_mt_2', 'exam_mt_3']) {
-      const sRes = await handler(
+    for (const examId of ['exam_mt_2', 'exam_mt_3']) {
+      const startRes = await handler(
         new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/exams/start', {
           method: 'POST',
-          headers: { Authorization: `Bearer ${trialTok}`, 'X-Session-Id': sessionId, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ examId: eid })
+          headers: { Authorization: `Bearer ${studentTok}`, 'X-Session-Id': sessJson.sessionId, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ examId })
         }),
         env
       );
-      assert.equal(sRes.status, 200);
-      const sJson = (await sRes.json()) as { attempt: { id: string } };
+      assert.equal(startRes.status, 200, `Any Live Model Test should be available: ${examId}`);
+      const body = (await startRes.json()) as { attempt: { id: string } };
       await handler(
         new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/exams/submit', {
           method: 'POST',
-          headers: { Authorization: `Bearer ${trialTok}`, 'X-Session-Id': sessionId, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ attemptId: sJson.attempt.id, answers: {} })
+          headers: { Authorization: `Bearer ${studentTok}`, 'X-Session-Id': sessJson.sessionId, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ attemptId: body.attempt.id, answers: {} })
         }),
         env
       );
     }
 
-    // Even if admin swaps exam_mt_4 into trial list, student already used 3/3 slots -> TRIAL_MODEL_TEST_LIMIT_REACHED
-    await handler(
-      new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/admin/trial-model-tests', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${ownerTok}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ examIds: ['exam_mt_1', 'exam_mt_2', 'exam_mt_4'] })
-      }),
-      env
-    );
-
     const fourthAttempt = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/exams/start', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${trialTok}`, 'X-Session-Id': sessionId, 'Content-Type': 'application/json' },
+        headers: { Authorization: `Bearer ${studentTok}`, 'X-Session-Id': sessJson.sessionId, 'Content-Type': 'application/json' },
         body: JSON.stringify({ examId: 'exam_mt_4' })
       }),
       env
@@ -808,18 +720,23 @@ describe('Student Profile (SPB-ID), 72h Trial Model Tests, Real Syllabus Progres
     assert.equal(fourthAttempt.status, 403);
     assert.equal(((await fourthAttempt.json()) as { error: string }).error, 'TRIAL_MODEL_TEST_LIMIT_REACHED');
 
-    // Permanent Free Access (no 72h expiry): even after 72h+, CPC/SRA remains unlocked and 4th Model Test stays blocked with TRIAL_MODEL_TEST_LIMIT_REACHED
     nowMs += FREE_TRIAL_DURATION_MS + 60_000;
-    const after72hAttempt = await handler(
+    const after72hCpc = await handler(
+      new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/practice/queue?subjectId=sub_cpc', {
+        headers: { Authorization: `Bearer ${studentTok}`, 'X-Session-Id': sessJson.sessionId }
+      }),
+      env
+    );
+    assert.equal(after72hCpc.status, 200);
+    const after72hFourth = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/exams/start', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${trialTok}`, 'X-Session-Id': sessionId, 'Content-Type': 'application/json' },
+        headers: { Authorization: `Bearer ${studentTok}`, 'X-Session-Id': sessJson.sessionId, 'Content-Type': 'application/json' },
         body: JSON.stringify({ examId: 'exam_mt_4' })
       }),
       env
     );
-    assert.equal(after72hAttempt.status, 403);
-    assert.equal(((await after72hAttempt.json()) as { error: string }).error, 'TRIAL_MODEL_TEST_LIMIT_REACHED');
+    assert.equal(after72hFourth.status, 403);
   });
 
   test('3. Worker: Real Syllabus Progress prevents double-counting, excludes drafts/deleted, isolates UIDs & locks non-CPC/SRA in trial', async () => {
