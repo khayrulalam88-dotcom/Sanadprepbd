@@ -10,7 +10,6 @@ import {
   ExamAttempt, 
   ExamResult, 
   FavouriteQuestionItem,
-  FreeTrialAccess,
   ComplimentaryPackageAccess,
   OverallPracticeProgress,
   PaymentRequest, 
@@ -244,7 +243,6 @@ interface AppContextType {
   subscriptions: UserSubscription[];
   activeSubscription: UserSubscription | null;
   complimentaryAccess: ComplimentaryPackageAccess | null;
-  freeTrial: FreeTrialAccess | null;
   profileAggregate: StudentProfileAggregate | null;
   refreshProfileAggregate: () => Promise<StudentProfileAggregate | null>;
   updateStudentProfile: (payload: { name?: string; phone?: string; photoUrl?: string }) => Promise<{ success: boolean; error?: string; profile?: StudentProfileAggregate }>;
@@ -643,7 +641,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   // Subscriptions Ledger (Loaded strictly from Firestore for authenticated session)
   const [subscriptions, setSubscriptions] = useState<UserSubscription[]>([]);
   const [complimentaryAccess, setComplimentaryAccess] = useState<ComplimentaryPackageAccess | null>(null);
-  const [freeTrial, setFreeTrial] = useState<FreeTrialAccess | null>(null);
   const [profileAggregate, setProfileAggregate] = useState<StudentProfileAggregate | null>(null);
   const [trialModelTestStatus, setTrialModelTestStatus] = useState<TrialModelTestStatus | null>(null);
   const [syllabusProgress, setSyllabusProgress] = useState<SyllabusProgressDashboard | null>(null);
@@ -1439,7 +1436,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             sessionId: string;
             activeSubscription: UserSubscription | null;
             complimentaryAccess?: ComplimentaryPackageAccess | null;
-            freeTrial?: FreeTrialAccess | null;
             trialModelTestStatus?: TrialModelTestStatus;
             studentId?: string;
             profile?: import('../types').StudentProfileRecord;
@@ -1455,7 +1451,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
                 session: statusRes.data.session,
                 activeSubscription: statusRes.data.activeSubscription ?? null,
                 complimentaryAccess: statusRes.data.complimentaryAccess ?? null,
-                freeTrial: statusRes.data.freeTrial ?? null,
                 trialModelTestStatus: statusRes.data.trialModelTestStatus,
                 studentId: statusRes.data.studentId,
                 profile: statusRes.data.profile
@@ -1465,8 +1460,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
               clearStoredActiveSession();
               setCurrentSession(null);
               setComplimentaryAccess(null);
-              setFreeTrial(null);
-              setProfileAggregate(null);
+                        setProfileAggregate(null);
               setTrialModelTestStatus(null);
               setSyllabusProgress(null);
               setIsSessionRevoked(true);
@@ -1489,7 +1483,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
                   session: recreated.data.session,
                   activeSubscription: recreated.data.activeSubscription ?? null,
                   complimentaryAccess: recreated.data.complimentaryAccess ?? null,
-                  freeTrial: recreated.data.freeTrial ?? null,
                   trialModelTestStatus: recreated.data.trialModelTestStatus,
                   studentId: recreated.data.studentId,
                   profile: recreated.data.profile
@@ -1513,7 +1506,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
                 session: sessionRes.data.session,
                 activeSubscription: sessionRes.data.activeSubscription ?? null,
                 complimentaryAccess: sessionRes.data.complimentaryAccess ?? null,
-                freeTrial: sessionRes.data.freeTrial ?? null,
                 trialModelTestStatus: sessionRes.data.trialModelTestStatus,
                 studentId: sessionRes.data.studentId,
                 profile: sessionRes.data.profile
@@ -1538,10 +1530,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           if (activeSessData.complimentaryAccess !== undefined) {
             setComplimentaryAccess(activeSessData.complimentaryAccess ?? null);
           }
-          if (activeSessData.freeTrial !== undefined) {
-            setFreeTrial(activeSessData.freeTrial ?? null);
-            setTrialNowMs(Date.now());
-          }
+
           if (activeSessData.trialModelTestStatus) {
             setTrialModelTestStatus(activeSessData.trialModelTestStatus);
           }
@@ -1679,7 +1668,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             activeSubscription: activeSubForCap,
             hasActiveFallback: hasActiveSub,
             complimentaryAccess: activeSessData.complimentaryAccess ?? null,
-            freeTrial: activeSessData.freeTrial ?? null
           });
 
           const [practiceProgRes, favRes, syllabusRes] = await Promise.all([
@@ -2095,7 +2083,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setQuestions([]);
     setSubscriptions([]);
     setComplimentaryAccess(null);
-    setFreeTrial(null);
     setProfileAggregate(null);
     setTrialModelTestStatus(null);
     setSyllabusProgress(null);
@@ -2279,8 +2266,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setQuestions([]);
         setSubscriptions([]);
         setComplimentaryAccess(null);
-        setFreeTrial(null);
-        setPaymentRequests([]);
+            setPaymentRequests([]);
         setExamResults([]);
         setAnsweredQuestions({});
         setPracticeProgressSummary({});
@@ -2515,22 +2501,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return Math.max(0, Math.ceil(diff / (1000 * 60 * 60 * 24)));
   };
 
-  useEffect(() => {
-    if (!freeTrial || freeTrial.status !== 'active' || !freeTrial.expiresAt) return;
-    const expiresMs = Date.parse(freeTrial.expiresAt);
-    if (!Number.isFinite(expiresMs)) return;
-    const delayMs = expiresMs - Date.now();
-    if (delayMs <= 0) {
-      setTrialNowMs(Date.now());
-      setFreeTrial(prev => (prev ? { ...prev, status: 'expired', eligible: false, remainingMs: 0, isExpired: true } : prev));
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setTrialNowMs(Date.now());
-      setFreeTrial(prev => (prev ? { ...prev, status: 'expired', eligible: false, remainingMs: 0, isExpired: true } : prev));
-    }, Math.min(delayMs + 250, 2147483000));
-    return () => window.clearTimeout(timer);
-  }, [freeTrial]);
+
 
   useEffect(() => {
     if (!complimentaryAccess || complimentaryAccess.status !== 'active' || !complimentaryAccess.expiresAt) return;
@@ -2583,7 +2554,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           !!currentUser.subscriptionExpiresAt &&
           new Date(currentUser.subscriptionExpiresAt).getTime() > trialNowMs,
         complimentaryAccess,
-        freeTrial,
         nowMs: trialNowMs
       }),
     [
@@ -2594,7 +2564,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       currentUser.subscriptionExpiresAt,
       currentUser.subscriptionStatus,
       currentUser.uid,
-      freeTrial,
       isLoggedIn,
       isOwnerAuthenticated,
       trialNowMs
@@ -4657,7 +4626,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         subscriptions,
         activeSubscription,
         complimentaryAccess,
-        freeTrial,
         profileAggregate,
         refreshProfileAggregate,
         updateStudentProfile,
