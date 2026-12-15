@@ -4,7 +4,7 @@ import { mergeDefaultSubjectTimedExams } from '../src/lib/subjectTimedExams.ts';
 import { INITIAL_EXAM_DATE_CONFIG, INITIAL_PACKAGES } from '../src/data/initialPackages.ts';
 import { getQuestionsForExam } from '../src/utils/modelTestGenerator.ts';
 import {
-  FREE_TOUR_ALLOWED_SUBJECT_IDS,
+  FREE_ACCESS_ALLOWED_SUBJECT_IDS,
   getPackageAccessDenialMessage,
   getSubjectAccessDenialMessage,
   hasExamLaunchAccess,
@@ -736,7 +736,7 @@ export async function handlePhase2Routes(
           );
         }
         if (!subjectId) {
-          allowedSubjectIdsFilter = [...FREE_TOUR_ALLOWED_SUBJECT_IDS];
+          allowedSubjectIdsFilter = [...FREE_ACCESS_ALLOWED_SUBJECT_IDS];
         }
       }
     }
@@ -835,7 +835,7 @@ export async function handlePhase2Routes(
         );
       }
       if (!subjectId) {
-        practiceAllowedSubjectIds = [...FREE_TOUR_ALLOWED_SUBJECT_IDS];
+        practiceAllowedSubjectIds = [...FREE_ACCESS_ALLOWED_SUBJECT_IDS];
       }
     }
 
