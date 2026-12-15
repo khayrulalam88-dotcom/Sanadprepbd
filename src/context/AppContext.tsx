@@ -146,7 +146,7 @@ import {
   apiMarkNoticeRead,
   apiFetchProfile,
   apiUpdateProfile,
-  apiFetchTrialModelTestStatus,
+  apiFetchFreeModelTestStatus,
   apiFetchSyllabusProgress,
   apiToggleSyllabusCompletion,
   type AdminDashboardStatsResponse
@@ -3104,7 +3104,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const refreshTrialModelTestStatus = useCallback(async (): Promise<TrialModelTestStatus | null> => {
     if (!auth?.currentUser) return null;
-    const res = await apiFetchTrialModelTestStatus();
+    const res = await apiFetchFreeModelTestStatus();
     if (!res.ok || !res.data?.status) return null;
     setTrialModelTestStatus(res.data.status);
     return res.data.status;
