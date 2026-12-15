@@ -394,7 +394,7 @@ describe('Sanad Prep BD — Permanent Free CPC/SRA Access, Three Free Model Test
         pyqPractice: trialAccess.pyqPractice,
         favourites: trialAccess.favourites
       },
-      { fullMock: false, questionBank: true, subjectPractice: true, pyqPractice: false, favourites: false }
+      { fullMock: false, questionBank: true, subjectPractice: true, pyqPractice: false, favourites: true }
     );
     assert.deepEqual(trialAccess.allowedSubjectIds, [...FREE_TOUR_ALLOWED_SUBJECT_IDS]);
     assert.equal(isSubjectAccessible(trialAccess, 'sub_cpc'), true);
