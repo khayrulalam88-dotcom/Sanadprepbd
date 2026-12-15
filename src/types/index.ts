@@ -1101,6 +1101,7 @@ export interface WrittenModelExamAttempt {
   grades?: WrittenModelExamGrade[];
   examTitle?: string;
   examTotalMarks?: number;
+  examQuestions?: WrittenModelExamQuestion[];
 }
 
 /** Strictly Read-Only Viva Q&A item (no audio/voice recording or viva submission records). */
