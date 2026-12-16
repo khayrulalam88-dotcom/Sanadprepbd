@@ -31,10 +31,10 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
   } = useApp();
 
   const items = [
-    { screen: 'dashboard' as const, labelBn: 'ড্যাশবোর্ড', labelEn: 'Dashboard', icon: LayoutDashboard },
-    { screen: 'mcq_dashboard' as const, labelBn: 'MCQ', labelEn: 'MCQ', icon: ClipboardCheck },
-    { screen: 'written_dashboard' as const, labelBn: 'লিখিত', labelEn: 'Written', icon: PenTool },
-    { screen: 'viva_mode' as const, labelBn: 'ভাইভা', labelEn: 'Viva', icon: Award },
+    { screen: 'dashboard' as const, labelBn: 'ড্যাশবোর্ড', labelEn: 'Dashboard', icon: LayoutDashboard, badge: undefined },
+    { screen: 'mcq_dashboard' as const, labelBn: 'MCQ', labelEn: 'MCQ', icon: ClipboardCheck, badge: undefined },
+    { screen: 'written_dashboard' as const, labelBn: 'লিখিত', labelEn: 'Written', icon: PenTool, badge: undefined },
+    { screen: 'viva_mode' as const, labelBn: 'ভাইভা', labelEn: 'Viva', icon: Award, badge: undefined },
     { screen: 'favourites' as const, labelBn: 'প্রিয়', labelEn: 'Saved', icon: Heart, badge: favourites.length || undefined },
   ];
 
