@@ -36,7 +36,7 @@ export const LandingPage: React.FC = () => {
       detail: language === 'bn' ? 'অনুশীলন ও পরীক্ষা' : 'Practice & Assessment',
       target: 'mcq_dashboard' as const,
       icon: ClipboardCheck,
-      iconClass: 'bg-[#102A43] text-[#E2C477]',
+      iconClass: 'bg-[#EBDCF0] text-[#5B365D]',
     },
     {
       id: 'written',
@@ -48,7 +48,7 @@ export const LandingPage: React.FC = () => {
       detail: language === 'bn' ? 'পড়া ও লিখিত অনুশীলন' : 'Study & Answer Practice',
       target: 'written_dashboard' as const,
       icon: PenLine,
-      iconClass: 'bg-[#E8F3F1] text-[#167B73] dark:bg-teal-950 dark:text-teal-300',
+      iconClass: 'bg-[#FFF8EE] text-[#9A513C]',
     },
     {
       id: 'viva',
@@ -60,7 +60,7 @@ export const LandingPage: React.FC = () => {
       detail: language === 'bn' ? 'প্রশ্নোত্তর পাঠ' : 'Question & Answer Reader',
       target: 'viva_mode' as const,
       icon: Scale,
-      iconClass: 'bg-[#F7F0DF] text-[#9A762A] dark:bg-amber-950 dark:text-amber-300',
+      iconClass: 'bg-[#F3FAF7] text-[#31594B]',
     },
   ];
 
@@ -155,28 +155,83 @@ export const LandingPage: React.FC = () => {
           {cards.map(card => {
             const Icon = card.icon;
             return (
-              <article
-                key={card.id}
-                className="group flex min-h-[17.5rem] flex-col rounded-2xl border border-slate-200/90 bg-white p-6 shadow-[0_5px_22px_rgba(15,35,55,0.035)] transition duration-200 hover:-translate-y-1 hover:border-[#C8A64D]/60 hover:shadow-[0_16px_36px_rgba(15,35,55,0.09)] dark:border-slate-800 dark:bg-slate-900 dark:hover:border-[#C8A64D]/50"
-              >
-                <div className="flex items-start justify-between">
-                  <div className={`flex h-12 w-12 items-center justify-center rounded-2xl ${card.iconClass}`}>
-                    <Icon className="h-5 w-5" />
+              <article className={`group relative flex min-h-[370px] flex-col overflow-hidden rounded-[26px] border p-7 shadow-[0_12px_32px_rgba(35,25,35,0.10)] transition-all duration-300 hover:-translate-y-1.5 hover:shadow-[0_22px_42px_rgba(35,25,35,0.16)] ${
+                card.id === "mcq"
+                  ? "border-[#76547A] bg-[#5B365D]"
+                  : card.id === "written"
+                    ? "border-[#D8BFA2] bg-[#F3E5D3]"
+                    : "border-[#B7CEC4] bg-[#DCE9E5]"
+              }`}>
+                <div className={`absolute inset-x-0 top-0 h-1.5 ${
+                  card.id === "mcq" ? "bg-[#D8B8E0]" : card.id === "written" ? "bg-[#B95D42]" : "bg-[#648D7D]"
+                }`} />
+
+                <div className="flex items-center justify-between">
+                  <div className={`flex h-14 w-14 items-center justify-center rounded-2xl border border-white/30 shadow-[0_5px_14px_rgba(0,0,0,0.10)] transition-transform duration-300 group-hover:scale-105 ${
+                    card.id === "mcq"
+                      ? "bg-white/15 text-[#F0D9F4]"
+                      : card.id === "written"
+                        ? "bg-[#E7D1B8] text-[#79513E]"
+                        : "bg-[#C4DCD2] text-[#315D4D]"
+                  }`}>
+                    <Icon className="h-7 w-7" strokeWidth={1.9} />
                   </div>
-                  <span className="font-mono text-xs font-bold tracking-[0.16em] text-slate-300 dark:text-slate-600">{card.number}</span>
+                  <span className={`rounded-full border border-white/30 px-3.5 py-1.5 font-mono text-sm font-extrabold tracking-wider shadow-sm ${
+                    card.id === "mcq"
+                      ? "bg-white/10 text-[#F0D9F4]"
+                      : card.id === "written"
+                        ? "bg-white/65 text-[#79513E]"
+                        : "bg-white/65 text-[#315D4D]"
+                  }`}>
+                    {card.number}
+                  </span>
                 </div>
-                <div className="mt-6 flex-1">
-                  <h3 className="text-lg font-extrabold tracking-tight text-[#102A43] dark:text-white">{card.title}</h3>
-                  <p className="mt-2 min-h-[3.25rem] text-sm leading-6 text-slate-600 dark:text-slate-300">{card.description}</p>
-                  <p className="mt-3 text-[11px] font-bold tracking-wide text-slate-400 dark:text-slate-500">{card.detail}</p>
+
+                <div className="mt-8 flex-1">
+                  <h3 className={`text-[25px] font-extrabold leading-tight tracking-tight ${
+                    card.id === "mcq"
+                      ? "text-white"
+                      : card.id === "written"
+                        ? "text-[#4B3028]"
+                        : "text-[#244B40]"
+                  }`}>
+                    {card.title}
+                  </h3>
+
+                  <p className={`mt-4 min-h-[5rem] text-[17px] font-medium leading-[1.85] ${
+                    card.id === "mcq"
+                      ? "text-[#F2EAF4]"
+                      : card.id === "written"
+                        ? "text-[#654A3D]"
+                        : "text-[#42675D]"
+                  }`}>
+                    {card.description}
+                  </p>
+
+                  <div className={`mt-5 inline-flex items-center rounded-lg px-3 py-2 text-sm font-bold ${
+                    card.id === "mcq"
+                      ? "bg-white/10 text-[#F0D9F4]"
+                      : card.id === "written"
+                        ? "bg-white/65 text-[#79513E]"
+                        : "bg-white/65 text-[#315D4D]"
+                  }`}>
+                    {card.detail}
+                  </div>
                 </div>
+
                 <button
                   type="button"
                   onClick={() => openPreparation(card.target)}
-                  className="mt-6 inline-flex min-h-11 w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-bold text-[#102A43] transition group-hover:border-[#102A43] group-hover:bg-[#102A43] group-hover:text-white dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:group-hover:border-[#D4AF37] dark:group-hover:bg-[#102A43]"
+                  className={`mt-8 inline-flex min-h-13 w-full items-center justify-between rounded-xl border border-white/20 px-5 py-3 text-base font-extrabold shadow-[0_5px_14px_rgba(30,25,30,0.12)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_9px_20px_rgba(30,25,30,0.18)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${
+                    card.id === "mcq"
+                      ? "bg-[#E8D4EC] text-[#4B2850] hover:bg-white focus-visible:ring-[#E8D4EC]"
+                      : card.id === "written"
+                        ? "bg-[#B95D42] text-white hover:bg-[#984630] focus-visible:ring-[#B95D42]"
+                        : "bg-[#355F50] text-white hover:bg-[#264B3E] focus-visible:ring-[#648D7D]"
+                  }`}
                 >
                   <span>{t('প্রবেশ করুন', 'Explore')}</span>
-                  <ArrowRight className="h-4 w-4 text-[#A17D2D] transition group-hover:translate-x-1 group-hover:text-[#E2C477]" />
+                  <ArrowRight className="h-5 w-5 transition-transform group-hover:translate-x-1" />
                 </button>
               </article>
             );
