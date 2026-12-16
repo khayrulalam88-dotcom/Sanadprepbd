@@ -343,9 +343,15 @@ const MainContent: React.FC = () => {
                     'For any help regarding your account, subscription, or exams:'
                   )}
                 </p>
-                <p className="font-bold text-[#102A43] dark:text-[#D4AF37]">
-                  support@sanadprepbd.com
-                </p>
+                <a
+                  href="https://wa.me/8801671819027"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 font-bold text-[#102A43] hover:text-[#16877D] dark:text-[#D4AF37] dark:hover:text-teal-300"
+                  aria-label="WhatsApp support at +880 1671-819027"
+                >
+                  <span>WhatsApp: +880 1671-819027</span>
+                </a>
                 <p>{t('ঢাকা, বাংলাদেশ', 'Dhaka, Bangladesh')}</p>
               </div>
             ) : (

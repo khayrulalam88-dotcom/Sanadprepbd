@@ -5,177 +5,178 @@ import {
   CheckCircle2,
   ClipboardCheck,
   LogIn,
-  PenTool,
+  PenLine,
   Play,
   Scale,
   UserPlus
 } from 'lucide-react';
 
+type PreparationTarget = 'mcq_dashboard' | 'written_dashboard' | 'viva_mode';
+
 export const LandingPage: React.FC = () => {
-  const {
-    language,
-    t,
-    isLoggedIn,
-    setActiveScreen,
-    openAuthModal
-  } = useApp();
+  const { language, t, isLoggedIn, setActiveScreen, openAuthModal } = useApp();
 
-  const handlePrimaryCta = () => {
-    if (isLoggedIn) {
-      setActiveScreen('dashboard');
-    } else {
-      openAuthModal('signup');
-    }
-  };
-
-  const handleSecondaryCta = () => {
-    if (isLoggedIn) {
-      setActiveScreen('mcq_dashboard');
-    } else {
-      openAuthModal('signin');
-    }
-  };
-
-  const handleExploreMode = (target: 'mcq_dashboard' | 'written_dashboard' | 'viva_mode') => {
+  const openPreparation = (target: PreparationTarget) => {
     if (isLoggedIn) {
       setActiveScreen(target);
-    } else {
-      // New visitors must register before entering any preparation module.
-      openAuthModal('signup');
+      return;
     }
+    // Registration is required before entering any student preparation area.
+    openAuthModal('signup');
   };
 
-  const preparationCards = [
+  const cards = [
     {
-      id: 'mcq' as const,
-      target: 'mcq_dashboard' as const,
+      id: 'mcq',
+      number: '01',
       title: 'MCQ Model Test & Practice',
-      descriptionBn: 'মডেল টেস্ট + আইনভিত্তিক MCQ অনুশীলন',
-      descriptionEn: 'Model tests + statutory law-wise MCQ practice',
+      description: language === 'bn'
+        ? 'আইনভিত্তিক MCQ অনুশীলন ও পূর্ণাঙ্গ মডেল টেস্ট।'
+        : 'Law-wise MCQ practice and full-length model tests.',
+      detail: language === 'bn' ? 'অনুশীলন ও পরীক্ষা' : 'Practice & Assessment',
+      target: 'mcq_dashboard' as const,
       icon: ClipboardCheck,
-      accentBg: 'bg-[#102A43]/8 dark:bg-[#102A43]',
-      accentText: 'text-[#102A43] dark:text-[#D4AF37]'
+      iconClass: 'bg-[#102A43] text-[#E2C477]',
     },
     {
-      id: 'written' as const,
-      target: 'written_dashboard' as const,
+      id: 'written',
+      number: '02',
       title: 'Written',
-      descriptionBn: 'লিখিত পরীক্ষার প্রস্তুতি + পাঠ্যসামগ্রী ও লিখিত অনুশীলন',
-      descriptionEn: 'Written exam preparation + study materials and written practice',
-      icon: PenTool,
-      accentBg: 'bg-teal-50 dark:bg-teal-950/60',
-      accentText: 'text-[#0D9488] dark:text-teal-300'
+      description: language === 'bn'
+        ? 'লিখিত প্রস্তুতি, পাঠ্যসামগ্রী ও উত্তর অনুশীলন।'
+        : 'Study materials, structured preparation and answer practice.',
+      detail: language === 'bn' ? 'পড়া ও লিখিত অনুশীলন' : 'Study & Answer Practice',
+      target: 'written_dashboard' as const,
+      icon: PenLine,
+      iconClass: 'bg-[#E8F3F1] text-[#167B73] dark:bg-teal-950 dark:text-teal-300',
     },
     {
-      id: 'viva' as const,
-      target: 'viva_mode' as const,
+      id: 'viva',
+      number: '03',
       title: 'Viva',
-      descriptionBn: 'গুরুত্বপূর্ণ ভাইভা প্রশ্ন + আদর্শ উত্তর ও আইনি রেফারেন্স',
-      descriptionEn: 'Essential viva questions + model answers and statutory references',
+      description: language === 'bn'
+        ? 'গুরুত্বপূর্ণ ভাইভা প্রশ্ন, আদর্শ উত্তর ও আইনি রেফারেন্স।'
+        : 'Important viva questions, model answers and legal references.',
+      detail: language === 'bn' ? 'প্রশ্নোত্তর পাঠ' : 'Question & Answer Reader',
+      target: 'viva_mode' as const,
       icon: Scale,
-      accentBg: 'bg-amber-50 dark:bg-amber-950/50',
-      accentText: 'text-[#B48A1E] dark:text-[#D4AF37]'
-    }
+      iconClass: 'bg-[#F7F0DF] text-[#9A762A] dark:bg-amber-950 dark:text-amber-300',
+    },
   ];
 
   return (
-    <div className="max-w-5xl mx-auto space-y-12 sm:space-y-16 pb-16">
-      {/* 1. Hero Section */}
-      <section className="relative overflow-hidden rounded-3xl bg-[#102A43] text-white border border-[#243B53] px-6 py-12 sm:px-12 sm:py-16 shadow-lg">
-        <div
-          aria-hidden="true"
-          className="absolute -top-28 -right-28 w-80 h-80 rounded-full bg-[#D4AF37]/10 blur-3xl pointer-events-none"
-        />
-        <div
-          aria-hidden="true"
-          className="absolute -bottom-28 -left-24 w-72 h-72 rounded-full bg-[#0D9488]/15 blur-3xl pointer-events-none"
-        />
+    <div className="w-full max-w-6xl mx-auto pb-16 sm:pb-20">
+      <section className="relative isolate overflow-hidden rounded-[1.75rem] sm:rounded-[2rem] bg-[#0D2239] text-white shadow-[0_24px_70px_rgba(13,34,57,0.16)]">
+        <div aria-hidden="true" className="absolute inset-0 -z-10">
+          <div className="absolute -right-24 -top-32 h-96 w-96 rounded-full border border-[#D4AF37]/15" />
+          <div className="absolute -right-10 -top-16 h-64 w-64 rounded-full border border-[#D4AF37]/15" />
+          <div className="absolute -bottom-40 -left-20 h-80 w-80 rounded-full bg-[#0D9488]/10 blur-3xl" />
+          <div className="absolute inset-y-0 right-0 w-1/2 bg-gradient-to-l from-white/[0.035] to-transparent" />
+        </div>
 
-        <div className="relative z-10 max-w-3xl mx-auto text-center space-y-6">
-          <div className="inline-flex items-center justify-center gap-2.5 text-xs sm:text-sm font-extrabold tracking-wide text-[#D4AF37]">
-            <Scale className="w-4 h-4 shrink-0" />
-            <span>সনদ প্রস্তুতি বিডি | SANAD PREP BD</span>
+        <div className="grid items-center gap-10 px-6 py-11 sm:px-10 sm:py-14 lg:grid-cols-[1.25fr_0.75fr] lg:gap-8 lg:px-14 lg:py-[4.5rem]">
+          <div className="max-w-2xl">
+            <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-[#D4AF37]/30 bg-white/[0.06] px-3.5 py-2 text-[11px] font-bold tracking-[0.12em] text-[#E7CD8B] sm:text-xs">
+              <Scale className="h-4 w-4" />
+              <span>সনদ প্রস্তুতি বিডি <span className="mx-1 text-white/35">/</span> SANAD PREP BD</span>
+            </div>
+
+            <h1 className="max-w-[15ch] text-[2.15rem] font-extrabold leading-[1.2] tracking-tight text-white sm:text-5xl lg:text-[3.35rem]">
+              {language === 'bn'
+                ? 'অনুশীলনে দক্ষতা, প্রস্তুতিতে আত্মবিশ্বাস।'
+                : 'Practice with Discipline. Prepare with Confidence.'}
+            </h1>
+
+            <p className="mt-5 max-w-xl text-sm leading-7 text-slate-300 sm:text-base sm:leading-8">
+              {language === 'bn'
+                ? 'বার কাউন্সিল পরীক্ষার প্রস্তুতি হোক পরিকল্পিত, নিয়মিত ও আত্মবিশ্বাসের সঙ্গে।'
+                : 'Prepare for the Bar Council examination with a structured, focused and consistent approach.'}
+            </p>
+
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+              <button
+                type="button"
+                onClick={() => isLoggedIn ? setActiveScreen('dashboard') : openAuthModal('signup')}
+                className="inline-flex min-h-12 items-center justify-center gap-2.5 rounded-xl bg-[#D4AF37] px-6 py-3 text-sm font-extrabold text-[#102A43] shadow-lg shadow-black/10 transition hover:-translate-y-0.5 hover:bg-[#E2C477] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2C477] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0D2239]"
+              >
+                <Play className="h-4 w-4 fill-current" />
+                <span>{isLoggedIn ? t('ড্যাশবোর্ডে প্রবেশ করুন', 'Go to Dashboard') : 'প্রস্তুতি শুরু করুন'}</span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+              {!isLoggedIn && (
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('signin')}
+                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/[0.06] px-6 py-3 text-sm font-bold text-white transition hover:border-white/35 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+                >
+                  <LogIn className="h-4 w-4 text-[#E2C477]" />
+                  শিক্ষার্থী লগইন
+                </button>
+              )}
+            </div>
           </div>
 
-          <h1 className="text-3xl sm:text-5xl font-black tracking-tight text-white leading-[1.2]">
-            {language === 'bn'
-              ? 'অনুশীলনে দক্ষতা, প্রস্তুতিতে আত্মবিশ্বাস।'
-              : 'Practice with Discipline. Prepare with Confidence.'}
-          </h1>
-
-          <p className="text-sm sm:text-lg text-slate-200 max-w-2xl mx-auto leading-relaxed">
-            {language === 'bn'
-              ? 'বার কাউন্সিল পরীক্ষার পূর্ণাঙ্গ প্রস্তুতি নিন একটি গোছানো প্ল্যাটফর্মে।'
-              : 'Take complete Bar Council exam preparation on one structured, reliable platform.'}
-          </p>
-
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-3.5 pt-2">
-            <button
-              type="button"
-              onClick={handlePrimaryCta}
-              className="w-full sm:w-auto min-h-[48px] px-7 py-3 rounded-xl bg-[#D4AF37] hover:bg-[#c19b2a] text-[#102A43] font-black text-sm sm:text-base transition shadow-sm flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Play className="w-4 h-4 fill-current shrink-0" />
-              <span>{isLoggedIn ? t('ড্যাশবোর্ডে প্রবেশ করুন', 'Go to Dashboard') : 'অনুশীলন শুরু করুন'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleSecondaryCta}
-              className="w-full sm:w-auto min-h-[48px] px-7 py-3 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold text-sm sm:text-base border border-white/25 transition flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <LogIn className="w-4 h-4 text-[#D4AF37] shrink-0" />
-              <span>{isLoggedIn ? t('MCQ প্রস্তুতি', 'Open MCQ Hub') : 'শিক্ষার্থী লগইন'}</span>
-            </button>
+          <div className="hidden lg:flex lg:justify-end">
+            <div className="relative flex h-[19rem] w-[19rem] items-center justify-center rounded-full border border-[#D4AF37]/20 bg-white/[0.025]">
+              <div className="absolute inset-5 rounded-full border border-white/10" />
+              <div className="absolute inset-10 rounded-full border border-[#D4AF37]/20" />
+              <div className="relative flex h-40 w-40 items-center justify-center rounded-[2rem] border border-[#D4AF37]/30 bg-gradient-to-br from-white/10 to-white/[0.025] shadow-2xl shadow-black/20">
+                <Scale className="h-[4.5rem] w-[4.5rem] stroke-[1.15] text-[#E2C477]" />
+              </div>
+              <div className="absolute bottom-7 left-0 rounded-xl border border-white/10 bg-[#17334F]/90 px-4 py-2.5 shadow-xl backdrop-blur">
+                <p className="text-[10px] font-semibold tracking-[0.16em] text-slate-400">BAR COUNCIL</p>
+                <p className="mt-0.5 text-sm font-bold text-white">Exam Preparation</p>
+              </div>
+              <div className="absolute right-0 top-9 rounded-full border border-[#D4AF37]/30 bg-[#17334F] p-3 text-[#E2C477]">
+                <CheckCircle2 className="h-5 w-5" />
+              </div>
+            </div>
           </div>
         </div>
+        <div className="h-1 w-full bg-gradient-to-r from-transparent via-[#D4AF37]/80 to-transparent" />
       </section>
 
-      {/* 2. Three Main Preparation Cards */}
-      <section aria-labelledby="prep-modes-heading" className="space-y-6">
-        <div className="text-center space-y-1.5">
-          <h2
-            id="prep-modes-heading"
-            className="text-xl sm:text-2xl font-black text-[#102A43] dark:text-white tracking-tight"
-          >
-            {t('প্রস্তুতির তিনটি ধাপ', 'Three Pillars of Preparation')}
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">
-            {t('আপনার প্রয়োজনীয় অনুশীলন মাধ্যম বেছে নিন', 'Select a preparation mode to begin')}
+      <section aria-labelledby="prep-modes-heading" className="mt-14 sm:mt-[4.5rem]">
+        <div className="mb-7 flex flex-col gap-2 sm:mb-8 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="mb-2 text-[11px] font-extrabold tracking-[0.18em] text-[#A17D2D] dark:text-[#D4AF37]">
+              YOUR PREPARATION
+            </p>
+            <h2 id="prep-modes-heading" className="text-2xl font-extrabold tracking-tight text-[#102A43] dark:text-white sm:text-[1.8rem]">
+              {t('প্রস্তুতির তিনটি ধাপ', 'Three Pillars of Preparation')}
+            </h2>
+          </div>
+          <p className="max-w-md text-sm leading-6 text-slate-500 dark:text-slate-400 sm:text-right">
+            {t('আপনার প্রয়োজন অনুযায়ী প্রস্তুতির বিভাগ বেছে নিন।', 'Choose the preparation area that matches your next step.')}
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-          {preparationCards.map(card => {
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3 md:gap-5">
+          {cards.map(card => {
             const Icon = card.icon;
             return (
               <article
                 key={card.id}
-                className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 flex flex-col justify-between gap-6 transition hover:border-[#0D9488] dark:hover:border-teal-500 shadow-xs"
+                className="group flex min-h-[17.5rem] flex-col rounded-2xl border border-slate-200/90 bg-white p-6 shadow-[0_5px_22px_rgba(15,35,55,0.035)] transition duration-200 hover:-translate-y-1 hover:border-[#C8A64D]/60 hover:shadow-[0_16px_36px_rgba(15,35,55,0.09)] dark:border-slate-800 dark:bg-slate-900 dark:hover:border-[#C8A64D]/50"
               >
-                <div className="space-y-4">
-                  <div
-                    className={`w-12 h-12 rounded-xl ${card.accentBg} ${card.accentText} flex items-center justify-center border border-slate-200/70 dark:border-slate-700/70`}
-                  >
-                    <Icon className="w-6 h-6" />
+                <div className="flex items-start justify-between">
+                  <div className={`flex h-12 w-12 items-center justify-center rounded-2xl ${card.iconClass}`}>
+                    <Icon className="h-5 w-5" />
                   </div>
-                  <div className="space-y-2">
-                    <h3 className="text-lg font-black text-[#102A43] dark:text-white tracking-tight">
-                      {card.title}
-                    </h3>
-                    <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                      {language === 'bn' ? card.descriptionBn : card.descriptionEn}
-                    </p>
-                  </div>
+                  <span className="font-mono text-xs font-bold tracking-[0.16em] text-slate-300 dark:text-slate-600">{card.number}</span>
                 </div>
-
+                <div className="mt-6 flex-1">
+                  <h3 className="text-lg font-extrabold tracking-tight text-[#102A43] dark:text-white">{card.title}</h3>
+                  <p className="mt-2 min-h-[3.25rem] text-sm leading-6 text-slate-600 dark:text-slate-300">{card.description}</p>
+                  <p className="mt-3 text-[11px] font-bold tracking-wide text-slate-400 dark:text-slate-500">{card.detail}</p>
+                </div>
                 <button
                   type="button"
-                  onClick={() => handleExploreMode(card.target)}
-                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#102A43] hover:bg-[#1b3c5d] text-white font-bold text-xs sm:text-sm transition flex items-center justify-between cursor-pointer"
+                  onClick={() => openPreparation(card.target)}
+                  className="mt-6 inline-flex min-h-11 w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-bold text-[#102A43] transition group-hover:border-[#102A43] group-hover:bg-[#102A43] group-hover:text-white dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:group-hover:border-[#D4AF37] dark:group-hover:bg-[#102A43]"
                 >
-                  <span>{t('এক্সপ্লোর করুন', 'Explore')}</span>
-                  <ArrowRight className="w-4 h-4 text-[#D4AF37]" />
+                  <span>{t('প্রবেশ করুন', 'Explore')}</span>
+                  <ArrowRight className="h-4 w-4 text-[#A17D2D] transition group-hover:translate-x-1 group-hover:text-[#E2C477]" />
                 </button>
               </article>
             );
@@ -183,33 +184,35 @@ export const LandingPage: React.FC = () => {
         </div>
       </section>
 
-      {/* 3. Small Clean Free Access Section */}
-      <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-xs">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="space-y-3">
-            <h2 className="text-lg sm:text-xl font-black text-[#102A43] dark:text-white">
+      <section className="mt-8 overflow-hidden rounded-2xl border border-[#D8C58E]/50 bg-[#FBF9F2] dark:border-slate-700 dark:bg-slate-900">
+        <div className="grid gap-6 p-6 sm:p-8 md:grid-cols-[1fr_auto] md:items-center">
+          <div>
+            <div className="flex items-center gap-2 text-[#8A6A25] dark:text-[#D4AF37]">
+              <CheckCircle2 className="h-4 w-4" />
+              <p className="text-[11px] font-extrabold tracking-[0.15em]">START WITH FREE ACCESS</p>
+            </div>
+            <h2 className="mt-2 text-lg font-extrabold text-[#102A43] dark:text-white sm:text-xl">
               নিবন্ধন করেই বিনামূল্যে প্রস্তুতি শুরু করুন।
             </h2>
-            <ul className="space-y-2 text-sm text-slate-700 dark:text-slate-300">
-              <li className="flex items-center gap-2.5">
-                <CheckCircle2 className="w-4 h-4 text-[#0D9488] dark:text-teal-400 shrink-0" />
-                <span>৩টি সম্পূর্ণ ফ্রি Model Test।</span>
-              </li>
-              <li className="flex items-center gap-2.5">
-                <CheckCircle2 className="w-4 h-4 text-[#0D9488] dark:text-teal-400 shrink-0" />
-                <span>CPC ও SRA – এই দুটি বিষয়ে স্থায়ী ফ্রি প্রস্তুতি।</span>
-              </li>
-            </ul>
+            <div className="mt-4 flex flex-col gap-2.5 text-sm text-slate-700 dark:text-slate-300 sm:flex-row sm:gap-7">
+              <p className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-[#16877D]" />
+                ৩টি সম্পূর্ণ ফ্রি Model Test
+              </p>
+              <p className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-[#16877D]" />
+                CPC ও SRA বিষয়ে স্থায়ী ফ্রি প্রস্তুতি
+              </p>
+            </div>
           </div>
-
           {!isLoggedIn && (
             <button
               type="button"
               onClick={() => openAuthModal('signup')}
-              className="w-full md:w-auto min-h-[44px] px-6 py-3 rounded-xl bg-[#0D9488] hover:bg-[#0f766e] text-white font-bold text-sm transition flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#102A43] px-6 py-3 text-sm font-extrabold text-white transition hover:bg-[#183B5C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] focus-visible:ring-offset-2 dark:bg-[#D4AF37] dark:text-[#102A43] dark:hover:bg-[#E2C477]"
             >
-              <UserPlus className="w-4 h-4 shrink-0" />
-              <span>{t('ফ্রি নিবন্ধন করুন', 'Register Free')}</span>
+              <UserPlus className="h-4 w-4" />
+              {t('ফ্রি নিবন্ধন করুন', 'Register Free')}
             </button>
           )}
         </div>
