@@ -1,47 +1,18 @@
 import React from 'react';
 import {
   Award,
-  Bell,
-  BookMarked,
-  BookOpen,
-  CheckCircle2,
   ClipboardCheck,
-  Crown,
-  FileText,
   Heart,
-  History,
-  Layers,
   LayoutDashboard,
-  Library,
   PenTool,
-  Scale,
-  Settings,
   ShieldAlert,
-  TrendingUp,
-  Trophy,
-  User,
   X
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import type { AppScreen } from '../types';
 
 interface PortalSidebarProps {
   mobileDrawerOpen: boolean;
   onCloseMobileDrawer: () => void;
-}
-
-interface NavGroup {
-  id: string;
-  titleBn: string;
-  titleEn: string;
-  items: Array<{
-    screen: AppScreen;
-    labelBn: string;
-    labelEn: string;
-    icon: React.ComponentType<{ className?: string }>;
-    matchScreens?: AppScreen[];
-    badge?: number | string;
-  }>;
 }
 
 export const PortalSidebar: React.FC<PortalSidebarProps> = ({
@@ -54,336 +25,135 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
     activeScreen,
     setActiveScreen,
     isVerifiedAdmin,
-    unreadNoticeCount,
     favourites,
-    profileAggregate,
-    syllabusProgress,
     packageAccess,
     trialModelTestStatus
   } = useApp();
 
-  const studentId = profileAggregate?.studentId || currentUser.studentId;
-  const overallPct = syllabusProgress?.overallPercentage ?? 0;
-
-  const navGroups: NavGroup[] = [
-    {
-      id: 'core',
-      titleBn: 'মূল পোর্টাল',
-      titleEn: 'Core Portal',
-      items: [
-        {
-          screen: 'dashboard',
-          labelBn: 'ড্যাশবোর্ড',
-          labelEn: 'Dashboard',
-          icon: LayoutDashboard
-        },
-        {
-          screen: 'mcq_dashboard',
-          labelBn: 'MCQ হাব',
-          labelEn: 'MCQ Hub',
-          icon: ClipboardCheck
-        },
-        {
-          screen: 'written_dashboard',
-          labelBn: 'Written হাব',
-          labelEn: 'Written Hub',
-          icon: PenTool
-        },
-        {
-          screen: 'viva_mode',
-          labelBn: 'Viva (Read-Only)',
-          labelEn: 'Viva (Read-Only)',
-          icon: Award
-        },
-        {
-          screen: 'profile',
-          labelBn: 'স্টুডেন্ট প্রোফাইল',
-          labelEn: 'Student Profile',
-          icon: User
-        },
-        {
-          screen: 'syllabus_progress',
-          labelBn: 'সিলেবাস প্রোগ্রেস',
-          labelEn: 'Syllabus Progress',
-          icon: TrendingUp,
-          badge: syllabusProgress ? `${overallPct}%` : undefined
-        }
-      ]
-    },
-    {
-      id: 'study',
-      titleBn: 'অধ্যয়ন ও অনুশীলন',
-      titleEn: 'Study & Practice',
-      items: [
-        {
-          screen: 'study_materials',
-          labelBn: 'স্টাডি ম্যাটেরিয়াল',
-          labelEn: 'Study Materials',
-          icon: Library
-        },
-        {
-          screen: 'subjects',
-          labelBn: 'বিষয়ভিত্তিক অনুশীলন',
-          labelEn: 'Subject Practice',
-          icon: Layers,
-          matchScreens: ['subjects', 'practice']
-        },
-        {
-          screen: 'previous_year_practice',
-          labelBn: 'বিগত বছরের প্রশ্ন',
-          labelEn: 'Previous Year Qs',
-          icon: BookOpen
-        },
-        {
-          screen: 'written_mode',
-          labelBn: 'লিখিত অনুশীলন',
-          labelEn: 'Written Mode',
-          icon: FileText
-        },
-        {
-          screen: 'viva_mode',
-          labelBn: 'ভাইভা প্রশ্নোত্তর',
-          labelEn: 'Viva Q&A Reader',
-          icon: Award
-        },
-        {
-          screen: 'drafting',
-          labelBn: 'ড্রাফটিং টেমপ্লেট',
-          labelEn: 'Drafting Guides',
-          icon: PenTool
-        },
-        {
-          screen: 'problem_solution',
-          labelBn: 'প্রবলেম সলিউশন',
-          labelEn: 'Problem Solutions',
-          icon: Scale
-        }
-      ]
-    },
-    {
-      id: 'exams',
-      titleBn: 'পরীক্ষা ও মেধা তালিকা',
-      titleEn: 'Exams & Merit',
-      items: [
-        {
-          screen: 'tests',
-          labelBn: 'পূর্ণাঙ্গ মডেল টেস্ট',
-          labelEn: 'Model Tests',
-          icon: ClipboardCheck,
-          matchScreens: ['tests', 'exam']
-        },
-        {
-          screen: 'history',
-          labelBn: 'পরীক্ষার ইতিহাস',
-          labelEn: 'Exam History',
-          icon: History,
-          matchScreens: ['history', 'result']
-        },
-        {
-          screen: 'favourites',
-          labelBn: 'প্রিয় প্রশ্নসমূহ',
-          labelEn: 'Favourites',
-          icon: Heart,
-          badge: favourites.length > 0 ? favourites.length : undefined
-        },
-        {
-          screen: 'leaderboard',
-          labelBn: 'মেধা তালিকা',
-          labelEn: 'Leaderboard',
-          icon: Trophy
-        }
-      ]
-    },
-    {
-      id: 'account',
-      titleBn: 'পাস, নোটিশ ও সেটিংস',
-      titleEn: 'Account & Info',
-      items: [
-        {
-          screen: 'subscription',
-          labelBn: 'সাবস্ক্রিপশন পাস',
-          labelEn: 'Subscription Plans',
-          icon: Crown
-        },
-        {
-          screen: 'notices',
-          labelBn: 'নোটিশ বোর্ড',
-          labelEn: 'Notices',
-          icon: Bell,
-          badge: unreadNoticeCount > 0 ? unreadNoticeCount : undefined
-        },
-        {
-          screen: 'settings',
-          labelBn: 'সেটিংস ও সহায়তা',
-          labelEn: 'Settings & Help',
-          icon: Settings
-        }
-      ]
-    }
+  const items = [
+    { screen: 'dashboard' as const, labelBn: 'ড্যাশবোর্ড', labelEn: 'Dashboard', icon: LayoutDashboard },
+    { screen: 'mcq_dashboard' as const, labelBn: 'MCQ', labelEn: 'MCQ', icon: ClipboardCheck },
+    { screen: 'written_dashboard' as const, labelBn: 'লিখিত', labelEn: 'Written', icon: PenTool },
+    { screen: 'viva_mode' as const, labelBn: 'ভাইভা', labelEn: 'Viva', icon: Award },
+    { screen: 'favourites' as const, labelBn: 'প্রিয়', labelEn: 'Saved', icon: Heart, badge: favourites.length || undefined },
   ];
 
-  const handleSelectScreen = (screen: AppScreen) => {
-    setActiveScreen(screen);
-    onCloseMobileDrawer();
-  };
-
-  const renderSidebarBody = (isMobile: boolean) => (
-    <div className="flex flex-col h-full">
-      {/* Compact Institutional Candidate Identity Card */}
-      <div className="p-4 border-b border-slate-200 dark:border-slate-800 bg-[#102A43] text-white">
-        <div className="flex items-center justify-between gap-2">
+  const renderBody = (isMobile: boolean) => (
+    <div className="flex h-full flex-col">
+      <div className="border-b border-white/10 bg-[#0D2239] p-4 text-white">
+        <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-[#D4AF37]">
-              {t('স্টুডেন্ট পোর্টাল', 'Student Portal')}
+            <p className="text-[10px] font-extrabold tracking-[0.16em] text-[#E2C477]">
+              {t('স্টুডেন্ট পোর্টাল', 'STUDENT PORTAL')}
             </p>
-            <p className="text-sm font-black truncate mt-0.5">{currentUser.name || t('শিক্ষার্থী', 'Student')}</p>
-            {studentId && (
-              <p className="text-[11px] font-mono tabular-nums text-slate-300 mt-0.5">{studentId}</p>
+            <p className="mt-1 truncate text-sm font-extrabold">{currentUser.name || t('শিক্ষার্থী', 'Student')}</p>
+            {currentUser.studentId && (
+              <p className="mt-0.5 font-mono text-[10px] text-slate-300">{currentUser.studentId}</p>
             )}
           </div>
           {isMobile && (
             <button
               type="button"
               onClick={onCloseMobileDrawer}
-              className="p-2 min-w-[40px] min-h-[40px] rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer shrink-0"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/10 text-white transition hover:bg-white/20"
               aria-label={t('মেনু বন্ধ করুন', 'Close menu')}
             >
-              <X className="w-5 h-5" />
+              <X className="h-4 w-4" />
             </button>
           )}
         </div>
-
-        <div className="mt-3 pt-2.5 border-t border-white/10 flex items-center justify-between gap-2 text-[11px]">
-          <span className="font-semibold text-slate-200 truncate">
+        <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/10 pt-3 text-[10px]">
+          <span className="truncate font-semibold text-slate-200">
             {packageAccess.accessSource === 'paid'
-              ? t('প্রো পাস সক্রিয়', 'Pro Pass Active')
+              ? t('পেইড পাস সক্রিয়', 'Paid Pass Active')
               : packageAccess.isComplimentaryAccess
                 ? t('অ্যাডমিন প্রদত্ত পাস', 'Complimentary Pass')
-                : t('ফ্রি অ্যাকাউন্ট (CPC ও SRA)', 'Free Account (CPC & SRA)')}
+                : t('ফ্রি অ্যাকাউন্ট · CPC ও SRA', 'Free Account · CPC & SRA')}
           </span>
-          {packageAccess.isTrialAccess && trialModelTestStatus && (
-            <span className="font-mono tabular-nums font-bold text-[#D4AF37] shrink-0">
-              {t('ফ্রি মক:', 'Free Mocks:')} {trialModelTestStatus.attemptsUsed}/{trialModelTestStatus.maxAttempts}
-            </span>
-          )}
-          {!packageAccess.isTrialAccess && syllabusProgress && (
-            <span className="font-mono tabular-nums font-bold text-[#D4AF37] shrink-0">
-              {overallPct}%
+          {trialModelTestStatus && (
+            <span className="shrink-0 font-mono font-bold text-[#E2C477]">
+              {trialModelTestStatus.attemptsUsed}/{trialModelTestStatus.maxAttempts}
             </span>
           )}
         </div>
       </div>
 
-      {/* Scrollable Navigation Groups */}
-      <nav
-        aria-label={t('পোর্টাল নেভিগেশন', 'Portal Navigation')}
-        className="flex-1 overflow-y-auto p-3 space-y-5"
-      >
-        {isVerifiedAdmin && (
-          <div className="space-y-1">
-            <p className="px-2.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-700 dark:text-[#D4AF37]">
-              {t('মালিকানাধীন কন্ট্রোল', 'Owner Administration')}
-            </p>
+      <nav aria-label={t('পোর্টাল নেভিগেশন', 'Portal Navigation')} className="flex-1 space-y-1 p-3">
+        <p className="px-3 pb-2 pt-1 text-[10px] font-extrabold tracking-[0.15em] text-slate-400">
+          {t('প্রস্তুতির বিভাগ', 'PREPARATION')}
+        </p>
+        {items.map(item => {
+          const Icon = item.icon;
+          const isActive = activeScreen === item.screen ||
+            (item.screen === 'mcq_dashboard' && ['subjects', 'practice', 'previous_year_practice', 'tests', 'exam', 'history', 'result'].includes(activeScreen)) ||
+            (item.screen === 'written_dashboard' && ['study_materials', 'drafting', 'problem_solution', 'written_mode', 'syllabus_progress'].includes(activeScreen));
+          return (
             <button
+              key={item.screen}
               type="button"
-              onClick={() => handleSelectScreen('admin')}
-              className={`w-full min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between gap-2 transition cursor-pointer ${
-                activeScreen === 'admin'
-                  ? 'bg-[#102A43] text-[#D4AF37] border border-[#D4AF37]'
-                  : 'bg-amber-50 dark:bg-amber-950/30 text-[#102A43] dark:text-[#D4AF37] border border-amber-200 dark:border-[#D4AF37]/30 hover:bg-amber-100'
-              }`}
+              onClick={() => {
+                setActiveScreen(item.screen);
+                onCloseMobileDrawer();
+              }}
+              aria-current={isActive ? 'page' : undefined}
+              className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-bold transition ${isActive
+                ? 'bg-[#0D2239] text-[#E2C477] shadow-sm'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-[#102A43] dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'}`}
             >
-              <span className="flex items-center gap-2.5 min-w-0">
-                <ShieldAlert className="w-4 h-4 shrink-0 text-[#D4AF37]" />
-                <span className="truncate">{t('অ্যাডমিন প্যানেল', 'Admin Panel')}</span>
+              <span className="flex min-w-0 items-center gap-3">
+                <Icon className={`h-[18px] w-[18px] shrink-0 ${isActive ? 'text-[#E2C477]' : 'text-slate-400'}`} />
+                <span className="truncate">{t(item.labelBn, item.labelEn)}</span>
               </span>
+              {item.badge !== undefined && (
+                <span className={`font-mono text-[11px] ${isActive ? 'text-[#E2C477]' : 'text-slate-400'}`}>{item.badge}</span>
+              )}
             </button>
-          </div>
-        )}
-
-        {navGroups.map(group => (
-          <div key={group.id} className="space-y-1">
-            <p className="px-2.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-              {t(group.titleBn, group.titleEn)}
-            </p>
-            <div className="space-y-0.5">
-              {group.items.map(item => {
-                const Icon = item.icon;
-                const isActive = item.matchScreens
-                  ? item.matchScreens.includes(activeScreen)
-                  : activeScreen === item.screen;
-
-                return (
-                  <button
-                    key={item.screen}
-                    type="button"
-                    onClick={() => handleSelectScreen(item.screen)}
-                    aria-current={isActive ? 'page' : undefined}
-                    className={`w-full min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between gap-2 transition cursor-pointer ${
-                      isActive
-                        ? 'bg-[#102A43] text-[#D4AF37] shadow-xs'
-                        : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <Icon
-                        className={`w-4 h-4 shrink-0 ${
-                          isActive ? 'text-[#D4AF37]' : 'text-slate-500 dark:text-slate-400'
-                        }`}
-                      />
-                      <span className="truncate">{t(item.labelBn, item.labelEn)}</span>
-                    </span>
-                    {item.badge !== undefined && (
-                      <span
-                        className={`text-[11px] font-mono tabular-nums font-bold shrink-0 ${
-                          isActive ? 'text-[#D4AF37]' : 'text-slate-500 dark:text-slate-400'
-                        }`}
-                      >
-                        {item.badge}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </nav>
 
-      {/* Footer Note */}
-      <div className="p-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-between">
-        <span className="inline-flex items-center gap-1.5 font-semibold">
-          <BookMarked className="w-3.5 h-3.5 text-[#0D9488]" />
-          <span>{t('৭টি মূল আইন', '7 Core Acts')}</span>
-        </span>
-        <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold">
-          <CheckCircle2 className="w-3.5 h-3.5" />
-          <span>{t('নিরাপদ', 'Verified')}</span>
-        </span>
+      {isVerifiedAdmin && (
+        <div className="border-t border-slate-200 p-3 dark:border-slate-800">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveScreen('admin');
+              onCloseMobileDrawer();
+            }}
+            className={`flex min-h-11 w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-sm font-bold transition ${activeScreen === 'admin'
+              ? 'border-[#D4AF37] bg-[#0D2239] text-[#E2C477]'
+              : 'border-amber-200 bg-amber-50 text-[#765817] hover:bg-amber-100 dark:border-amber-900 dark:bg-amber-950/30 dark:text-[#E2C477]'}`}
+          >
+            <ShieldAlert className="h-[18px] w-[18px]" />
+            {t('অ্যাডমিন প্যানেল', 'Admin Panel')}
+          </button>
+        </div>
+      )}
+      <div className="border-t border-slate-200 px-4 py-3 text-[10px] font-semibold tracking-wide text-slate-400 dark:border-slate-800">
+        SANAD PREP BD
       </div>
     </div>
   );
 
   return (
     <>
-      {/* Persistent Desktop Sidebar */}
-      <aside className="hidden lg:flex w-64 shrink-0 flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl overflow-hidden shadow-xs sticky top-24 max-h-[calc(100vh-7rem)]">
-        {renderSidebarBody(false)}
+      <aside className="sticky top-24 hidden max-h-[calc(100vh-7rem)] w-60 shrink-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_5px_24px_rgba(15,35,55,0.04)] dark:border-slate-800 dark:bg-slate-900 lg:flex">
+        {renderBody(false)}
       </aside>
-
-      {/* Mobile & Tablet Slide-Over Portal Drawer */}
       {mobileDrawerOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 flex">
-          <div
-            className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs"
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <button
+            type="button"
+            aria-label={t('মেনু বন্ধ করুন', 'Close menu')}
             onClick={onCloseMobileDrawer}
+            className="fixed inset-0 bg-slate-950/60 backdrop-blur-[2px]"
           />
           <aside
             role="dialog"
             aria-label={t('স্টুডেন্ট পোর্টাল মেনু', 'Student Portal Menu')}
-            className="relative z-10 w-72 max-w-[85vw] h-full bg-white dark:bg-slate-900 shadow-2xl border-r border-slate-200 dark:border-slate-800 flex flex-col"
+            className="relative z-10 flex h-full w-72 max-w-[86vw] flex-col border-r border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
           >
-            {renderSidebarBody(true)}
+            {renderBody(true)}
           </aside>
         </div>
       )}
