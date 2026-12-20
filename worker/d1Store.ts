@@ -1186,6 +1186,12 @@ export async function markExamAttemptTimedOutD1(
 export async function expireOverdueExamAttemptsD1(db: D1Database, nowMs = Date.now()): Promise<number> {
   await ensureDesignatedModelTestLocksTableD1(db);
   await ensureTrialModelTestTablesD1(db);
+  await db
+    .prepare(
+      `CREATE INDEX IF NOT EXISTS idx_exam_attempts_status_deadline
+       ON edge_exam_attempts (status, deadline_time)`
+    )
+    .run();
   const nowIso = new Date(nowMs).toISOString();
   const cutoffIso = new Date(nowMs - 15_000).toISOString();
   const rows = await db
