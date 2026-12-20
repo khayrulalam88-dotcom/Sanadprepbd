@@ -979,9 +979,8 @@ describe('Sanad Prep BD — Three Fixed Designated Model Tests & Atomic 1-Attemp
     assert.ok(start3Body.attempt?.id);
 
     // H. Scheduled expiry also closes abandoned attempts without waiting for a student request.
-    virtualNowMs += 70 * 60_000;
     const { expireOverdueExamAttemptsD1 } = await import('../worker/d1Store.ts');
-    const cronExpiredCount = await expireOverdueExamAttemptsD1(db, virtualNowMs);
+    const cronExpiredCount = await expireOverdueExamAttemptsD1(db, virtualNowMs + 70 * 60_000);
     assert.equal(cronExpiredCount, 1);
     const cronExpiredAttempt = await db
       .prepare('SELECT status FROM edge_exam_attempts WHERE id = ?')
