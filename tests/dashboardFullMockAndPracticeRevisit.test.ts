@@ -541,9 +541,10 @@ describe('Dashboard Full Mock Selection & Practice Revisit Regression Tests', ()
       path.resolve(process.cwd(), 'src/components/FullMockExamsView.tsx'),
       'utf-8'
     );
-    assert.ok(dashboardSrc.includes("setActiveScreen('mcq_dashboard')"));
-    assert.ok(dashboardSrc.includes("setActiveScreen('written_dashboard')"));
-    assert.ok(dashboardSrc.includes("setActiveScreen('viva_mode')"));
+    assert.ok(dashboardSrc.includes("target: 'mcq_dashboard' as const"));
+    assert.ok(dashboardSrc.includes("target: 'written_dashboard' as const"));
+    assert.ok(dashboardSrc.includes("target: 'viva_mode' as const"));
+    assert.ok(dashboardSrc.includes('onClick={() => setActiveScreen(card.target)}'));
     assert.equal(dashboardSrc.includes('Free Demo'), false);
     assert.equal(dashboardSrc.includes('ফ্রি ডেমো'), false);
     assert.equal(mcqDashboardSrc.includes('startExam(visibleMockExams[0].id)'), false);

@@ -1170,8 +1170,8 @@ describe('Sanad Prep BD — Permanent Free CPC/SRA Access, Three Free Model Test
     const landingSrc = fs.readFileSync(path.resolve('src/components/LandingPage.tsx'), 'utf-8');
     assert.ok(landingSrc.includes('অনুশীলনে দক্ষতা, প্রস্তুতিতে আত্মবিশ্বাস।'));
     assert.ok(landingSrc.includes('নিবন্ধন করেই বিনামূল্যে প্রস্তুতি শুরু করুন।'));
-    assert.ok(landingSrc.includes('৩টি সম্পূর্ণ ফ্রি Model Test।'));
-    assert.ok(landingSrc.includes('CPC ও SRA – এই দুটি বিষয়ে স্থায়ী ফ্রি প্রস্তুতি।'));
+    assert.ok(landingSrc.includes('৩টি সম্পূর্ণ ফ্রি Model Test'));
+    assert.ok(landingSrc.includes('CPC ও SRA বিষয়ে স্থায়ী ফ্রি প্রস্তুতি'));
 
     const dashSrc = fs.readFileSync(path.resolve('src/components/Dashboard.tsx'), 'utf-8');
     assert.ok(dashSrc.includes("'mcq_dashboard'") && dashSrc.includes("'written_dashboard'") && dashSrc.includes("'viva_mode'"));
