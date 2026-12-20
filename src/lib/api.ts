@@ -759,6 +759,12 @@ export async function apiAdminFetchDashboardStats() {
   });
 }
 
+export async function apiAdminFetchExamResults() {
+  return apiRequest<{ results: ExamResult[] }>('/api/admin/exam-results', {
+    requireAuth: true
+  });
+}
+
 export async function apiAdminFetchAuditLogs() {
   return apiRequest<{ auditLogs: AuditLog[] }>('/api/admin/audit-logs', {
     requireAuth: true
@@ -949,6 +955,20 @@ export async function apiAdminSearchStudents(query = '', limit = 50) {
     `/api/admin/students/search${qs}`,
     { requireAuth: true }
   );
+}
+
+export async function apiAdminVerifyStudentEmail(userId: string) {
+  return apiRequest<{
+    success: boolean;
+    emailVerified: true;
+    uid: string;
+    email: string;
+    alreadyVerified: boolean;
+  }>('/api/admin/students/verify-email', {
+    method: 'POST',
+    body: { userId },
+    requireAuth: true
+  });
 }
 
 export async function apiAdminFetchComplimentaryAccess(userId?: string) {

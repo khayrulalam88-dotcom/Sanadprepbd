@@ -72,6 +72,7 @@ export interface ContentExpressDeps {
   authenticateSession: (req: Request, res: Response, next: NextFunction) => void;
   requireOwnerAdmin: (req: Request, res: Response, next: NextFunction) => void;
   resolveOptionalPackageAccess?: (req: Request) => Promise<PackageAccessProfile | null>;
+  resolveRequiredPackageAccess?: (req: Request) => Promise<PackageAccessProfile>;
   sendRouteError: (
     res: Response,
     routeLabel: string,
@@ -181,6 +182,7 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
     authenticateSession,
     requireOwnerAdmin,
     resolveOptionalPackageAccess,
+    resolveRequiredPackageAccess,
     sendRouteError
   } = deps;
 
@@ -480,14 +482,15 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
   // ---------------------------------------------------------
   // 3. DRAFTING & PROBLEM SOLUTION PUBLIC/STUDENT APIS
   // ---------------------------------------------------------
-  app.get('/api/drafting', async (req, res) => {
+  app.get('/api/drafting', requireFirebaseAuth, authenticateSession, async (req: AuthedReq, res) => {
     try {
       const useFs = useFirestore();
       const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
       const subjectId = typeof req.query.subjectId === 'string' ? req.query.subjectId.trim() : '';
       const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
-      const optionalAccess = resolveOptionalPackageAccess ? await resolveOptionalPackageAccess(req) : null;
-      if (optionalAccess?.isTrialAccess && subjectId && subjectId !== 'all' && !isSubjectAccessible(optionalAccess, subjectId)) {
+      if (!resolveRequiredPackageAccess) throw new Error('PACKAGE_ACCESS_RESOLVER_UNAVAILABLE');
+      const requiredAccess = await resolveRequiredPackageAccess(req);
+      if (requiredAccess.accessLevel === 'free' && subjectId && subjectId !== 'all' && !isSubjectAccessible(requiredAccess, subjectId)) {
         return res.status(403).json({
           error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
           message: getSubjectAccessDenialMessage(subjectId, 'bn', true)
@@ -496,8 +499,8 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
       let items = (
         await listCollectionDocs<DraftingItem>('draftingItems', mirror.draftingItems, db, useFs)
       ).filter(d => !d.isDeleted && d.published);
-      if (optionalAccess?.isTrialAccess) {
-        items = items.filter(d => isSubjectAccessible(optionalAccess, resolveEffectiveSubjectAndCategory(d).subjectId));
+      if (requiredAccess.accessLevel === 'free') {
+        items = items.filter(d => isSubjectAccessible(requiredAccess, resolveEffectiveSubjectAndCategory(d).subjectId));
       }
       if (subjectId && subjectId !== 'all') {
         items = items.filter(d => resolveEffectiveSubjectAndCategory(d).subjectId === subjectId);
@@ -521,7 +524,7 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
     }
   });
 
-  app.get('/api/problem-solutions', async (req, res) => {
+  app.get('/api/problem-solutions', requireFirebaseAuth, authenticateSession, async (req: AuthedReq, res) => {
     try {
       const useFs = useFirestore();
       const subjectFilter =
@@ -531,8 +534,9 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
           ? req.query.subjectId.trim()
           : '';
       const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
-      const optionalAccess = resolveOptionalPackageAccess ? await resolveOptionalPackageAccess(req) : null;
-      if (optionalAccess?.isTrialAccess && subjectFilter && subjectFilter !== 'all' && !isSubjectAccessible(optionalAccess, subjectFilter)) {
+      if (!resolveRequiredPackageAccess) throw new Error('PACKAGE_ACCESS_RESOLVER_UNAVAILABLE');
+      const requiredAccess = await resolveRequiredPackageAccess(req);
+      if (requiredAccess.accessLevel === 'free' && subjectFilter && subjectFilter !== 'all' && !isSubjectAccessible(requiredAccess, subjectFilter)) {
         return res.status(403).json({
           error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
           message: getSubjectAccessDenialMessage(subjectFilter, 'bn', true)
@@ -541,14 +545,14 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
       let items = (
         await listCollectionDocs<ProblemSolutionItem>('problemSolutions', mirror.problemSolutions, db, useFs)
       ).filter(p => !p.isDeleted && p.published);
-      if (optionalAccess?.isTrialAccess) {
+      if (requiredAccess.accessLevel === 'free') {
         items = items.filter(p =>
-          isSubjectAccessible(optionalAccess, p.relatedSubjectId || resolveEffectiveSubjectAndCategory(p).subjectId)
+          isSubjectAccessible(requiredAccess, p.relatedSubjectId || resolveEffectiveSubjectAndCategory(p).subjectId)
         );
       }
       if (subjectFilter && subjectFilter !== 'all') {
         items = items.filter(
-          p => p.relatedSubjectId === subjectFilter || resolveEffectiveSubjectAndCategory(p).subjectId === subjectFilter
+          p => (p.relatedSubjectId || resolveEffectiveSubjectAndCategory(p).subjectId) === subjectFilter
         );
       }
       if (search) {

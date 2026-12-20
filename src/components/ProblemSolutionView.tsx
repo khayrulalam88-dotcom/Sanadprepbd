@@ -127,18 +127,22 @@ export const ProblemSolutionView: React.FC = () => {
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
             }`}
           >
-            {packageAccess.isTrialAccess
+            {packageAccess.accessLevel === 'free'
               ? t('ফ্রি বিষয় (CPC ও SRA)', 'Free Subjects (CPC & SRA)')
               : t('সকল সমস্যা', 'All Problems')}
           </button>
           {CANONICAL_LAW_SUBJECT_SECTIONS.map(sec => {
-            const lockedInTour = Boolean(packageAccess.isTrialAccess && !isSubjectUnlocked(sec.id));
+            const lockedInTour = Boolean(isLoggedIn && !isSubjectUnlocked(sec.id));
             return (
               <button
                 key={sec.id}
                 type="button"
                 onClick={() => {
-                  if (lockedInTour) {
+                  if (!isLoggedIn) {
+                    openAuthModal('signin');
+                    return;
+                  }
+                  if (!isSubjectUnlocked(sec.id)) {
                     openSubscriptionModal(packages.find(p => p.id === 'pkg_monthly')?.id || packages[0]?.id);
                     return;
                   }

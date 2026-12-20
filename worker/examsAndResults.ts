@@ -403,7 +403,7 @@ export async function handleExamsAndResultsRoutes(
           getPackageAccessDenialMessage('fullMock', 'bn', subCheck.active)
         );
       }
-      isTrialControlledForStudent = access.accessLevel === 'free' && exam.type === 'full_mock';
+      isTrialControlledForStudent = exam.type === 'full_mock';
     }
     if ((exam.isActive === false || exam.published === false) && !isOwner) {
       throw new WorkerHttpError(
@@ -530,7 +530,7 @@ export async function handleExamsAndResultsRoutes(
       }
     }
 
-    if (isTrialControlledForStudent && !isDesignatedLockedForStudent) {
+    if (isTrialControlledForStudent) {
       const trialReservations = await listTrialExamReservationsForUserD1(db, authUser.uid);
       const existingTrialRes = trialReservations.find(r => r.examId === exam.id);
       if (existingTrialRes) {
@@ -611,39 +611,17 @@ export async function handleExamsAndResultsRoutes(
       timestamp: nowIso
     };
 
-    let acquiredDesignatedLock = false;
-    if (isDesignatedLockedForStudent) {
-      const lockResult = await acquireDesignatedModelTestLockD1(db, {
-        userId: authUser.uid,
-        examId: exam.id,
-        attemptId: attempt.id,
-        nowIso
-      });
-      if (!lockResult.acquired) {
-        throw new WorkerHttpError(
-          409,
-          'MODEL_TEST_ALREADY_ATTEMPTED',
-          'এই নির্ধারিত মডেল টেস্টটি আপনি ইতিমধ্যে শুরু করেছেন বা সম্পন্ন করেছেন। প্রতিটি নির্ধারিত মডেল টেস্টে সর্বোচ্চ ১ বার অংশগ্রহণ করা যায়।'
-        );
-      }
-      acquiredDesignatedLock = true;
-    }
-
     let acquiredTrialReservation = false;
     if (isTrialControlledForStudent) {
       const trialRes = await acquireTrialExamReservationD1(db, {
         userId: authUser.uid,
         examId: exam.id,
         attemptId: attempt.id,
-        maxAttempts: studentTrialStatus?.maxAttempts ?? 3,
+        maxAttempts: studentTrialStatus ? studentTrialStatus.maxAttempts : null,
         nowIso
       });
+
       if (!trialRes.acquired) {
-        if (acquiredDesignatedLock) {
-          await releaseDesignatedModelTestLockD1(db, authUser.uid, exam.id, attempt.id).catch(
-            () => undefined
-          );
-        }
         if (trialRes.reason === 'LIMIT_REACHED') {
           throw new WorkerHttpError(
             403,
@@ -651,23 +629,19 @@ export async function handleExamsAndResultsRoutes(
             'ফ্রি অ্যাকাউন্টে সর্বোচ্চ ৩টি মডেল টেস্টে অংশগ্রহণের সীমা পূর্ণ হয়েছে। পরবর্তী মডেল টেস্ট আনলক করতে পেইড সাবস্ক্রিপশন গ্রহণ করুন।'
           );
         }
+
         throw new WorkerHttpError(
           409,
           'MODEL_TEST_ALREADY_ATTEMPTED',
-          'ফ্রি কোটায় একই মডেল টেস্টে পুনরায় অংশগ্রহণ করা যায় না।'
+          'এই মডেল টেস্টটি আপনি ইতিমধ্যে শুরু করেছেন বা সম্পন্ন করেছেন। প্রতিটি মডেল টেস্টে সর্বোচ্চ ১ বার অংশগ্রহণ করা যায়।'
         );
       }
+
       acquiredTrialReservation = true;
     }
-
     try {
       await insertExamAttemptD1(db, attempt, auditEntry);
     } catch (err) {
-      if (acquiredDesignatedLock) {
-        await releaseDesignatedModelTestLockD1(db, authUser.uid, exam.id, attempt.id).catch(
-          () => undefined
-        );
-      }
       if (acquiredTrialReservation) {
         await releaseTrialExamReservationD1(db, authUser.uid, exam.id, attempt.id).catch(
           () => undefined

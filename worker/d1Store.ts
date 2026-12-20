@@ -3056,26 +3056,139 @@ export async function getTrialModelTestStatusD1(
   userId: string,
   _firestoreClient?: FirestoreRestClient | null
 ): Promise<TrialModelTestStatus> {
-  const reservations = await listTrialExamReservationsForUserD1(db, userId);
-  const attemptsUsed = reservations.length;
-  const inProgress = reservations.find(r => r.status === 'in_progress');
+  await ensureDesignatedModelTestLocksTableD1(db);
+
+  const [reservations, attemptsResult, resultsResult, exams, locksResult] =
+    await Promise.all([
+      listTrialExamReservationsForUserD1(db, userId),
+      db
+        .prepare(
+          `SELECT payload_json FROM edge_exam_attempts WHERE user_id = ?1`
+        )
+        .bind(userId)
+        .all<{ payload_json: string }>()
+        .catch(() => ({ results: [] as { payload_json: string }[] })),
+      db
+        .prepare(
+          `SELECT payload_json FROM edge_exam_results WHERE user_id = ?1`
+        )
+        .bind(userId)
+        .all<{ payload_json: string }>()
+        .catch(() => ({ results: [] as { payload_json: string }[] })),
+      listExamsFromCacheD1(db),
+      db
+        .prepare(
+          `SELECT exam_id, attempt_id, status, created_at
+           FROM edge_designated_model_test_locks
+           WHERE user_id = ?1`
+        )
+        .bind(userId)
+        .all<{
+          exam_id: string;
+          attempt_id: string;
+          status: 'in_progress' | 'submitted' | 'timed_out';
+          created_at: string;
+        }>()
+        .catch(() => ({
+          results: [] as {
+            exam_id: string;
+            attempt_id: string;
+            status: 'in_progress' | 'submitted' | 'timed_out';
+            created_at: string;
+          }[]
+        }))
+    ]);
+
+  const fullMockExamIds = new Set(
+    exams.filter(exam => exam.type === 'full_mock').map(exam => exam.id)
+  );
+
+  // One exam ID represents one consumed attempt, regardless of how many
+  // historical storage locations contain records for that exam.
+  const attempted = new Map<
+    string,
+    'in_progress' | 'submitted' | 'timed_out'
+  >();
+
+  // Current reservation records are authoritative.
+  for (const reservation of reservations) {
+    attempted.set(reservation.examId, reservation.status);
+  }
+
+  // Include historical attempts created before reservation tracking.
+  for (const row of attemptsResult.results) {
+    const attempt = safeJsonParse<StoredExamAttempt>(row.payload_json);
+    if (!attempt?.examId) continue;
+
+    if (
+      !fullMockExamIds.has(attempt.examId) &&
+      !isDesignatedFixedModelTest(attempt.examId)
+    ) {
+      continue;
+    }
+
+    if (!attempted.has(attempt.examId)) {
+      attempted.set(attempt.examId, attempt.status);
+    }
+  }
+
+  // Include historical completed results, without counting an exam twice.
+  for (const row of resultsResult.results) {
+    const result = safeJsonParse<ExamResult>(row.payload_json);
+    if (!result?.examId) continue;
+
+    if (
+      result.examType !== 'full_mock' &&
+      !fullMockExamIds.has(result.examId) &&
+      !isDesignatedFixedModelTest(result.examId)
+    ) {
+      continue;
+    }
+
+    if (!attempted.has(result.examId)) {
+      attempted.set(result.examId, 'submitted');
+    }
+  }
+
+  // Retain compatibility with legacy designated-test locks.
+  for (const lock of locksResult.results) {
+    if (!lock.exam_id) continue;
+
+    if (
+      !isDesignatedFixedModelTest(lock.exam_id) &&
+      !fullMockExamIds.has(lock.exam_id)
+    ) {
+      continue;
+    }
+
+    if (!attempted.has(lock.exam_id)) {
+      attempted.set(lock.exam_id, lock.status);
+    }
+  }
+
+  const attemptedExamIds = Array.from(attempted.keys());
+  const attemptsUsed = attemptedExamIds.length;
+  const inProgressExamId =
+    Array.from(attempted.entries()).find(
+      ([, status]) => status === 'in_progress'
+    )?.[0] || null;
+
   return {
     selectedExamIds: [],
     maxAttempts: MAX_TRIAL_MODEL_TESTS,
     attemptsUsed,
     attemptsRemaining: Math.max(0, MAX_TRIAL_MODEL_TESTS - attemptsUsed),
-    attemptedExamIds: reservations.map(r => r.examId),
-    inProgressExamId: inProgress?.examId || null
+    attemptedExamIds,
+    inProgressExamId
   };
 }
-
 export async function acquireTrialExamReservationD1(
   db: D1Database,
   params: {
     userId: string;
     examId: string;
     attemptId: string;
-    maxAttempts?: number;
+    maxAttempts?: number | null;
     nowIso: string;
   }
 ): Promise<{
@@ -3084,7 +3197,11 @@ export async function acquireTrialExamReservationD1(
   existingAttemptId?: string;
 }> {
   await ensureTrialModelTestTablesD1(db);
-  const maxAttempts = Math.max(1, params.maxAttempts ?? MAX_TRIAL_MODEL_TESTS);
+
+  const enforceLimit = params.maxAttempts !== null;
+  const maxAttempts = enforceLimit
+    ? Math.max(1, params.maxAttempts ?? MAX_TRIAL_MODEL_TESTS)
+    : null;
 
   const existingForExam = await db
     .prepare(
@@ -3095,26 +3212,21 @@ export async function acquireTrialExamReservationD1(
     .first<{ attempt_id: string; status: string }>();
 
   if (existingForExam) {
-    if (existingForExam.status === 'in_progress') {
-      return {
-        acquired: false,
-        reason: 'IN_PROGRESS',
-        existingAttemptId: existingForExam.attempt_id
-      };
-    }
     return {
       acquired: false,
-      reason: 'ALREADY_ATTEMPTED',
+      reason: existingForExam.status === 'in_progress'
+        ? 'IN_PROGRESS'
+        : 'ALREADY_ATTEMPTED',
       existingAttemptId: existingForExam.attempt_id
     };
   }
 
-  const countRow = await db
-    .prepare(`SELECT COUNT(*) AS cnt FROM edge_trial_exam_reservations WHERE user_id = ?1`)
-    .bind(params.userId)
-    .first<{ cnt: number }>();
-  if (Number(countRow?.cnt ?? 0) >= maxAttempts) {
-    return { acquired: false, reason: 'LIMIT_REACHED' };
+  if (maxAttempts !== null) {
+    const currentStatus = await getTrialModelTestStatusD1(db, params.userId);
+
+    if (currentStatus.attemptsUsed >= maxAttempts) {
+      return { acquired: false, reason: 'LIMIT_REACHED' };
+    }
   }
 
   await db
@@ -3127,42 +3239,44 @@ export async function acquireTrialExamReservationD1(
     .bind(params.userId, params.examId, params.attemptId, params.nowIso)
     .run();
 
-  const [afterRow, afterCount] = await Promise.all([
-    db
-      .prepare(
-        `SELECT attempt_id, status FROM edge_trial_exam_reservations WHERE user_id = ?1 AND exam_id = ?2`
-      )
-      .bind(params.userId, params.examId)
-      .first<{ attempt_id: string; status: string }>(),
-    db
-      .prepare(`SELECT COUNT(*) AS cnt FROM edge_trial_exam_reservations WHERE user_id = ?1`)
-      .bind(params.userId)
-      .first<{ cnt: number }>()
-  ]);
+  const afterRow = await db
+    .prepare(
+      `SELECT attempt_id, status
+       FROM edge_trial_exam_reservations
+       WHERE user_id = ?1 AND exam_id = ?2`
+    )
+    .bind(params.userId, params.examId)
+    .first<{ attempt_id: string; status: string }>();
 
   if (!afterRow || afterRow.attempt_id !== params.attemptId) {
     return {
       acquired: false,
-      reason: afterRow?.status === 'in_progress' ? 'IN_PROGRESS' : 'ALREADY_ATTEMPTED',
+      reason: afterRow?.status === 'in_progress'
+        ? 'IN_PROGRESS'
+        : 'ALREADY_ATTEMPTED',
       existingAttemptId: afterRow?.attempt_id
     };
   }
 
-  if (Number(afterCount?.cnt ?? 0) > maxAttempts) {
-    await db
-      .prepare(
-        `DELETE FROM edge_trial_exam_reservations
-         WHERE user_id = ?1 AND exam_id = ?2 AND attempt_id = ?3`
-      )
-      .bind(params.userId, params.examId, params.attemptId)
-      .run()
-      .catch(() => undefined);
-    return { acquired: false, reason: 'LIMIT_REACHED' };
+  if (maxAttempts !== null) {
+    const afterStatus = await getTrialModelTestStatusD1(db, params.userId);
+
+    if (afterStatus.attemptsUsed > maxAttempts) {
+      await db
+        .prepare(
+          `DELETE FROM edge_trial_exam_reservations
+           WHERE user_id = ?1 AND exam_id = ?2
+             AND attempt_id = ?3 AND status = 'in_progress'`
+        )
+        .bind(params.userId, params.examId, params.attemptId)
+        .run();
+
+      return { acquired: false, reason: 'LIMIT_REACHED' };
+    }
   }
 
   return { acquired: true };
 }
-
 export async function markTrialExamReservationStatusD1(
   db: D1Database,
   params: { userId: string; examId: string; status: 'submitted' | 'timed_out'; nowIso: string }

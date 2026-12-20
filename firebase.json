@@ -1,7 +1,10 @@
-{
-  "firestore": {
-    "rules": "firestore.rules"
-  },
+﻿{
+  "firestore": [
+    {
+      "database": "ai-studio-barcouncilmcqpre-9a5aecc8-3819-4aeb-b7e2-c6066b637cab",
+      "rules": "firestore.rules"
+    }
+  ],
   "emulators": {
     "firestore": {
       "host": "127.0.0.1",

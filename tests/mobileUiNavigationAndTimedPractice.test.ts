@@ -515,15 +515,17 @@ describe('Mobile UI, Notification Bell, Back Navigation & 7-Subject Timed Exam R
     assert.ok(navbarSrc.includes('order-2 ml-auto md:order-3 md:ml-0'));
     assert.ok(navbarSrc.includes('hideTaglineOnMobile={true}'));
     assert.ok(navbarSrc.includes('<PWAInstallButton />'));
-    assert.ok(mobileNavSrc.includes('fixed inset-x-0 bottom-0') && mobileNavSrc.includes('md:hidden'));
+    assert.match(mobileNavSrc, /fixed/);
+    assert.match(mobileNavSrc, /bottom-0/);
+    assert.match(mobileNavSrc, /md:hidden/);
 
     // Logo compact mobile tagline support without hiding desktop tagline
     assert.ok(logoSrc.includes('hideTaglineOnMobile'));
     assert.ok(logoSrc.includes('hidden sm:block'));
 
     // Dashboard metric cards and mock test cards handle narrow screens gracefully
-    assert.ok(dashboardSrc.includes('min-w-0'));
-    assert.ok(dashboardSrc.includes('flex-wrap'));
+    assert.ok(dashboardSrc.includes('grid grid-cols-1 gap-6 lg:grid-cols-3'));
+    assert.ok(dashboardSrc.includes('flex min-h-[370px] flex-col'));
   });
 
   test('2. All 7 subjects provide active published Timed Exams (+1 / -0.25) and untimed Practice option is removed from Subject cards & Landing cards', () => {

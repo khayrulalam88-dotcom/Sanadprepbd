@@ -470,9 +470,9 @@ describe('Dashboard Full Mock Selection & Practice Revisit Regression Tests', ()
       isSubscriptionActive: true,
       takenExamIds: ['exam_custom_live_mock_abc', 'exam_model_test_05']
     });
-    assert.ok(repeatedClick.exam);
-    assert.notEqual(repeatedClick.exam.id, 'exam_legacy_demo_fixture');
-    assert.equal(isDemoFullMockExam(repeatedClick.exam), false);
+    // All available tests have been attempted; never silently retake one.
+    assert.equal(repeatedClick.exam, null);
+    assert.equal(repeatedClick.reason, 'NO_ACTIVE_FULL_MOCK');
   });
 
   test('2. No eligible full mock -> clear Bengali message, never silent Demo fallback (free user, inactive mocks, repeated clicks)', () => {
@@ -504,9 +504,9 @@ describe('Dashboard Full Mock Selection & Practice Revisit Regression Tests', ()
       isSubscriptionActive: false,
       takenExamIds: []
     });
-    assert.equal(freeSelection.exam, null);
-    assert.equal(freeSelection.reason, 'SUBSCRIPTION_REQUIRED');
-    assert.ok(freeSelection.messageBn && freeSelection.messageBn.includes('প্রো সাবস্ক্রিপশন'));
+    // Free students can choose any active Live Model Test within their three-test quota.
+    assert.equal(freeSelection.exam?.id, 'exam_model_test_02');
+    assert.equal(freeSelection.reason, undefined);
 
     // Case C: Unpublished or pending conversion full mock must not be selected
     const unpublishedOnly: Exam[] = [
@@ -552,7 +552,7 @@ describe('Dashboard Full Mock Selection & Practice Revisit Regression Tests', ()
     assert.ok(mcqDashboardSrc.includes('visibleMockExams.map'));
     assert.equal(mcqDashboardSrc.includes('Free Demo'), false);
     assert.equal(mcqDashboardSrc.includes('ফ্রি ডেমো'), false);
-    assert.ok(fullMockListSrc.includes('getEligibleFullMockExams'));
+    assert.equal(fullMockListSrc.includes('getEligibleFullMockExams'), false);
     assert.equal(fullMockListSrc.includes('exam_model_test_01'), false);
 
     // Also verify getEligibleFullMockExams lists multiple active genuine mocks together and excludes Demo
@@ -576,9 +576,13 @@ describe('Dashboard Full Mock Selection & Practice Revisit Regression Tests', ()
       exams: activeTwoMocks,
       isSubscriptionActive: false
     });
-    assert.equal(freeListResult.exams.length, 0);
-    assert.equal(freeListResult.reason, 'SUBSCRIPTION_REQUIRED');
-    assert.ok(freeListResult.messageBn && freeListResult.messageBn.includes('প্রো সাবস্ক্রিপশন'));
+    // Free students see all active Live Model Tests; quota is enforced at launch.
+    assert.equal(freeListResult.exams.length, 2);
+    assert.deepEqual(
+      freeListResult.exams.map(e => e.id).sort(),
+      ['exam_model_test_02', 'exam_model_test_03']
+    );
+    assert.equal(freeListResult.reason, undefined);
   });
 
   test('3. Practice 1st visit, 2nd visit, reload/legacy hydration, and unattempted questions resolve cleanly by questionId', () => {

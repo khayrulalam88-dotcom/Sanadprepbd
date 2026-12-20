@@ -112,27 +112,11 @@ export interface FullMockExamListResult {
  * available a clear localized message is returned without falling back to Demo.
  */
 export function getEligibleFullMockExams({
-  exams,
-  isSubscriptionActive,
-  isVerifiedAdmin = false
+  exams
 }: Omit<SelectEligibleFullMockParams, 'takenExamIds'>): FullMockExamListResult {
   const activePublishedFullMocks = exams.filter(isGenuineActiveFullMock);
-  const canAccessPaidMocks = Boolean(isSubscriptionActive || isVerifiedAdmin);
 
-  const accessibleFullMocks = canAccessPaidMocks ? activePublishedFullMocks : [];
-
-  if (accessibleFullMocks.length === 0) {
-    if (activePublishedFullMocks.length > 0 && !canAccessPaidMocks) {
-      return {
-        exams: [],
-        reason: 'SUBSCRIPTION_REQUIRED',
-        messageBn:
-          'সক্রিয় ৬০ মিনিটের পূর্ণাঙ্গ মডেল টেস্টে অংশ নিতে প্রো সাবস্ক্রিপশন প্রয়োজন। অনুগ্রহ করে আপনার সাবস্ক্রিপশন প্যাকেজ সক্রিয় করুন।',
-        messageEn:
-          'An active Pro subscription is required to access live 60-minute full mock tests. Please activate a subscription plan to continue.'
-      };
-    }
-
+  if (activePublishedFullMocks.length === 0) {
     return {
       exams: [],
       reason: 'NO_ACTIVE_FULL_MOCK',
@@ -143,11 +127,12 @@ export function getEligibleFullMockExams({
     };
   }
 
+  // Free, Paid and Complimentary students see the same LIVE Model Test list.
+  // Access and the three-test free quota are enforced at launch by the backend.
   return {
-    exams: accessibleFullMocks
+    exams: activePublishedFullMocks
   };
 }
-
 export function getEligibleDesignatedModelTests({
   exams,
   isSubscriptionActive,
@@ -191,8 +176,30 @@ export function selectEligibleFullMockExam({
       ? takenExamIds
       : new Set(Array.isArray(takenExamIds) ? takenExamIds : []);
 
+  // A Free student may start at most three distinct Model Tests.
+  if (!isSubscriptionActive && !isVerifiedAdmin && takenSet.size >= 3) {
+    return {
+      exam: null,
+      reason: 'SUBSCRIPTION_REQUIRED',
+      messageBn:
+        'আপনার ফ্রি ৩টি মডেল টেস্টের সুযোগ শেষ হয়েছে। পরবর্তী মডেল টেস্টে অংশ নিতে পেইড সাবস্ক্রিপশন অথবা কমপ্লিমেন্টারি প্যাকেজ প্রয়োজন।',
+      messageEn:
+        'Your three free Model Tests have been used. An active Paid Subscription or Complimentary Package is required for further Model Tests.'
+    };
+  }
+
   const untakenExam = listResult.exams.find(exam => !takenSet.has(exam.id));
+
+  if (!untakenExam) {
+    return {
+      exam: null,
+      reason: 'NO_ACTIVE_FULL_MOCK',
+      messageBn: 'আপনি বর্তমানে সব সক্রিয় মডেল টেস্টে অংশগ্রহণ করেছেন।',
+      messageEn: 'You have already attempted all currently active Model Tests.'
+    };
+  }
+
   return {
-    exam: untakenExam ?? listResult.exams[0]
+    exam: untakenExam
   };
 }

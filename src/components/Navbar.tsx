@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+﻿import React, { useMemo, useState } from 'react';
 import { useApp, useBackDismissibleModal } from '../context/AppContext';
 import { auth, isVerifiedOwnerAccount } from '../lib/firebase';
 import { sortNoticesForDisplay } from '../lib/noticeHelpers';
@@ -134,15 +134,9 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenPortalDrawer }) => {
       <Monitor className="w-3.5 h-3.5 text-[#102A43] dark:text-slate-300 shrink-0" />
     );
 
-  const themeLabel =
-    themeMode === 'dark'
-      ? t('ডার্ক', 'Dark')
-      : themeMode === 'light'
-      ? t('লাইট', 'Light')
-      : t('সিস্টেম', 'Auto');
 
   return (
-    <header className="sticky top-0 z-40 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shadow-xs transition-colors">
+    <header className="sticky top-0 z-40 bg-[#F8FAFD] dark:bg-[#102A43] border-b border-[#D9E2EC] dark:border-[#243B53] shadow-sm transition-colors duration-200">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2 py-2.5 md:py-0 md:min-h-[4.5rem] md:flex-nowrap">
           {/* 1. Brand Logo + Mobile Portal Drawer Button */}
@@ -154,7 +148,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenPortalDrawer }) => {
                 <button
                   type="button"
                   onClick={onOpenPortalDrawer}
-                  className="lg:hidden min-w-[40px] min-h-[40px] p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[#102A43] dark:text-[#D4AF37] flex items-center justify-center cursor-pointer shrink-0"
+                  className="lg:hidden min-w-[42px] min-h-[42px] p-2 rounded-xl border border-[#D9E2EC] dark:border-[#D4AF37]/30 bg-white dark:bg-[#1B354F] hover:bg-[#E8EEF6] dark:hover:bg-[#243B53] text-[#102A43] dark:text-[#D4AF37] flex items-center justify-center cursor-pointer shrink-0 shadow-xs transition-all duration-200"
                   aria-label={t('পোর্টাল মেনু খুলুন', 'Open portal menu')}
                   title={t('পোর্টাল মেনু', 'Portal Menu')}
                 >
@@ -185,20 +179,19 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenPortalDrawer }) => {
             <button
               type="button"
               onClick={() => setActiveScreen(isLoggedIn ? 'dashboard' : 'landing')}
-              className={`px-3 py-2 rounded-xl text-xs lg:text-sm font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`px-3.5 py-2 rounded-xl text-xs lg:text-sm font-bold border transition-all duration-200 cursor-pointer whitespace-nowrap shrink-0 shadow-sm hover:-translate-y-0.5 ${
                 activeScreen === 'landing' || activeScreen === 'dashboard'
-                  ? 'bg-[#102A43] dark:bg-slate-800 text-white dark:text-[#D4AF37] shadow-xs'
-                  : 'text-slate-700 dark:text-slate-200 hover:text-[#102A43] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+                  ? 'bg-gradient-to-br from-[#42B987] via-[#16805A] to-[#0B5A40] text-white border-emerald-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_4px_12px_rgba(16,105,75,0.28)] ring-1 ring-white/40'
+                  : 'bg-gradient-to-b from-white to-[#EAF5EF] dark:from-[#285442] dark:to-[#17382D] text-[#176B50] dark:text-emerald-100 border-emerald-200 dark:border-emerald-700/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_2px_6px_rgba(16,105,75,0.12)] hover:from-[#F5FFF9] hover:to-[#DDF2E5] dark:hover:from-[#2A5A47] dark:hover:to-[#1B4738] hover:shadow-md'
               }`}
             >
-              {isLoggedIn ? <LayoutDashboard className="w-4 h-4 shrink-0" /> : <Home className="w-4 h-4 shrink-0" />}
-              <span>{isLoggedIn ? t('ড্যাশবোর্ড', 'Dashboard') : t('হোম', 'Home')}</span>
+              {isLoggedIn ? t('ড্যাশবোর্ড', 'Dashboard') : t('হোম', 'Home')}
             </button>
 
             <button
               type="button"
               onClick={() => setActiveScreen('mcq_dashboard')}
-              className={`px-3 py-2 rounded-xl text-xs lg:text-sm font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`px-3.5 py-2 rounded-xl text-xs lg:text-sm font-bold border transition-all duration-200 cursor-pointer whitespace-nowrap shrink-0 shadow-sm hover:-translate-y-0.5 ${
                 activeScreen === 'mcq_dashboard' ||
                 activeScreen === 'subjects' ||
                 activeScreen === 'practice' ||
@@ -207,45 +200,41 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenPortalDrawer }) => {
                 activeScreen === 'exam' ||
                 activeScreen === 'history' ||
                 activeScreen === 'result'
-                  ? 'bg-[#102A43] dark:bg-slate-800 text-white dark:text-[#D4AF37] shadow-xs'
-                  : 'text-slate-700 dark:text-slate-200 hover:text-[#102A43] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+                  ? 'bg-gradient-to-br from-[#42B987] via-[#16805A] to-[#0B5A40] text-white border-emerald-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_4px_12px_rgba(16,105,75,0.28)] ring-1 ring-white/40'
+                  : 'bg-gradient-to-b from-white to-[#EAF5EF] dark:from-[#285442] dark:to-[#17382D] text-[#176B50] dark:text-emerald-100 border-emerald-200 dark:border-emerald-700/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_2px_6px_rgba(16,105,75,0.12)] hover:from-[#F5FFF9] hover:to-[#DDF2E5] dark:hover:from-[#2A5A47] dark:hover:to-[#1B4738] hover:shadow-md'
               }`}
             >
-              <ClipboardCheck className="w-4 h-4 shrink-0" />
-              <span>{t('MCQ', 'MCQ')}</span>
+              {t('MCQ', 'MCQ')}
             </button>
 
             <button
               type="button"
               onClick={() => setActiveScreen('written_dashboard')}
-              className={`px-3 py-2 rounded-xl text-xs lg:text-sm font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`px-3.5 py-2 rounded-xl text-xs lg:text-sm font-bold border transition-all duration-200 cursor-pointer whitespace-nowrap shrink-0 shadow-sm hover:-translate-y-0.5 ${
                 activeScreen === 'written_dashboard' ||
                 activeScreen === 'study_materials' ||
                 activeScreen === 'drafting' ||
                 activeScreen === 'problem_solution' ||
                 activeScreen === 'written_mode' ||
                 activeScreen === 'syllabus_progress'
-                  ? 'bg-[#102A43] dark:bg-slate-800 text-white dark:text-[#D4AF37] shadow-xs'
-                  : 'text-slate-700 dark:text-slate-200 hover:text-[#102A43] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+                  ? 'bg-gradient-to-br from-[#42B987] via-[#16805A] to-[#0B5A40] text-white border-emerald-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_4px_12px_rgba(16,105,75,0.28)] ring-1 ring-white/40'
+                  : 'bg-gradient-to-b from-white to-[#EAF5EF] dark:from-[#285442] dark:to-[#17382D] text-[#176B50] dark:text-emerald-100 border-emerald-200 dark:border-emerald-700/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_2px_6px_rgba(16,105,75,0.12)] hover:from-[#F5FFF9] hover:to-[#DDF2E5] dark:hover:from-[#2A5A47] dark:hover:to-[#1B4738] hover:shadow-md'
               }`}
             >
-              <BookMarked className="w-4 h-4 shrink-0" />
-              <span>{t('লিখিত', 'Written')}</span>
+              {t('লিখিত', 'Written')}
             </button>
 
             <button
               type="button"
               onClick={() => setActiveScreen('viva_mode')}
-              className={`px-3 py-2 rounded-xl text-xs lg:text-sm font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`px-3.5 py-2 rounded-xl text-xs lg:text-sm font-bold border transition-all duration-200 cursor-pointer whitespace-nowrap shrink-0 shadow-sm hover:-translate-y-0.5 ${
                 activeScreen === 'viva_mode'
-                  ? 'bg-[#102A43] dark:bg-slate-800 text-white dark:text-[#D4AF37] shadow-xs'
-                  : 'text-slate-700 dark:text-slate-200 hover:text-[#102A43] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+                  ? 'bg-gradient-to-br from-[#42B987] via-[#16805A] to-[#0B5A40] text-white border-emerald-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_4px_12px_rgba(16,105,75,0.28)] ring-1 ring-white/40'
+                  : 'bg-gradient-to-b from-white to-[#EAF5EF] dark:from-[#285442] dark:to-[#17382D] text-[#176B50] dark:text-emerald-100 border-emerald-200 dark:border-emerald-700/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_2px_6px_rgba(16,105,75,0.12)] hover:from-[#F5FFF9] hover:to-[#DDF2E5] dark:hover:from-[#2A5A47] dark:hover:to-[#1B4738] hover:shadow-md'
               }`}
             >
-              <Layers className="w-4 h-4 shrink-0" />
-              <span>{t('ভাইভা', 'Viva')}</span>
+              {t('ভাইভা', 'Viva')}
             </button>
-
             {/* Admin-only Navigation */}
             {isAdmin && (
               <>
@@ -255,7 +244,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenPortalDrawer }) => {
                   className={`px-2.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                     activeScreen === 'question_bank'
                       ? 'bg-[#102A43] text-[#D4AF37] shadow-xs'
-                      : 'text-slate-700 dark:text-slate-200 hover:text-[#102A43] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+                      : 'text-[#334E68] dark:text-[#DCE6F1] hover:text-[#102A43] dark:hover:text-white hover:bg-[#E8EEF6] dark:hover:bg-[#1B354F]'
                   }`}
                 >
                   <BookOpen className="w-4 h-4 shrink-0" />
@@ -285,7 +274,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenPortalDrawer }) => {
                 className={`px-2.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                   activeScreen === 'favourites'
                     ? 'bg-[#102A43] text-[#D4AF37] shadow-xs'
-                    : 'text-slate-700 dark:text-slate-200 hover:text-[#102A43] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+                    : 'text-[#334E68] dark:text-[#DCE6F1] hover:text-[#102A43] dark:hover:text-white hover:bg-[#E8EEF6] dark:hover:bg-[#1B354F]'
                 }`}
               >
                 <Heart
@@ -314,12 +303,12 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenPortalDrawer }) => {
             <button
               type="button"
               onClick={toggleThemeMode}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer shrink-0"
+              className="w-9 h-9 flex items-center justify-center rounded-xl border border-emerald-200 dark:border-emerald-700/70 bg-gradient-to-b from-white to-[#DDEFE4] dark:from-[#285442] dark:to-[#17382D] text-[#176B50] dark:text-emerald-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_2px_7px_rgba(16,105,75,0.15)] hover:-translate-y-0.5 hover:shadow-md transition-all duration-200 cursor-pointer shrink-0"
               title={t('থিম পরিবর্তন করুন (Light / Dark / System)', 'Switch Theme (Light / Dark / System)')}
               aria-label={t('থিম পরিবর্তন করুন', 'Switch Theme')}
             >
               {themeIcon}
-              <span className="hidden lg:inline">{themeLabel}</span>
+              
             </button>
             {/* Notification Bell Button (for signed-in users) */}
             {isLoggedIn && (
@@ -329,8 +318,8 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenPortalDrawer }) => {
                   onClick={() => setNotificationPanelOpen(prev => !prev)}
                   className={`relative p-2 rounded-xl border transition flex items-center justify-center cursor-pointer ${
                     notificationPanelOpen
-                      ? 'bg-[#102A43] text-[#D4AF37] border-[#102A43] shadow-xs'
-                      : 'bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[#102A43] dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                      ? 'bg-gradient-to-br from-[#42B987] via-[#16805A] to-[#0B5A40] text-white border-emerald-300 shadow-md'
+                      : 'bg-gradient-to-b from-white to-[#EAF5EF] dark:from-[#285442] dark:to-[#17382D] hover:from-[#F5FFF9] hover:to-[#DDF2E5] text-[#176B50] dark:text-emerald-100 border-emerald-200 dark:border-emerald-700/70 shadow-sm'
                   }`}
                   aria-label={t('নোটিশ ও ঘোষণা', 'Notifications')}
                   aria-expanded={notificationPanelOpen}
@@ -495,7 +484,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenPortalDrawer }) => {
             <button
               type="button"
               onClick={toggleLanguage}
-              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer whitespace-nowrap shrink-0"
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl border border-emerald-200 dark:border-emerald-700/70 bg-gradient-to-b from-white to-[#EAF5EF] dark:from-[#285442] dark:to-[#17382D] text-xs font-bold text-[#176B50] dark:text-emerald-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_2px_7px_rgba(16,105,75,0.12)] hover:-translate-y-0.5 hover:shadow-md transition-all duration-200 cursor-pointer whitespace-nowrap shrink-0"
               title={t('ভাষা পরিবর্তন করুন', 'Toggle Language')}
             >
               <Languages className="w-3.5 h-3.5 text-[#102A43] dark:text-[#D4AF37] shrink-0" />
@@ -507,7 +496,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenPortalDrawer }) => {
               <button
                 type="button"
                 onClick={() => setShowLoginModal(true)}
-                className="flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] border border-[#D4AF37] transition cursor-pointer shadow-xs whitespace-nowrap shrink-0"
+                className="flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-gradient-to-br from-[#42B987] via-[#16805A] to-[#0B5A40] hover:brightness-110 text-white border border-emerald-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_4px_12px_rgba(16,105,75,0.3)] transition-all duration-200 hover:-translate-y-0.5 cursor-pointer whitespace-nowrap shrink-0"
                 title="লগইন করুন"
               >
                 <User className="w-4 h-4 shrink-0" />
@@ -518,7 +507,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenPortalDrawer }) => {
                 <button
                   type="button"
                   onClick={() => setAdminDropdownOpen(!adminDropdownOpen)}
-                  className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 text-[#102A43] dark:text-[#D4AF37] border border-amber-300 dark:border-[#D4AF37]/40 font-bold text-xs transition cursor-pointer whitespace-nowrap shrink-0"
+                  className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#F8F4E8] dark:bg-[#1B354F] hover:bg-[#F1E8CE] text-[#102A43] dark:text-[#D4AF37] border border-[#D4AF37]/50 dark:border-[#D4AF37]/40 font-bold text-xs transition cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <ShieldCheck className="w-4 h-4 text-[#D4AF37] shrink-0" />
                   <span className="hidden sm:inline">{t('মো: খাইরুল আলম (Admin)', 'Admin')}</span>
@@ -574,7 +563,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenPortalDrawer }) => {
                 <button
                   type="button"
                   onClick={() => setActiveScreen('profile')}
-                  className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap cursor-pointer hover:border-[#D4AF37]"
+                  className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#D9E2EC] dark:border-[#D4AF37]/25 bg-white dark:bg-[#1B354F] text-xs font-bold text-[#334E68] dark:text-[#DCE6F1] whitespace-nowrap cursor-pointer hover:border-[#D4AF37] hover:bg-[#E8EEF6] dark:hover:bg-[#243B53] transition-all duration-200"
                 >
                   <User className="w-3.5 h-3.5 text-[#102A43] dark:text-[#D4AF37]" />
                   <span>{firstName}</span>
@@ -656,3 +645,8 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenPortalDrawer }) => {
     </header>
   );
 };
+
+
+
+
+

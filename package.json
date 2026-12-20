@@ -12,7 +12,7 @@
     "lint": "tsc --noEmit",
     "test": "bun test",
     "test:firestore-rules": "bun test tests/firestoreRules.emulator.test.ts",
-    "deploy:production": "bun run build && bunx wrangler deploy --config wrangler.production.jsonc"
+    "deploy:production": "bun run build && wrangler deploy --config wrangler.production.jsonc"
   },
   "dependencies": {
     "@napi-rs/canvas": "^1.2.1",
@@ -42,6 +42,8 @@
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.0",
-    "vite-plugin-pwa": "^2.0.0"
+    "vite-plugin-pwa": "^2.0.0",
+    "wrangler": "^4.173.1"
   }
 }
+

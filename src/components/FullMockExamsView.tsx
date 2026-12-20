@@ -1,9 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import {
-  getDesignatedFixedModelTests,
-  getEligibleFullMockExams,
-  isDesignatedFixedModelTest,
   isGenuineActiveFullMock
 } from '../lib/fullMockSelection';
 import { hasExamLaunchAccess } from '../utils/packageAccess';
@@ -56,51 +53,27 @@ export const FullMockExamsView: React.FC = () => {
     return map;
   }, [examResults]);
 
-  const designatedModelTests = useMemo(
-    () => getDesignatedFixedModelTests(exams),
+  // All genuine Live Model Tests share one list for every registered student.
+  const liveModelTestExams = useMemo(
+    () => exams.filter(e => isGenuineActiveFullMock(e)),
     [exams]
   );
 
-  // Permanent free students can choose any currently Live full Model Tests.
-  const freeModelTestExams = useMemo(() => {
-    if (packageAccess.accessLevel !== 'free') return [];
-    return exams.filter(e => isGenuineActiveFullMock(e));
-  }, [exams, packageAccess.accessLevel]);
-
-  const eligibleResult = useMemo(() => {
-    return getEligibleFullMockExams({
-      exams: designatedModelTests,
-      isSubscriptionActive: canAccessFullMocks,
-      isVerifiedAdmin
-    });
-  }, [designatedModelTests, canAccessFullMocks, isVerifiedAdmin]);
-
-  // Keep already-attempted designated tests visible so candidates can always review their result
-  // even if the exam was later deactivated, while never allowing a retake on designated tests.
-  // For Free students, show eligible Model Tests for their 3 free attempts plus any already-taken tests.
+  // Keep previously attempted, non-deleted full mocks visible for result review.
   const displayedExams = useMemo(() => {
-    const byId = new Map(eligibleResult.exams.map(e => [e.id, e]));
-    for (const exam of freeModelTestExams) {
-      if (!byId.has(exam.id)) byId.set(exam.id, exam);
-    }
-    for (const exam of designatedModelTests) {
-      if (userTakenExamMap.has(exam.id) && !byId.has(exam.id)) {
+    const byId = new Map(liveModelTestExams.map(e => [e.id, e]));
+    for (const exam of exams) {
+      if (
+        exam.type === 'full_mock' &&
+        !exam.isDeleted &&
+        userTakenExamMap.has(exam.id) &&
+        !byId.has(exam.id)
+      ) {
         byId.set(exam.id, exam);
       }
     }
-    // Preserve designated order first, then any additional other Live full Model Tests
-    const ordered: typeof exams = [];
-    for (const d of designatedModelTests) {
-      if (byId.has(d.id)) {
-        ordered.push(d);
-        byId.delete(d.id);
-      }
-    }
-    for (const extra of byId.values()) {
-      ordered.push(extra);
-    }
-    return ordered;
-  }, [designatedModelTests, eligibleResult.exams, freeModelTestExams, userTakenExamMap]);
+    return Array.from(byId.values());
+  }, [exams, liveModelTestExams, userTakenExamMap]);
 
   const handleStartExam = async (examId: string) => {
     if (startingExamId) return;
@@ -131,7 +104,7 @@ export const FullMockExamsView: React.FC = () => {
           </button>
 
           <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-[#B48A1E] dark:text-[#D4AF37] uppercase tracking-wider">
-            <span>{t('নির্ধারিত পূর্ণাঙ্গ মডেল টেস্ট', 'Designated Full Model Tests')}</span>
+            <span>{t('পূর্ণাঙ্গ মডেল টেস্ট', 'Full Model Tests')}</span>
             <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
             <span className="text-slate-500 dark:text-slate-400 normal-case font-semibold">
               {t('প্রতিটিতে ১ বার অংশগ্রহণের সুযোগ', 'Single Attempt Per Test')}
@@ -139,7 +112,7 @@ export const FullMockExamsView: React.FC = () => {
           </div>
 
           <h1 className="text-2xl sm:text-3xl font-black text-[#102A43] dark:text-white tracking-tight mt-2">
-            {t('৬০ মিনিটের নির্ধারিত মডেল টেস্ট সমূহ', '60-Minute Designated Model Tests')}
+            {t('৬০ মিনিটের মডেল টেস্ট সমূহ', '60-Minute Model Tests')}
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
             {t(
@@ -174,7 +147,7 @@ export const FullMockExamsView: React.FC = () => {
         </div>
       )}
 
-      {/* Designated Exam Integrity Banner */}
+      {/* Model Test Integrity Banner */}
       <div className="rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-3 flex items-start gap-3 text-xs text-slate-600 dark:text-slate-300">
         <ShieldCheck className="w-4 h-4 text-[#0D9488] dark:text-teal-400 shrink-0 mt-0.5" />
         <span>
@@ -198,39 +171,19 @@ export const FullMockExamsView: React.FC = () => {
       {displayedExams.length === 0 && (
         <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-7 sm:p-10 text-center shadow-xs space-y-5">
           <div className="w-14 h-14 rounded-2xl bg-[#102A43] text-[#D4AF37] flex items-center justify-center mx-auto shadow-sm">
-            {eligibleResult.reason === 'SUBSCRIPTION_REQUIRED' ? (
-              <Crown className="w-7 h-7" />
-            ) : (
-              <Sparkles className="w-7 h-7" />
-            )}
+            <Sparkles className="w-7 h-7" />
           </div>
 
           <div className="space-y-2 max-w-xl mx-auto">
             <h2 className="text-xl sm:text-2xl font-black text-[#102A43] dark:text-white">
-              {eligibleResult.reason === 'SUBSCRIPTION_REQUIRED'
-                ? t('প্রো সাবস্ক্রিপশন প্রয়োজন', 'Pro Subscription Required')
-                : t('কোনো নির্ধারিত মডেল টেস্ট এখন লাইভ নেই', 'No Designated Model Tests Live Yet')}
+              {t('কোনো মডেল টেস্ট এখন লাইভ নেই', 'No Model Tests Live Yet')}
             </h2>
             <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              {language === 'bn'
-                ? eligibleResult.messageBn ||
-                  'বর্তমানে কোনো সক্রিয় ৬০ মিনিটের পূর্ণাঙ্গ মডেল টেস্ট চালু নেই।'
-                : eligibleResult.messageEn ||
-                  'No active 60-minute full mock test is currently available.'}
+              {t('বর্তমানে কোনো সক্রিয় পূর্ণাঙ্গ মডেল টেস্ট চালু নেই।', 'No active full Model Test is currently available.')}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-            {eligibleResult.reason === 'SUBSCRIPTION_REQUIRED' && (
-              <button
-                type="button"
-                onClick={() => openSubscriptionModal(packages[0]?.id)}
-                className="px-6 py-3 rounded-xl bg-[#D4AF37] hover:bg-[#b89528] text-[#102A43] font-black text-xs sm:text-sm shadow-sm transition cursor-pointer flex items-center gap-2 min-h-[44px]"
-              >
-                <Crown className="w-4 h-4" />
-                <span>{t('সাবস্ক্রিপশন প্যাকেজ দেখুন', 'View Subscription Plans')}</span>
-              </button>
-            )}
 
             <button
               type="button"
@@ -249,7 +202,6 @@ export const FullMockExamsView: React.FC = () => {
           {displayedExams.map((exam, idx) => {
             const takenResult = userTakenExamMap.get(exam.id);
             const isCompleted = Boolean(takenResult);
-            const isDesignated = isDesignatedFixedModelTest(exam);
             const liveDisplay = getModelTestLiveStatusDisplay(exam, language);
             const isStartingThis = startingExamId === exam.id;
             const totalQuestionCount = exam.questionIds?.length || 100;
@@ -270,9 +222,7 @@ export const FullMockExamsView: React.FC = () => {
                   <div className="flex items-center justify-between gap-2 mb-3 text-[11px]">
                     <div className="flex items-center gap-2 font-bold">
                       <span className="uppercase tracking-wider text-[#102A43] dark:text-[#D4AF37] tabular-nums">
-                        {isFreeModelTest
-                          ? t(`ফ্রি সুযোগ · মডেল টেস্ট ০${idx + 1}`, `Free allowance · Model Test 0${idx + 1}`)
-                          : t(`মডেল টেস্ট ০${idx + 1}`, `Model Test 0${idx + 1}`)}
+                        {t('মডেল টেস্ট', 'Model Test')}
                       </span>
                       <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
                       {isCompleted ? (
@@ -341,7 +291,7 @@ export const FullMockExamsView: React.FC = () => {
 
                 <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
                   <div className="text-xs text-slate-500 dark:text-slate-400 font-semibold flex items-center gap-1.5">
-                    {isCompleted && isDesignated ? (
+                    {isCompleted ? (
                       <>
                         <Lock className="w-3.5 h-3.5 text-slate-400" />
                         <span>{t('১ বার অংশগ্রহণ সম্পন্ন', '1-Attempt Completed')}</span>
@@ -363,7 +313,7 @@ export const FullMockExamsView: React.FC = () => {
                       </button>
                     )}
 
-                    {(!isCompleted || (isVerifiedAdmin && !isDesignated)) && (
+                    {!isCompleted && (
                       launchCheck.allowed || isVerifiedAdmin ? (
                         <button
                           type="button"

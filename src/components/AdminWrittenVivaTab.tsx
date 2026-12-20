@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+﻿import React, { useCallback, useEffect, useState } from 'react';
 import {
   BookOpen,
   CheckCircle2,
@@ -31,11 +31,29 @@ import type {
   WrittenQuestion,
   WrittenSubmission
 } from '../types';
+import { buildWrittenSubmissionsCsv } from '../utils/csvExport';
 
 type SubTab = 'written_questions' | 'written_submissions' | 'written_model_exams' | 'viva_questions';
 
 export const AdminWrittenVivaTab: React.FC = () => {
   const { language, t } = useApp();
+
+  const downloadWrittenSubmissionsCsv = (
+    fileName: string,
+    rows: WrittenSubmission[]
+  ) => {
+    if (rows.length === 0) return;
+    const csv = buildWrittenSubmissionsCsv(rows, writtenQuestions);
+    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
 
   const [subTab, setSubTab] = useState<SubTab>('written_questions');
   const [subjectFilter, setSubjectFilter] = useState<CanonicalSubjectId | 'all'>('all');
@@ -488,6 +506,21 @@ export const AdminWrittenVivaTab: React.FC = () => {
           <h3 className="text-sm font-black text-[#102A43] dark:text-white">
             {t('শিক্ষার্থীদের জমাকৃত লিখিত উত্তর ও নম্বর প্রদান', 'Student Written Submissions & Grading')}
           </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-slate-500">
+              {t('মোট জমা:', 'Total submissions:')} {submissions.length}
+            </p>
+            <button
+              type="button"
+              disabled={submissions.length === 0}
+              onClick={() => downloadWrittenSubmissionsCsv(
+                `written_submissions_all_${Date.now()}.csv`, submissions
+              )}
+              className="rounded-lg bg-[#102A43] text-[#D4AF37] px-3 py-2 text-xs font-bold disabled:opacity-40"
+            >
+              {t('সব জমার CSV ডাউনলোড','Export all submissions CSV')}
+            </button>
+          </div>
           {submissions.length === 0 ? (
             <p className="text-xs text-slate-500 dark:text-slate-400 py-4">
               {t('এখনো কোনো লিখিত উত্তর জমা পড়েনি।', 'No student written submissions yet.')}
@@ -513,6 +546,13 @@ export const AdminWrittenVivaTab: React.FC = () => {
                       <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
                         {new Date(sub.updatedAt).toLocaleString()}
                       </span>
+                      <button
+                        type="button"
+                        onClick={() => downloadWrittenSubmissionsCsv(`written_submission_${sub.id}.csv`, [sub])}
+                        className="rounded-lg bg-teal-700 text-white px-3 py-2 text-xs font-bold"
+                      >
+                        {t('এই শিক্ষার্থীর CSV', 'Export this student CSV')}
+                      </button>
                     </div>
 
                     <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 text-slate-800 dark:text-slate-100 whitespace-pre-line">

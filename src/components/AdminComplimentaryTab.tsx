@@ -19,7 +19,8 @@ import {
   apiAdminFetchStudentSyllabusProgress,
   apiAdminGrantComplimentaryAccess,
   apiAdminRevokeComplimentaryAccess,
-  apiAdminSearchStudents
+  apiAdminSearchStudents,
+  apiAdminVerifyStudentEmail
 } from '../lib/api';
 import { formatBarCouncilExamDateDhaka } from '../lib/dateTimeDhaka';
 import {
@@ -119,6 +120,45 @@ export const AdminComplimentaryTab: React.FC = () => {
     }
   }, []);
 
+  const handleManualEmailVerification = useCallback(async () => {
+    if (!selectedStudent || selectedStudent.emailVerified !== false || submitting) return;
+
+    setSubmitting(true);
+    setActionError('');
+    setActionSuccess('');
+
+    try {
+      const res = await apiAdminVerifyStudentEmail(selectedStudent.uid);
+
+      if (!res.ok || !res.data?.success) {
+        setActionError(res.message || t('ইমেইল ভেরিফিকেশন সম্পন্ন হয়নি।', 'Email verification could not be completed.'));
+        return;
+      }
+
+      setSelectedStudent(prev =>
+        prev?.uid === selectedStudent.uid ? { ...prev, emailVerified: true } : prev
+      );
+      setStudents(prev =>
+        prev.map(student =>
+          student.uid === selectedStudent.uid
+            ? { ...student, emailVerified: true }
+            : student
+        )
+      );
+
+      setActionSuccess(
+        res.data.alreadyVerified
+          ? t('শিক্ষার্থীর ইমেইল আগেই ভেরিফাই করা আছে।', 'Student email was already verified.')
+          : t('শিক্ষার্থীর ইমেইল সফলভাবে ভেরিফাই করা হয়েছে।', 'Student email verified successfully.')
+      );
+
+      await searchStudents(searchQuery);
+    } catch {
+      setActionError(t('ইমেইল ভেরিফিকেশনে সমস্যা হয়েছে। আবার চেষ্টা করুন।', 'Email verification failed. Please try again.'));
+    } finally {
+      setSubmitting(false);
+    }
+  }, [selectedStudent, submitting, t, searchStudents, searchQuery]);
   useEffect(() => {
     void loadLedger();
     void searchStudents('');
@@ -474,6 +514,39 @@ export const AdminComplimentaryTab: React.FC = () => {
                   </span>
                 </div>
 
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs">
+                    <span className="text-slate-500 dark:text-slate-400">
+                      {t('ইমেইল ভেরিফিকেশন:', 'Email verification:')}
+                    </span>
+                    {selectedStudent.emailVerified === true ? (
+                      <span className="ml-2 inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400">
+                        <CheckCircle2 size={13} />
+                        {t('ভেরিফাইড', 'Verified')}
+                      </span>
+                    ) : selectedStudent.emailVerified === false ? (
+                      <span className="ml-2 inline-flex items-center gap-1 font-semibold text-amber-600 dark:text-amber-400">
+                        <XCircle size={13} />
+                        {t('ভেরিফাই করা হয়নি', 'Not verified')}
+                      </span>
+                    ) : (
+                      <span className="ml-2 font-semibold text-slate-400">
+                        {t('স্ট্যাটাস পাওয়া যায়নি', 'Status unavailable')}
+                      </span>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleManualEmailVerification()}
+                    disabled={selectedStudent.emailVerified !== false || submitting}
+                    className="rounded-lg px-3 py-1.5 text-xs font-bold bg-[#102A43] text-white hover:bg-[#183B59] disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    {submitting
+                      ? t('প্রক্রিয়াধীন...', 'Processing...')
+                      : t('ম্যানুয়ালি ভেরিফাই', 'Verify manually')}
+                  </button>
+                </div>
                 {/* Syllabus Progress Readout for Owner Admin */}
                 <div className="pt-2 border-t border-slate-200 dark:border-slate-700 text-[11px] flex flex-wrap items-center justify-between gap-2">
                   <span className="text-slate-500 dark:text-slate-400">

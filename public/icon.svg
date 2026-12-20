@@ -1,10 +1,27 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
   <rect width="512" height="512" rx="112" fill="#102A43"/>
-  <rect x="20" y="20" width="472" height="472" rx="96" stroke="#D4AF37" stroke-opacity="0.35" stroke-width="8"/>
-  <!-- Top-Left Amber Rounded Square -->
-  <rect x="96" y="96" width="144" height="144" rx="42" fill="#F59E0B"/>
-  <!-- Bottom-Left Royal Blue Rounded Square -->
-  <rect x="96" y="272" width="144" height="144" rx="42" fill="#2563EB"/>
-  <!-- Right Warm Orange Vertical Capsule -->
-  <rect x="272" y="96" width="144" height="320" rx="52" fill="#EA580C"/>
+  <rect x="20" y="20" width="472" height="472" rx="96" stroke="#D4AF37" stroke-width="10"/>
+
+  <!-- Justice Scales -->
+  <g stroke="#D4AF37" stroke-width="17" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M256 75V265"/>
+    <path d="M155 125H357"/>
+    <path d="M256 75L226 105H286L256 75Z" fill="#D4AF37"/>
+    <path d="M155 125L95 245"/>
+    <path d="M155 125L215 245"/>
+    <path d="M357 125L297 245"/>
+    <path d="M357 125L417 245"/>
+    <path d="M78 245Q155 330 232 245"/>
+    <path d="M280 245Q357 330 434 245"/>
+    <path d="M256 265V295"/>
+  </g>
+
+  <!-- Open Book -->
+  <g stroke="#FFFFFF" stroke-width="19" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M256 335C205 300 145 300 90 325V425C145 405 205 405 256 445"/>
+    <path d="M256 335C307 300 367 300 422 325V425C367 405 307 405 256 445"/>
+    <path d="M256 335V445"/>
+    <path d="M125 355C165 343 202 350 228 365"/>
+    <path d="M284 365C310 350 347 343 387 355"/>
+  </g>
 </svg>

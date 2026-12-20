@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import { Award, ClipboardCheck, Home, Menu, PenTool } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
@@ -81,7 +81,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ onOpenPortalDr
   return (
     <nav
       aria-label={t('মোবাইল নেভিগেশন', 'Mobile Navigation')}
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 shadow-[0_-4px_20px_rgba(16,42,67,0.07)] backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 md:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-[#D9E2EC] bg-[#F8FAFD]/95 shadow-[0_-6px_24px_rgba(16,42,67,0.10)] backdrop-blur-md dark:border-[#243B53] dark:bg-[#102A43]/95 md:hidden"
       style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
     >
       <div className={`mx-auto grid max-w-lg items-stretch px-1 ${isLoggedIn && onOpenPortalDrawer ? 'grid-cols-5' : 'grid-cols-4'}`}>
@@ -93,11 +93,11 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ onOpenPortalDr
               type="button"
               onClick={item.onClick}
               aria-current={item.isActive ? 'page' : undefined}
-              className={`flex min-h-[54px] cursor-pointer flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[10px] font-bold transition ${item.isActive
-                ? 'text-[#102A43] dark:text-[#E2C477]'
-                : 'text-slate-500 hover:text-[#102A43] dark:text-slate-400 dark:hover:text-slate-200'}`}
+              className={`flex min-h-[58px] cursor-pointer flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[10px] font-bold transition-all duration-200 ${item.isActive
+                ? 'text-[#102A43] dark:text-[#D4AF37]'
+                : 'text-[#627D98] hover:text-[#102A43] dark:text-[#BCCCDC] dark:hover:text-white'}`}
             >
-              <span className={`flex h-7 w-9 items-center justify-center rounded-lg transition ${item.isActive ? 'bg-[#102A43]/[0.08] dark:bg-[#D4AF37]/[0.14]' : ''}`}>
+              <span className={`flex h-7 w-9 items-center justify-center rounded-lg transition ${item.isActive ? 'bg-[#102A43]/[0.10] ring-1 ring-[#D4AF37]/35 dark:bg-[#D4AF37]/[0.16] dark:ring-[#D4AF37]/30' : ''}`}>
                 <Icon className="h-4 w-4 shrink-0" />
               </span>
               <span className="max-w-full truncate leading-tight">{item.label}</span>
@@ -108,3 +108,4 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ onOpenPortalDr
     </nav>
   );
 };
+

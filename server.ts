@@ -4759,6 +4759,7 @@ export function createSanadPrepApp(options?: {
             phone: seed.phone || '',
             role: seed.role || 'student',
             registeredAt: seed.registeredAt ?? null,
+            emailVerified: seed.emailVerified ?? null,
             paidSubscription: seed.paidSubscription ?? null,
             complimentaryAccess: seed.complimentaryAccess ?? null,
             freeTrial: seed.freeTrial ?? null,
@@ -4771,6 +4772,9 @@ export function createSanadPrepApp(options?: {
           if (seed.phone && !existing.phone) existing.phone = seed.phone;
           if (seed.role && existing.role === 'student') existing.role = seed.role;
           if (seed.registeredAt && !existing.registeredAt) existing.registeredAt = seed.registeredAt;
+          if (seed.emailVerified !== undefined && seed.emailVerified !== null) {
+            existing.emailVerified = seed.emailVerified;
+          }
           if (seed.paidSubscription) existing.paidSubscription = seed.paidSubscription;
           if (seed.complimentaryAccess) existing.complimentaryAccess = seed.complimentaryAccess;
           if (seed.freeTrial) existing.freeTrial = seed.freeTrial;
@@ -4955,6 +4959,26 @@ export function createSanadPrepApp(options?: {
         });
       }
 
+      // Include Firebase Authentication accounts even when no Firestore profile exists.
+      let authPageToken: string | undefined;
+      do {
+        const authPage = await adminAuth.listUsers(1000, authPageToken);
+        for (const authUser of authPage.users) {
+          if (!authUser.uid || authUser.uid === OWNER_ADMIN_UID) continue;
+          upsertSeed(authUser.uid, {
+            name: authUser.displayName || 'শিক্ষার্থী',
+            email: authUser.email || '',
+            phone: authUser.phoneNumber || '',
+            registeredAt: authUser.metadata.creationTime
+              ? new Date(authUser.metadata.creationTime).toISOString()
+              : null,
+            emailVerified: authUser.emailVerified,
+            role: 'student'
+          });
+        }
+        authPageToken = authPage.pageToken;
+      } while (authPageToken);
+
       let students = Array.from(studentMap.values()).map(s => {
         const hasPaid = Boolean(
           s.paidSubscription &&
@@ -4995,6 +5019,58 @@ export function createSanadPrepApp(options?: {
       return res.json({ students: students.slice(0, limit), total: students.length });
     } catch (err) {
       return sendRouteError(res, 'GET /api/admin/students/search', err);
+    }
+  });
+
+  app.post('/api/admin/students/verify-email', requireFirebaseAuth, requireOwnerAdmin, async (req: AuthenticatedRequest, res) => {
+    try {
+      const targetUid = typeof req.body?.userId === 'string' ? req.body.userId.trim() : '';
+      if (!targetUid) {
+        return res.status(400).json({
+          success: false,
+          message: 'A valid userId is required.'
+        });
+      }
+      if (targetUid === OWNER_ADMIN_UID) {
+        return res.status(400).json({
+          success: false,
+          message: 'Owner Admin account cannot be changed through this action.'
+        });
+      }
+
+      const existingUser = await adminAuth.getUser(targetUid);
+      if (existingUser.emailVerified) {
+        return res.json({
+          success: true,
+          emailVerified: true,
+          uid: existingUser.uid,
+          email: existingUser.email || '',
+          alreadyVerified: true
+        });
+      }
+
+      const updatedUser = await adminAuth.updateUser(targetUid, {
+        emailVerified: true
+      });
+
+      await recordAuditLog({
+        id: `log_${Date.now()}_${targetUid}`,
+        userId: req.authUser!.uid,
+        userName: req.authUser!.email || 'Owner Admin',
+        action: 'ADMIN_MANUAL_EMAIL_VERIFICATION',
+        details: `Manually verified student email. UID: ${targetUid}; Email: ${updatedUser.email || ''}`,
+        timestamp: new Date().toISOString()
+      });
+
+      return res.json({
+        success: true,
+        emailVerified: true,
+        uid: updatedUser.uid,
+        email: updatedUser.email || '',
+        alreadyVerified: false
+      });
+    } catch (err) {
+      return sendRouteError(res, 'POST /api/admin/students/verify-email', err);
     }
   });
 
@@ -7330,6 +7406,20 @@ export function createSanadPrepApp(options?: {
     authenticateSession,
     requireOwnerAdmin,
     resolveOptionalPackageAccess,
+    resolveRequiredPackageAccess: async (req: Request) => {
+      const authedReq = req as AuthenticatedRequest;
+      const uid = authedReq.authUser!.uid;
+      const owner = isOwnerUser(authedReq.authUser);
+      const { access } = await resolveExpressPackageAccess(
+        uid,
+        owner,
+        mirror,
+        db,
+        allowMemoryFallback,
+        useFirestore()
+      );
+      return access;
+    },
     sendRouteError,
     questionBankCacheTtlMs: options?.questionBankCacheTtlMs
   });

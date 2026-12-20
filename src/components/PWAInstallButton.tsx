@@ -19,7 +19,7 @@ export const PWAInstallButton: React.FC = () => {
       <button
         type="button"
         onClick={() => void install()}
-        className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border border-emerald-300 dark:border-emerald-700/60 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-emerald-900 dark:text-emerald-200 text-xs font-bold transition cursor-pointer shadow-xs"
+        className="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl border border-emerald-300 dark:border-emerald-700/70 bg-gradient-to-br from-[#42B987] via-[#16805A] to-[#0B5A40] hover:brightness-110 text-white text-xs font-bold shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_3px_9px_rgba(16,105,75,0.22)] transition-all duration-200 hover:-translate-y-0.5 cursor-pointer"
         title={t('মোবাইল বা ডেস্কটপে অ্যাপ ইনস্টল করুন', 'Install Sanad Prep BD App')}
       >
         <Download className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
@@ -34,10 +34,10 @@ export const PWAInstallButton: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
-          className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-bold transition cursor-pointer"
+          className="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl border border-emerald-200 dark:border-emerald-700/70 bg-gradient-to-b from-white to-[#EAF5EF] dark:from-[#285442] dark:to-[#17382D] hover:from-[#F5FFF9] hover:to-[#DDF2E5] text-[#176B50] dark:text-emerald-100 text-xs font-bold shadow-sm transition-all duration-200 hover:-translate-y-0.5 cursor-pointer"
           title={t('iPhone / iPad-এ ইনস্টল করুন', 'Install on iPhone / iPad')}
         >
-          <Smartphone className="w-3.5 h-3.5 text-[#102A43] dark:text-[#D4AF37]" />
+          <Smartphone className="w-3.5 h-3.5 text-[#176B50] dark:text-emerald-300" />
           <span className="hidden sm:inline">{t('ইনস্টল', 'Install')}</span>
         </button>
 
@@ -45,7 +45,7 @@ export const PWAInstallButton: React.FC = () => {
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
             <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4">
               <div className="flex items-center justify-between">
-                <h3 className="text-base font-extrabold text-[#102A43] dark:text-white">
+                <h3 className="text-base font-extrabold text-[#176B50] dark:text-emerald-100">
                   {t('iPhone / iPad-এ অ্যাপ ইনস্টল করুন', 'Install on iPhone / iPad')}
                 </h3>
                 <button
@@ -80,7 +80,7 @@ export const PWAInstallButton: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
-                className="w-full rounded-xl bg-[#102A43] py-2.5 min-h-[44px] text-xs sm:text-sm font-bold text-[#D4AF37] border border-[#D4AF37]/40 hover:bg-[#243B53] transition cursor-pointer"
+                className="w-full rounded-xl bg-gradient-to-br from-[#42B987] via-[#16805A] to-[#0B5A40] py-2.5 min-h-[44px] text-xs sm:text-sm font-bold text-white border border-emerald-300 shadow-md hover:brightness-110 transition-all duration-200 cursor-pointer"
               >
                 {t('বুঝেছি', 'Got It')}
               </button>
@@ -93,3 +93,4 @@ export const PWAInstallButton: React.FC = () => {
 
   return null;
 };
+

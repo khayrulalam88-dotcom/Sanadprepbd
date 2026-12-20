@@ -1787,6 +1787,98 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite', async () => {
     assert.equal(postRecoveryReplayRes.status, 409);
     assert.equal(beginTxCalls, 0, 'Zero :beginTransaction calls across entire payment approval/recovery suite');
   });
+  test('Owner Admin can manually verify an unverified student through Firebase Auth', async () => {
+    const db = await createMigratedTestD1();
+    const stub = createPhase3FirestoreStub();
+    const ownerToken = await makeToken(
+      OWNER_ADMIN_UID,
+      OWNER_ADMIN_EMAIL,
+      'Khayrul Alam'
+    );
+
+    const firebaseAuthCalls: Array<{ path: string; body: Record<string, unknown> }> = [];
+
+    const firebaseAuth = {
+      fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = input instanceof Request
+          ? input
+          : new Request(input, init);
+        const url = new URL(request.url);
+        const body = await request.json() as Record<string, unknown>;
+
+        firebaseAuthCalls.push({ path: url.pathname, body });
+
+        if (url.pathname.endsWith('/accounts:lookup')) {
+          return Response.json({
+            users: [{
+              localId: 'student_verify_test',
+              email: 'verify-test@example.com',
+              emailVerified: false
+            }]
+          });
+        }
+
+        if (url.pathname.endsWith('/accounts:update')) {
+          return Response.json({
+            localId: 'student_verify_test',
+            email: 'verify-test@example.com',
+            emailVerified: true
+          });
+        }
+
+        return new Response('Unexpected Firebase Auth endpoint', { status: 404 });
+      }
+    };
+
+    const handler = createWorkerHandler({
+      jwksFetcher: async () => ({ keys: [keyPair.jwk], maxAgeSeconds: 3600 }),
+      fetchImpl: stub.fetchImpl,
+      nowMsFn: () => baseNowMs
+    });
+
+    const env: WorkerEnv = {
+      DB: db,
+      ENVIRONMENT: 'production',
+      FIREBASE_PROJECT_ID: EXPECTED_FIREBASE_PROJECT_ID,
+      FIREBASE_DATABASE_ID: EXPECTED_FIREBASE_DATABASE_ID,
+      FIREBASE_AUTH: firebaseAuth as unknown as NonNullable<WorkerEnv['FIREBASE_AUTH']>
+    };
+
+    const response = await handler(
+      new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/admin/students/verify-email', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${ownerToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ userId: 'student_verify_test' })
+      }),
+      env
+    );
+
+    assert.equal(response.status, 200);
+
+    const result = await response.json() as {
+      success: boolean;
+      emailVerified: boolean;
+      uid: string;
+      email: string;
+      alreadyVerified: boolean;
+    };
+
+    assert.equal(result.success, true);
+    assert.equal(result.emailVerified, true);
+    assert.equal(result.uid, 'student_verify_test');
+    assert.equal(result.email, 'verify-test@example.com');
+    assert.equal(result.alreadyVerified, false);
+
+    assert.equal(firebaseAuthCalls.length, 2);
+    assert.ok(firebaseAuthCalls[0].path.endsWith('/accounts:lookup'));
+    assert.deepEqual(firebaseAuthCalls[0].body.localId, ['student_verify_test']);
+    assert.ok(firebaseAuthCalls[1].path.endsWith('/accounts:update'));
+    assert.equal(firebaseAuthCalls[1].body.localId, 'student_verify_test');
+    assert.equal(firebaseAuthCalls[1].body.emailVerified, true);
+  });
 });
 
 

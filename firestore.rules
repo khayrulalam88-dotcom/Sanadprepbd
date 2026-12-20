@@ -234,6 +234,17 @@ service cloud.firestore {
       allow write: if isOwnerAccount();
     }
 
+    // Complimentary Package Access — Owner Admin only
+    match /complimentaryAccess/{userId} {
+      allow read, write: if isOwnerAccount();
+    }
+
+    // Complimentary Access Audit Logs — Owner Admin read/create only
+    match /complimentaryAuditLogs/{logId} {
+      allow read: if isOwnerAccount();
+      allow create: if isOwnerAccount();
+      allow update, delete: if false;
+    }
     match /auditLogs/{logId} {
       allow read: if isOwnerAccount();
       allow create: if isOwnerAccount();

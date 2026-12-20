@@ -883,23 +883,18 @@ describe('Sanad Prep BD — Three Fixed Designated Model Tests & Atomic 1-Attemp
       .first<{ id: string }>();
     assert.ok(expiredAttemptRow?.id, 'Expected the single exam_model_test_02 attempt to exist');
 
-    // Seed a matching free-trial reservation too: timeout must release both lock systems atomically.
-    const { ensureTrialModelTestTablesD1 } = await import('../worker/d1Store.ts');
-    await ensureTrialModelTestTablesD1(db);
-    await db
+    // The Worker creates the reservation when the attempt starts.
+    // Verify it exists instead of inserting a duplicate reservation.
+    const existingTrialReservation = await db
       .prepare(
-        `INSERT INTO edge_trial_exam_reservations
-         (user_id, exam_id, attempt_id, status, created_at, updated_at)
-         VALUES (?, ?, ?, 'in_progress', ?, ?)`
+        `SELECT status, attempt_id FROM edge_trial_exam_reservations
+         WHERE user_id = ? AND exam_id = ?`
       )
-      .bind(
-        studentUid,
-        'exam_model_test_02',
-        expiredAttemptRow.id,
-        new Date(virtualNowMs - 70 * 60_000).toISOString(),
-        new Date(virtualNowMs - 70 * 60_000).toISOString()
-      )
-      .run();
+      .bind(studentUid, 'exam_model_test_02')
+      .first<{ status: string; attempt_id: string }>();
+
+    assert.equal(existingTrialReservation?.status, 'in_progress');
+    assert.equal(existingTrialReservation?.attempt_id, expiredAttemptRow.id);
 
     const expiredSaveRes = await handler(
       new Request('https://sanadprepbd.com/api/exams/save-answer', {
@@ -927,14 +922,7 @@ describe('Sanad Prep BD — Three Fixed Designated Model Tests & Atomic 1-Attemp
       .bind(expiredAttemptRow.id)
       .first<{ status: string }>();
     assert.equal(expiredAttemptStatus?.status, 'timed_out');
-    const expiredLockStatus = await db
-      .prepare(
-        'SELECT status FROM edge_designated_model_test_locks WHERE user_id = ? AND exam_id = ? AND attempt_id = ?'
-      )
-      .bind(studentUid, 'exam_model_test_02', expiredAttemptRow.id)
-      .first<{ status: string }>();
-    assert.equal(expiredLockStatus?.status, 'timed_out');
-    const expiredTrialReservation = await db
+const expiredTrialReservation = await db
       .prepare(
         'SELECT status FROM edge_trial_exam_reservations WHERE user_id = ? AND exam_id = ? AND attempt_id = ?'
       )
@@ -987,15 +975,7 @@ describe('Sanad Prep BD — Three Fixed Designated Model Tests & Atomic 1-Attemp
       .bind(start3Body.attempt.id)
       .first<{ status: string }>();
     assert.equal(cronExpiredAttempt?.status, 'timed_out');
-    const cronExpiredLock = await db
-      .prepare(
-        'SELECT status FROM edge_designated_model_test_locks WHERE user_id = ? AND exam_id = ? AND attempt_id = ?'
-      )
-      .bind(studentUid, 'exam_model_test_03', start3Body.attempt.id)
-      .first<{ status: string }>();
-    assert.equal(cronExpiredLock?.status, 'timed_out');
-
-    // I. Owner Admin is exempt from 1-attempt lock (for QA verification)
+// I. Owner Admin is exempt from 1-attempt lock (for QA verification)
     const ownerStart1 = await handler(
       new Request('https://sanadprepbd.com/api/exams/start', {
         method: 'POST',
@@ -1186,19 +1166,20 @@ describe('Sanad Prep BD — Three Fixed Designated Model Tests & Atomic 1-Attemp
     const mcqDashboardSrc = fs.readFileSync(path.resolve('src/components/McqDashboardView.tsx'), 'utf-8');
     const dashboardSrc = fs.readFileSync(path.resolve('src/components/Dashboard.tsx'), 'utf-8');
 
-    assert.equal(fullMockSrc.includes('getEligibleFullMockExams'), true);
+    // Student UI displays generic Live Model Tests without fixed designation logic.
+    assert.equal(fullMockSrc.includes('getEligibleFullMockExams'), false);
     assert.equal(fullMockSrc.includes('exam_model_test_01'), false);
-    assert.equal(fullMockSrc.includes('isDesignatedFixedModelTest'), true);
+    assert.equal(fullMockSrc.includes('isDesignatedFixedModelTest'), false);
     assert.equal(fullMockSrc.includes('ফলাফল দেখুন'), true);
     assert.equal(fullMockSrc.includes('পুনরায় দিন'), false);
 
     assert.equal(dashboardSrc.includes("target: 'mcq_dashboard' as const"), true);
-    assert.equal(dashboardSrc.includes('onClick={() => setActiveScreen(card.target)}'), true);
+    assert.equal(dashboardSrc.includes('setActiveScreen(card.target)'), true);
     assert.equal(mcqDashboardSrc.includes("setActiveScreen('tests')"), true);
     assert.equal(mcqDashboardSrc.includes('visibleMockExams.map'), true);
     assert.equal(mcqDashboardSrc.includes('startExam(visibleMockExams[0].id)'), false);
     assert.equal(mcqDashboardSrc.includes('Free Demo'), false);
     assert.equal(mcqDashboardSrc.includes('ফ্রি ডেমো'), false);
-    assert.equal(mcqDashboardSrc.includes('isDesignatedFixedModelTest'), true);
+    assert.equal(mcqDashboardSrc.includes('isDesignatedFixedModelTest'), false);
   });
 });

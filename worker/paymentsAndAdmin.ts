@@ -2002,6 +2002,60 @@ export async function handlePaymentsAndAdminRoutes(
       }
     }
 
+    // Include Firebase Authentication accounts even when no Firestore/D1 profile exists.
+    const authVerificationByUid = new Map<string, boolean>();
+    if (env.FIREBASE_AUTH) {
+      let nextPageToken = '';
+      for (let page = 0; page < 10; page += 1) {
+        const batchUrl = new URL(
+          `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/accounts:batchGet`
+        );
+        batchUrl.searchParams.set('maxResults', '1000');
+        if (nextPageToken) batchUrl.searchParams.set('nextPageToken', nextPageToken);
+
+        const batchResponse = await env.FIREBASE_AUTH.fetch(new Request(batchUrl.toString(), {
+          method: 'GET'
+        }));
+        if (!batchResponse.ok) {
+          throw new WorkerHttpError(502, 'FIREBASE_AUTH_LIST_FAILED', 'Firebase Authentication থেকে শিক্ষার্থীদের তালিকা আনা যায়নি।');
+        }
+
+        const batchData = await batchResponse.json() as {
+          users?: Array<{
+            localId?: string;
+            email?: string;
+            displayName?: string;
+            phoneNumber?: string;
+            createdAt?: string;
+            emailVerified?: boolean;
+          }>;
+          nextPageToken?: string;
+        };
+
+        for (const user of batchData.users || []) {
+          if (!user.localId || user.localId === ownerUid) continue;
+
+          const createdAtMs = Number(user.createdAt);
+          const registeredAt = Number.isFinite(createdAtMs) && createdAtMs > 0
+            ? new Date(createdAtMs).toISOString()
+            : null;
+
+          upsertStudentSeed(user.localId, {
+            name: user.displayName || 'শিক্ষার্থী',
+            email: user.email || '',
+            phone: user.phoneNumber || '',
+            registeredAt
+          });
+
+          if (typeof user.emailVerified === 'boolean') {
+            authVerificationByUid.set(user.localId, user.emailVerified);
+          }
+        }
+
+        nextPageToken = batchData.nextPageToken || '';
+        if (!nextPageToken) break;
+      }
+    }
     let students = Array.from(studentMap.values()).map(s => {
       const hasPaid = Boolean(
         s.paidSubscription &&
@@ -2043,15 +2097,153 @@ export async function handlePaymentsAndAdminRoutes(
       return (a.name || a.email || a.uid).localeCompare(b.name || b.email || b.uid);
     });
 
+    const selectedStudents = students.slice(0, limit);
+    const verificationByUid = new Map<string, boolean>(authVerificationByUid);
+
+    // Firebase Auth is the authoritative source for email verification.
+    if (env.FIREBASE_AUTH && selectedStudents.length > 0) {
+      try {
+        const lookupResponse = await env.FIREBASE_AUTH.fetch(new Request(
+          `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/accounts:lookup`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ localId: selectedStudents.map(student => student.uid) })
+          }
+        ));
+
+        if (lookupResponse.ok) {
+          const lookupData = await lookupResponse.json() as {
+            users?: Array<{ localId?: string; emailVerified?: boolean }>;
+          };
+          for (const user of lookupData.users || []) {
+            if (user.localId && typeof user.emailVerified === 'boolean') {
+              verificationByUid.set(user.localId, user.emailVerified);
+            }
+          }
+        }
+      } catch {
+        // Keep status unknown if Firebase Auth lookup fails.
+      }
+    }
+
+    for (const student of selectedStudents) {
+      student.emailVerified = verificationByUid.get(student.uid) ?? null;
+    }
+
     return {
       status: 200,
       payload: {
-        students: students.slice(0, limit),
+        students: selectedStudents,
         total: students.length
       }
     };
   }
 
+  // Owner Admin: manually verify a student's Firebase Authentication email.
+  if (pathname === '/api/admin/students/verify-email' && method === 'POST') {
+    const authUser = await authenticateFirebaseRequest(ctx.request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    assertOwnerAdmin(authUser, env);
+
+    const body = await parsePhase3JsonBody(ctx.request);
+    const targetUid = typeof body.userId === 'string' ? body.userId.trim() : '';
+
+    if (!targetUid || targetUid.length > 128) {
+      throw new WorkerHttpError(400, 'INVALID_USER_ID', 'সঠিক শিক্ষার্থী নির্বাচন করুন।');
+    }
+
+    const ownerUid = resolveEffectiveOwnerAdmin(env)?.uid || '';
+    if (targetUid === authUser.uid || (ownerUid && targetUid === ownerUid)) {
+      throw new WorkerHttpError(400, 'OWNER_VERIFICATION_BLOCKED', 'Owner Admin account এইভাবে পরিবর্তন করা যাবে না।');
+    }
+
+    if (!env.FIREBASE_AUTH) {
+      throw new WorkerHttpError(503, 'FIREBASE_AUTH_UNAVAILABLE', 'Firebase Authentication সংযোগ বর্তমানে পাওয়া যাচ্ছে না।');
+    }
+
+    const endpoint = `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/accounts:lookup`;
+    const lookupResponse = await env.FIREBASE_AUTH.fetch(new Request(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ localId: [targetUid] })
+    }));
+
+    if (!lookupResponse.ok) {
+      throw new WorkerHttpError(502, 'FIREBASE_AUTH_LOOKUP_FAILED', 'Firebase থেকে শিক্ষার্থীর তথ্য যাচাই করা যায়নি।');
+    }
+
+    const lookupData = await lookupResponse.json() as {
+      users?: Array<{ localId?: string; email?: string; emailVerified?: boolean }>;
+    };
+    const target = (lookupData.users || []).find(user => user.localId === targetUid);
+
+    if (!target) {
+      throw new WorkerHttpError(404, 'STUDENT_NOT_FOUND', 'Firebase Authentication-এ শিক্ষার্থীকে পাওয়া যায়নি।');
+    }
+
+    if (target.emailVerified === true) {
+      return {
+        status: 200,
+        payload: {
+          success: true,
+          emailVerified: true,
+          uid: targetUid,
+          email: target.email || '',
+          alreadyVerified: true
+        }
+      };
+    }
+
+    const updateResponse = await env.FIREBASE_AUTH.fetch(new Request(
+      `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/accounts:update`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ localId: targetUid, emailVerified: true })
+      }
+    ));
+
+    if (!updateResponse.ok) {
+      throw new WorkerHttpError(502, 'FIREBASE_AUTH_UPDATE_FAILED', 'Firebase email verification সম্পন্ন করা যায়নি।');
+    }
+
+    const updateData = await updateResponse.json() as {
+      localId?: string;
+      email?: string;
+      emailVerified?: boolean;
+    };
+
+    if (updateData.localId !== targetUid || updateData.emailVerified !== true) {
+      throw new WorkerHttpError(502, 'FIREBASE_AUTH_UPDATE_UNCONFIRMED', 'Firebase verification পরিবর্তন নিশ্চিত করতে পারেনি।');
+    }
+
+    const auditEntry: AuditLog = {
+      id: makeAuditId(nowMs),
+      userId: authUser.uid,
+      userName: authUser.email || 'Owner Admin',
+      action: 'ADMIN_MANUAL_EMAIL_VERIFICATION',
+      details: `Manually verified Firebase Auth email for ${target.email || targetUid}; targetUid=${targetUid}; method=owner_admin_manual`,
+      timestamp: nowIso
+    };
+    await writeAuditLogD1(db, auditEntry, false);
+
+    return {
+      status: 200,
+      payload: {
+        success: true,
+        emailVerified: true,
+        uid: targetUid,
+        email: updateData.email || target.email || '',
+        alreadyVerified: false
+      }
+    };
+  }
   if (pathname === '/api/admin/complimentary-access' && method === 'GET') {
     const authUser = await authenticateFirebaseRequest(ctx.request, {
       projectId,
@@ -4198,6 +4390,45 @@ export async function handlePaymentsAndAdminRoutes(
     });
   }
 
+  if (pathname === '/api/admin/exam-results' && method === 'GET') {
+    const authUser = await authenticateFirebaseRequest(ctx.request, {
+      projectId,
+      environment: env.ENVIRONMENT,
+      jwksFetcher: ctx.jwksFetcher,
+      tokenVerifier: ctx.tokenVerifier,
+      nowMs
+    });
+    assertOwnerAdmin(authUser, env);
+
+    const ownerClient = firestoreClient.withToken(authUser.idToken);
+    const [fsResults, d1Results] = await Promise.all([
+      ownerClient
+        .listDocuments<Record<string, unknown>>('examResults', {
+          pageSize: 500,
+          maxPages: 10,
+          fallbackToRunQueryOn403: true
+        })
+        .catch(() => [] as Array<Record<string, unknown> & { id: string }>),
+      listAllExamResultsD1(db)
+    ]);
+
+    const resultMap = new Map<string, ExamResult>();
+    for (const result of fsResults) {
+      resultMap.set(result.id, result as unknown as ExamResult);
+    }
+    for (const result of d1Results) {
+      resultMap.set(result.id, result);
+    }
+
+    const results = Array.from(resultMap.values()).sort(
+      (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime()
+    );
+
+    return {
+      status: 200,
+      payload: { results }
+    };
+  }
   if (pathname === '/api/admin/dashboard-stats' && method === 'GET') {
     const authUser = await authenticateFirebaseRequest(ctx.request, {
       projectId,

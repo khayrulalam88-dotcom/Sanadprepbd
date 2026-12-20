@@ -66,48 +66,63 @@ export const LandingPage: React.FC = () => {
 
   return (
     <div className="w-full max-w-6xl mx-auto pb-16 sm:pb-20">
-      <section className="relative isolate overflow-hidden rounded-[1.75rem] sm:rounded-[2rem] bg-[#0D2239] text-white shadow-[0_24px_70px_rgba(13,34,57,0.16)]">
+      <section className="relative isolate overflow-hidden rounded-[1.75rem] sm:rounded-[2rem] bg-gradient-to-br from-[#C7D9C8] via-[#B5CEBA] to-[#A4C3AD] text-[#153B2D] shadow-[0_24px_70px_rgba(13,34,57,0.16)]">
         <div aria-hidden="true" className="absolute inset-0 -z-10">
-          <div className="absolute -right-24 -top-32 h-96 w-96 rounded-full border border-[#D4AF37]/15" />
-          <div className="absolute -right-10 -top-16 h-64 w-64 rounded-full border border-[#D4AF37]/15" />
-          <div className="absolute -bottom-40 -left-20 h-80 w-80 rounded-full bg-[#0D9488]/10 blur-3xl" />
-          <div className="absolute inset-y-0 right-0 w-1/2 bg-gradient-to-l from-white/[0.035] to-transparent" />
+          <div className="absolute -right-24 -top-32 h-96 w-96 rounded-full border border-[#477D60]/15" />
+          <div className="absolute -right-10 -top-16 h-64 w-64 rounded-full border border-[#477D60]/15" />
+          <div className="absolute -bottom-40 -left-20 h-80 w-80 rounded-full bg-[#3B8B65]/15 blur-3xl" />
+          <div className="absolute inset-y-0 right-0 w-1/2 bg-gradient-to-l from-[#3B8B65]/[0.07] to-transparent" />
         </div>
 
-        <div className="grid items-center gap-10 px-6 py-11 sm:px-10 sm:py-14 lg:grid-cols-[1.25fr_0.75fr] lg:gap-8 lg:px-14 lg:py-[4.5rem]">
+        <div className="grid items-center gap-4 px-5 py-6 sm:px-8 sm:py-7 lg:grid-cols-[1.3fr_0.7fr] lg:gap-4 lg:px-10 lg:py-8">
           <div className="max-w-2xl">
-            <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-[#D4AF37]/30 bg-white/[0.06] px-3.5 py-2 text-[11px] font-bold tracking-[0.12em] text-[#E7CD8B] sm:text-xs">
-              <Scale className="h-4 w-4" />
-              <span>সনদ প্রস্তুতি বিডি <span className="mx-1 text-white/35">/</span> SANAD PREP BD</span>
+            <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-4">
+              <div className="flex shrink-0 items-center gap-3">
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#B99A52]/60 bg-[#B99A52]/10">
+                  <Scale className="h-7 w-7 stroke-[1.5] text-[#A17D32]" />
+                </div>
+                <div className="flex flex-col">
+                  <span className="text-lg font-extrabold leading-tight text-[#153B2D]">
+                    সনদ প্রস্তুতি বিডি
+                  </span>
+                  <span className="mt-1 text-[10px] font-bold tracking-[0.18em] text-[#A17D32]">
+                    SANAD PREP BD
+                  </span>
+                </div>
+              </div>
+
+              <h1 className="max-w-[520px] text-[1.35rem] font-extrabold leading-[1.3] tracking-tight text-[#153B2D] sm:text-[1.45rem] lg:text-[1.6rem]">
+                {language === 'bn'
+                  ? 'আপনার বার কাউন্সিল পরীক্ষার প্রস্তুতি এবার হোক আরও সহজ, স্মার্ট ও আত্মবিশ্বাসী!'
+                  : 'Make your Bar Council exam preparation easier, smarter and more confident!'}
+              </h1>
             </div>
 
-            <h1 className="max-w-[15ch] text-[2.15rem] font-extrabold leading-[1.2] tracking-tight text-white sm:text-5xl lg:text-[3.35rem]">
-              {language === 'bn'
-                ? 'অনুশীলনে দক্ষতা, প্রস্তুতিতে আত্মবিশ্বাস।'
-                : 'Practice with Discipline. Prepare with Confidence.'}
-            </h1>
+            <p className="mt-3 text-sm font-extrabold tracking-wide text-[#A17D32]">
+              অনুশীলনে দক্ষতা, প্রস্তুতিতে আত্মবিশ্বাস।
+            </p>
 
-            <p className="mt-5 max-w-xl text-sm leading-7 text-slate-300 sm:text-base sm:leading-8">
+            <p className="mt-3 max-w-xl text-sm font-bold leading-6 text-[#153B2D]/90 sm:text-base sm:leading-7">
               {language === 'bn'
-                ? 'বার কাউন্সিল পরীক্ষার প্রস্তুতি হোক পরিকল্পিত, নিয়মিত ও আত্মবিশ্বাসের সঙ্গে।'
+                ? 'MCQ, লিখিত ও ভাইভা—প্রস্তুতির প্রতিটি ধাপে অনুশীলন করুন একটি নির্ভরযোগ্য প্ল্যাটফর্মে।'
                 : 'Prepare for the Bar Council examination with a structured, focused and consistent approach.'}
             </p>
 
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+            <div className="mt-5 flex flex-col gap-2 sm:flex-row">
               <button
                 type="button"
                 onClick={() => isLoggedIn ? setActiveScreen('dashboard') : openAuthModal('signup')}
-                className="inline-flex min-h-12 items-center justify-center gap-2.5 rounded-xl bg-[#D4AF37] px-6 py-3 text-sm font-extrabold text-[#102A43] shadow-lg shadow-black/10 transition hover:-translate-y-0.5 hover:bg-[#E2C477] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2C477] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0D2239]"
+                className="group inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#F5D98B] bg-gradient-to-r from-[#E7BD55] via-[#F4D47E] to-[#D9A936] px-5 py-2.5 text-sm font-extrabold tracking-tight text-[#10243A] shadow-[0_8px_24px_rgba(212,175,55,0.25)] transition-all duration-300 hover:-translate-y-1 hover:from-[#F2D17C] hover:via-[#FFE6A0] hover:to-[#E7BD55] hover:shadow-[0_12px_30px_rgba(212,175,55,0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5D98B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#EDF3E9]"
               >
                 <Play className="h-4 w-4 fill-current" />
-                <span>{isLoggedIn ? t('ড্যাশবোর্ডে প্রবেশ করুন', 'Go to Dashboard') : 'প্রস্তুতি শুরু করুন'}</span>
-                <ArrowRight className="h-4 w-4" />
+                <span>{t('ড্যাশবোর্ডে প্রবেশ করুন', 'Go to Dashboard')}</span>
+                <ArrowRight className="h-5 w-5 transition-transform duration-300 group-hover:translate-x-1" />
               </button>
               {!isLoggedIn && (
                 <button
                   type="button"
                   onClick={() => openAuthModal('signin')}
-                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/[0.06] px-6 py-3 text-sm font-bold text-white transition hover:border-white/35 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#477D60]/30 bg-white/55 px-6 py-3 text-sm font-bold text-[#153B2D] transition hover:border-[#477D60]/50 hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
                 >
                   <LogIn className="h-4 w-4 text-[#E2C477]" />
                   শিক্ষার্থী লগইন
@@ -117,22 +132,37 @@ export const LandingPage: React.FC = () => {
           </div>
 
           <div className="hidden lg:flex lg:justify-end">
-            <div className="relative flex h-[19rem] w-[19rem] items-center justify-center rounded-full border border-[#D4AF37]/20 bg-white/[0.025]">
-              <div className="absolute inset-5 rounded-full border border-white/10" />
-              <div className="absolute inset-10 rounded-full border border-[#D4AF37]/20" />
-              <div className="relative flex h-40 w-40 items-center justify-center rounded-[2rem] border border-[#D4AF37]/30 bg-gradient-to-br from-white/10 to-white/[0.025] shadow-2xl shadow-black/20">
-                <Scale className="h-[4.5rem] w-[4.5rem] stroke-[1.15] text-[#E2C477]" />
+            <div className="relative flex h-[15rem] w-[15rem] items-center justify-center">
+              <div className="absolute inset-0 rounded-full border border-[#D4AF37]/35" />
+              <div className="absolute inset-5 rounded-full border border-[#477D60]/20" />
+              <div className="absolute inset-11 rounded-full border border-[#D4AF37]/25" />
+              <div className="absolute h-72 w-72 rounded-full bg-[#D4AF37]/10 blur-3xl" />
+
+              <div className="relative z-10 flex h-36 w-36 flex-col items-center justify-center rounded-full border border-[#D4AF37]/60 bg-gradient-to-br from-[#397B59] via-[#245C43] to-[#173D32] shadow-[0_20px_60px_rgba(0,0,0,0.4)]">
+                <div className="flex h-16 w-16 items-center justify-center rounded-full border border-[#D4AF37]/50 bg-[#D4AF37]/10 shadow-inner">
+                  <Scale className="h-14 w-14 stroke-[1.1] text-[#A17D32]" />
+                </div>
+                <p className="mt-4 text-[11px] font-extrabold tracking-[0.22em] text-[#A17D32]">
+                  BAR COUNCIL
+                </p>
+                <p className="mt-1 text-sm font-bold tracking-wide text-[#153B2D]">
+                  Exam Preparation
+                </p>
               </div>
-              <div className="absolute bottom-7 left-0 rounded-xl border border-white/10 bg-[#17334F]/90 px-4 py-2.5 shadow-xl backdrop-blur">
-                <p className="text-[10px] font-semibold tracking-[0.16em] text-slate-400">BAR COUNCIL</p>
-                <p className="mt-0.5 text-sm font-bold text-white">Exam Preparation</p>
+
+              <div className="absolute bottom-7 left-3 z-20 w-44 -rotate-3 rounded-md border border-[#D4AF37]/50 bg-gradient-to-r from-[#397B59] to-[#245C43] px-4 py-3 shadow-xl">
+                <div className="h-1 rounded-full bg-[#D4AF37]/70" />
+                <p className="mt-2 text-[10px] font-bold tracking-[0.16em] text-[#A17D32]">LAW & JUSTICE</p>
               </div>
-              <div className="absolute right-0 top-9 rounded-full border border-[#D4AF37]/30 bg-[#17334F] p-3 text-[#E2C477]">
-                <CheckCircle2 className="h-5 w-5" />
+
+              <div className="absolute bottom-1 left-10 z-10 h-3 w-52 rounded-full bg-[#D4AF37]/80 shadow-[0_5px_18px_rgba(212,175,55,0.25)]" />
+
+              <div className="absolute right-5 top-8 flex h-12 w-12 items-center justify-center rounded-full border border-[#D4AF37]/50 bg-[#E5EFE5] text-[#A17D32] shadow-lg">
+                <CheckCircle2 className="h-6 w-6" />
               </div>
+              <div className="absolute left-10 top-12 h-2.5 w-2.5 rounded-full bg-[#E8C66F]" />
             </div>
-          </div>
-        </div>
+          </div>        </div>
         <div className="h-1 w-full bg-gradient-to-r from-transparent via-[#D4AF37]/80 to-transparent" />
       </section>
 
@@ -142,7 +172,7 @@ export const LandingPage: React.FC = () => {
             <p className="mb-2 text-[11px] font-extrabold tracking-[0.18em] text-[#A17D2D] dark:text-[#D4AF37]">
               YOUR PREPARATION
             </p>
-            <h2 id="prep-modes-heading" className="text-2xl font-extrabold tracking-tight text-[#102A43] dark:text-white sm:text-[1.8rem]">
+            <h2 id="prep-modes-heading" className="text-2xl font-extrabold tracking-tight text-[#285442] dark:text-[#E5F0E9] sm:text-[1.8rem]">
               {t('প্রস্তুতির তিনটি ধাপ', 'Three Pillars of Preparation')}
             </h2>
           </div>
@@ -180,8 +210,8 @@ export const LandingPage: React.FC = () => {
                     card.id === "mcq"
                       ? "bg-white/10 text-[#F0D9F4]"
                       : card.id === "written"
-                        ? "bg-white/65 text-[#79513E]"
-                        : "bg-white/65 text-[#315D4D]"
+                        ? "bg-white/55 text-[#79513E]"
+                        : "bg-white/55 text-[#315D4D]"
                   }`}>
                     {card.number}
                   </span>
@@ -190,7 +220,7 @@ export const LandingPage: React.FC = () => {
                 <div className="mt-8 flex-1">
                   <h3 className={`text-[25px] font-extrabold leading-tight tracking-tight ${
                     card.id === "mcq"
-                      ? "text-white"
+                      ? "text-[#F2EAF4]"
                       : card.id === "written"
                         ? "text-[#4B3028]"
                         : "text-[#244B40]"
@@ -212,8 +242,8 @@ export const LandingPage: React.FC = () => {
                     card.id === "mcq"
                       ? "bg-white/10 text-[#F0D9F4]"
                       : card.id === "written"
-                        ? "bg-white/65 text-[#79513E]"
-                        : "bg-white/65 text-[#315D4D]"
+                        ? "bg-white/55 text-[#79513E]"
+                        : "bg-white/55 text-[#315D4D]"
                   }`}>
                     {card.detail}
                   </div>
@@ -226,8 +256,8 @@ export const LandingPage: React.FC = () => {
                     card.id === "mcq"
                       ? "bg-[#E8D4EC] text-[#4B2850] hover:bg-white focus-visible:ring-[#E8D4EC]"
                       : card.id === "written"
-                        ? "bg-[#B95D42] text-white hover:bg-[#984630] focus-visible:ring-[#B95D42]"
-                        : "bg-[#355F50] text-white hover:bg-[#264B3E] focus-visible:ring-[#648D7D]"
+                        ? "bg-[#B95D42] text-[#153B2D] hover:bg-[#984630] focus-visible:ring-[#B95D42]"
+                        : "bg-[#355F50] text-[#153B2D] hover:bg-[#264B3E] focus-visible:ring-[#648D7D]"
                   }`}
                 >
                   <span>{t('প্রবেশ করুন', 'Explore')}</span>
@@ -246,7 +276,7 @@ export const LandingPage: React.FC = () => {
               <CheckCircle2 className="h-4 w-4" />
               <p className="text-[11px] font-extrabold tracking-[0.15em]">START WITH FREE ACCESS</p>
             </div>
-            <h2 className="mt-2 text-lg font-extrabold text-[#102A43] dark:text-white sm:text-xl">
+            <h2 className="mt-2 text-lg font-extrabold text-[#285442] dark:text-[#E5F0E9] sm:text-xl">
               নিবন্ধন করেই বিনামূল্যে প্রস্তুতি শুরু করুন।
             </h2>
             <div className="mt-4 flex flex-col gap-2.5 text-sm text-slate-700 dark:text-slate-300 sm:flex-row sm:gap-7">
@@ -275,3 +305,4 @@ export const LandingPage: React.FC = () => {
     </div>
   );
 };
+

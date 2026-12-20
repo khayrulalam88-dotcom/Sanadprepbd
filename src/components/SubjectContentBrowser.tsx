@@ -164,7 +164,7 @@ export const SubjectContentBrowser: React.FC<SubjectContentBrowserProps> = ({
   const rows: NormalizedRow[] = useMemo(() => {
     let list: NormalizedRow[] = [];
     if (selectedCategory === 'dhara') {
-      list = materials.map(mat => {
+      list = materials.filter(mat => { const id = (mat.subjectId || mat.sectionId || 'sub_cpc') as CanonicalSubjectId; return (selectedSubjectId === 'all' || id === selectedSubjectId) && isSubjectUnlocked(id); }).map(mat => {
         const subId = (mat.subjectId || mat.sectionId || 'sub_cpc') as CanonicalSubjectId;
         const sec = subjectLookup.get(subId);
         const itemKey = buildSyllabusItemKey('study_material', mat.id);
@@ -180,7 +180,7 @@ export const SubjectContentBrowser: React.FC<SubjectContentBrowserProps> = ({
         };
       });
     } else if (selectedCategory === 'question_answer') {
-      list = writtenItems.map(item => {
+      list = writtenItems.filter(item => (selectedSubjectId === 'all' || item.subjectId === selectedSubjectId) && isSubjectUnlocked(item.subjectId)).map(item => {
         const sec = subjectLookup.get(item.subjectId);
         const itemKey = buildSyllabusItemKey('written_question', item.id);
         return {
@@ -197,7 +197,7 @@ export const SubjectContentBrowser: React.FC<SubjectContentBrowserProps> = ({
         };
       });
     } else if (selectedCategory === 'drafting') {
-      list = draftingItems.map(item => {
+      list = draftingItems.filter(item => { const id = (item.subjectId || 'sub_cpc') as CanonicalSubjectId; return (selectedSubjectId === 'all' || id === selectedSubjectId) && isSubjectUnlocked(id); }).map(item => {
         const subId = (item.subjectId || 'sub_cpc') as CanonicalSubjectId;
         const sec = subjectLookup.get(subId);
         const itemKey = buildSyllabusItemKey('drafting_item', item.id);
@@ -213,7 +213,7 @@ export const SubjectContentBrowser: React.FC<SubjectContentBrowserProps> = ({
         };
       });
     } else {
-      list = problemItems.map(item => {
+      list = problemItems.filter(item => { const id = (item.subjectId || item.relatedSubjectId || 'sub_cpc') as CanonicalSubjectId; return (selectedSubjectId === 'all' || id === selectedSubjectId) && isSubjectUnlocked(id); }).map(item => {
         const subId = (item.subjectId || item.relatedSubjectId || 'sub_cpc') as CanonicalSubjectId;
         const sec = subjectLookup.get(subId);
         const itemKey = buildSyllabusItemKey('problem_solution', item.id);
@@ -247,6 +247,8 @@ export const SubjectContentBrowser: React.FC<SubjectContentBrowserProps> = ({
     language,
     completedSet,
     completionFilter,
+    selectedSubjectId,
+    isSubjectUnlocked,
     t
   ]);
 
@@ -282,7 +284,7 @@ export const SubjectContentBrowser: React.FC<SubjectContentBrowserProps> = ({
           </button>
 
           {CANONICAL_LAW_SUBJECT_SECTIONS.map(sec => {
-            const lockedInTour = Boolean(packageAccess.isTrialAccess && !isSubjectUnlocked(sec.id));
+            const lockedInTour = !isSubjectUnlocked(sec.id);
             return (
               <button
                 key={sec.id}

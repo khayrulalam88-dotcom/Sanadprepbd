@@ -1,23 +1,23 @@
-@import "tailwindcss";
+﻿@import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
     --font-bengali: 'Hind Siliguri', 'Noto Sans Bengali', 'Inter', system-ui, -apple-system, sans-serif;
-    --color-primary: #102A43;
-    --color-secondary: #243B53;
-    --color-gold: #D4AF37;
-    --color-bg: #F5F7FA;
+    --color-primary: #16835D;
+    --color-secondary: #285442;
+    --color-gold: #B99A52;
+    --color-bg: #F6F8F3;
     --color-surface: #FFFFFF;
-    --color-text: #243447;
+    --color-text: #263B32;
     --color-success: #218838;
     --color-error: #C62828;
   }
 
   .dark {
-    --color-bg: #020617;
-    --color-surface: #0F172A;
-    --color-text: #E2E8F0;
+    --color-bg: #102D23;
+    --color-surface: #193A2E;
+    --color-text: #E5F0E9;
   }
 
   body {
@@ -48,8 +48,8 @@
 .border-gold-500 { border-color: #D4AF37; }
 .border-gold-400 { border-color: #E6C86E; }
 
-.bg-brand-bg { background-color: #F5F7FA; }
-.text-brand-main { color: #243447; }
+.bg-brand-bg { background-color: #F6F8F3; }
+.text-brand-main { color: #263B32; }
 
 .text-success-700 { color: #218838; }
 .bg-success-600 { background-color: #218838; }
@@ -133,4 +133,5 @@ html.dark ::-webkit-scrollbar-thumb {
 html.dark ::-webkit-scrollbar-thumb:hover {
   background: #475569;
 }
+
 

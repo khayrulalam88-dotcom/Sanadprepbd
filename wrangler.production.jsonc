@@ -27,6 +27,15 @@
     "QUESTION_BANK_CACHE_TTL_MS": "3600000",
     "ALLOWED_ORIGIN": "https://s--khayrul-alam.khayrulalam88.workers.dev,https://sanadprepbd.com,https://www.sanadprepbd.com"
   },
+  "federated_credentials": [
+    {
+      "binding": "FIREBASE_AUTH",
+      "provider": "gcp",
+      "workload_identity_provider": "projects/533350425747/locations/global/workloadIdentityPools/cloudflare-workers/providers/cloudflare-workers",
+      "service_account": "firebase-adminsdk-fbsvc@galvanic-aviary-tzp2g.iam.gserviceaccount.com",
+      "scopes": ["https://www.googleapis.com/auth/cloud-platform"]
+    }
+  ],
   "observability": {
     "enabled": true
   }

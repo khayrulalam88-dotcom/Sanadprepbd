@@ -27,7 +27,6 @@ import {
   getModelTestLiveStatusDisplay
 } from '../lib/dateTimeDhaka';
 import {
-  isDesignatedFixedModelTest,
   isGenuineActiveFullMock,
   isDemoFullMockExam
 } from '../lib/fullMockSelection';
@@ -541,7 +540,7 @@ export const McqDashboardView: React.FC = () => {
                         <span>{t('ফলাফল দেখুন', 'View Result')}</span>
                       </button>
 
-                      {isDesignatedFixedModelTest(exam) && (
+                      {exam.type === 'full_mock' && (
                         <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 inline-flex items-center gap-1">
                           <Lock className="w-3 h-3" />
                           <span>{t('১ বার অংশগ্রহণ সম্পন্ন', '1 Attempt Used')}</span>

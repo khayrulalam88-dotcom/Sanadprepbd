@@ -54,7 +54,6 @@ import { mergeSubjectQuestionPage } from '../lib/practiceQuestionHelpers';
 import { clearPersistedPracticePages } from '../lib/questionPagination';
 import { buildOfflineActionMessage, isBrowserOffline } from '../lib/pwaHelpers';
 import { MODEL_TESTS_30 } from '../data/initialExams';
-import { isDesignatedFixedModelTest } from '../lib/fullMockSelection';
 import {
   NavigationHistoryController,
   resolveScreenFromPath
@@ -132,6 +131,7 @@ import {
   apiAdminSoftDeleteExam,
   apiAdminFetchSubscriptions,
   apiAdminFetchDashboardStats,
+  apiAdminFetchExamResults,
   apiAdminFetchAuditLogs,
   apiAdminUpdateUser,
   apiAdminFetchPackages,
@@ -216,6 +216,7 @@ interface AppContextType {
   exams: Exam[];
   registerCreatedExam: (exam: Exam) => void;
   examResults: ExamResult[];
+  adminExamResults: ExamResult[];
   paymentRequests: PaymentRequest[];
   paymentSettings: PaymentSettings;
   updatePaymentSettings: (settings: Partial<PaymentSettings>) => Promise<{ success: boolean; error?: string }>;
@@ -412,7 +413,7 @@ interface AppContextType {
     password: string,
     isSignUp?: boolean,
     candidateName?: string
-  ) => Promise<{ success: boolean; needsEmailVerification?: boolean; error?: string }>;
+  ) => Promise<{ success: boolean; needsEmailVerification?: boolean; verificationEmailError?: string; error?: string }>;
   resendVerificationEmail: () => Promise<{ success: boolean; error?: string }>;
   refreshVerificationStatus: () => Promise<{ verified: boolean; error?: string }>;
   sendPasswordReset: (email: string) => Promise<{ success: boolean; error?: string }>;
@@ -560,6 +561,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   });
 
   // Results
+  const [adminExamResults, setAdminExamResults] = useState<ExamResult[]>([]);
   const [examResults, setExamResults] = useState<ExamResult[]>(() => {
     try {
       const saved = localStorage.getItem(LOCAL_STORAGE_KEY_RESULTS);
@@ -1571,6 +1573,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             apiResultsRes,
             apiExamsRes,
             apiAdminStatsRes,
+            apiAdminResultsRes,
             apiAdminAuditRes,
             apiNoticesRes,
             apiAdminPkgsRes
@@ -1580,6 +1583,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             apiFetchExamResults(uid),
             apiFetchExams(),
             isOwnerAdminSession ? apiAdminFetchDashboardStats() : Promise.resolve(null),
+            isOwnerAdminSession ? apiAdminFetchExamResults() : Promise.resolve(null),
             isOwnerAdminSession ? apiAdminFetchAuditLogs() : Promise.resolve(null),
             apiGetStudentNotices(),
             isOwnerAdminSession ? apiAdminFetchPackages() : Promise.resolve(null)
@@ -1625,6 +1629,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           setExamResults(mergedResults);
 
           if (isOwnerAdminSession) {
+            const allAdminResults = apiAdminResultsRes?.ok
+              ? apiAdminResultsRes.data?.results || []
+              : [];
+            allAdminResults.sort(
+              (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime()
+            );
+            setAdminExamResults(allAdminResults);
+
             if (apiAdminStatsRes?.ok && apiAdminStatsRes.data) {
               setAdminDashboardStats(apiAdminStatsRes.data);
             }
@@ -1643,6 +1655,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             }
           } else {
             setAdminDashboardStats(null);
+            setAdminExamResults([]);
           }
 
           const hasActiveSub = mergedSubs.some(
@@ -1732,7 +1745,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     password: string,
     isSignUp = false,
     candidateName?: string
-  ): Promise<{ success: boolean; needsEmailVerification?: boolean; error?: string }> => {
+  ): Promise<{ success: boolean; needsEmailVerification?: boolean; verificationEmailError?: string; error?: string }> => {
     explicitAuthInProgressRef.current = true;
     try {
       if (!auth) {
@@ -1743,8 +1756,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         ? await createUserWithEmailAndPassword(auth, trimmedEmail, password)
         : await signInWithEmailAndPassword(auth, trimmedEmail, password);
       const fbUser = userCredential.user;
+      let verificationEmailError: string | undefined;
       if (isSignUp && !fbUser.emailVerified) {
-        await sendEmailVerification(fbUser).catch(err => console.warn('Send email verification notice:', err));
+        await sendEmailVerification(fbUser).catch(err => {
+          console.warn('Send email verification notice:', err);
+          verificationEmailError = err instanceof Error ? err.message : 'Verification email could not be sent.';
+        });
       }
 
       const uid = fbUser.uid;
@@ -1812,7 +1829,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setApiSessionId(null);
         clearStoredActiveSession();
         setCurrentSession(null);
-        return { success: true, needsEmailVerification: true };
+        return { success: true, needsEmailVerification: true, verificationEmailError };
       }
 
       await syncAuthenticatedUserData(fbUser, false, {
@@ -2103,6 +2120,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setSyllabusProgress(null);
     setPaymentRequests([]);
     setExamResults([]);
+    setAdminExamResults([]);
     setAnsweredQuestions({});
     setPracticeProgressSummary({});
     setOverallPracticeProgress({ totalPublished: 0, uniqueAnswered: 0, percentage: 0 });
@@ -2283,6 +2301,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setComplimentaryAccess(null);
             setPaymentRequests([]);
         setExamResults([]);
+    setAdminExamResults([]);
         setAnsweredQuestions({});
         setPracticeProgressSummary({});
         setOverallPracticeProgress({ totalPublished: 0, uniqueAnswered: 0, percentage: 0 });
@@ -3226,14 +3245,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         return { success: false, reason: msg };
       }
       if (
-        isDesignatedFixedModelTest(exam) &&
+        exam.type === 'full_mock' &&
         !isOwnerStarting &&
         examResults.some(r => r.examId === exam.id)
       ) {
         const msg =
           language === 'bn'
-            ? 'এই নির্ধারিত মডেল টেস্টটি আপনি ইতিমধ্যে একবার দিয়েছেন। প্রতিটি নির্ধারিত মডেল টেস্টে সর্বোচ্চ ১ বার অংশগ্রহণ করা যায়।'
-            : 'You have already attempted this designated Model Test. Only 1 attempt is allowed per student.';
+            ? 'এই মডেল টেস্টটি আপনি ইতিমধ্যে একবার দিয়েছেন। প্রতিটি মডেল টেস্টে সর্বোচ্চ ১ বার অংশগ্রহণ করা যায়।'
+            : 'You have already attempted this Model Test. Only 1 attempt is allowed per student.';
         setExamLaunchError(msg);
         return { success: false, reason: msg };
       }
@@ -4624,6 +4643,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         exams,
         registerCreatedExam,
         examResults,
+        adminExamResults,
         paymentRequests,
         paymentSettings,
         updatePaymentSettings,

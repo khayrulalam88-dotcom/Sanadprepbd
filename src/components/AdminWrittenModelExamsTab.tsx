@@ -12,6 +12,7 @@ import {
   apiAdminSetWrittenModelExamStatus
 } from '../lib/api';
 import { CANONICAL_LAW_SUBJECT_SECTIONS } from '../data/contentSections';
+import { buildWrittenModelExamCsv } from '../utils/csvExport';
 import type { CanonicalSubjectId, WrittenModelExam, WrittenModelExamAttempt, WrittenQuestion } from '../types';
 
 type GradeDraft = { awardedMarks: string; feedback: string };
@@ -178,6 +179,20 @@ export const AdminWrittenModelExamsTab: React.FC = () => {
     finally { setBusy(false); }
   };
 
+  const downloadWrittenExamCsv = (fileName: string, rows: WrittenModelExamAttempt[]) => {
+    if (!selectedExam || rows.length === 0) return;
+    const csv = buildWrittenModelExamCsv(selectedExam, rows);
+    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   const selectedTotal = selectedExam?.questions?.reduce((sum, q) => sum + Number(gradeDrafts[q.id]?.awardedMarks || 0), 0) || 0;
 
   return (
@@ -236,7 +251,19 @@ export const AdminWrittenModelExamsTab: React.FC = () => {
         </section>
 
         <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
-          <h4 className="font-black text-sm">{t('পরীক্ষার্থী ও খাতা মূল্যায়ন','Candidates & Grading')}</h4>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="font-black text-sm">{t('পরীক্ষার্থী ও খাতা মূল্যায়ন','Candidates & Grading')}</h4>
+            <button
+              type="button"
+              disabled={!selectedExam || attempts.length === 0}
+              onClick={() => selectedExam && downloadWrittenExamCsv(
+                `written_exam_${selectedExam.id}_all_students.csv`, attempts
+              )}
+              className="rounded-lg bg-[#102A43] text-[#D4AF37] px-3 py-2 text-xs font-bold disabled:opacity-40"
+            >
+              {t('সব শিক্ষার্থীর রিপোর্ট CSV','Export all students CSV')} ({attempts.length})
+            </button>
+          </div>
           {!selectedExam ? <p className="text-xs text-slate-500">{t('বাম পাশ থেকে একটি পরীক্ষা নির্বাচন করুন।','Select an exam from the list.')}</p> : <>
             {attempts.map(attempt => <button key={attempt.id} onClick={() => selectAttempt(attempt)} className={`w-full rounded-xl border p-3 text-left ${selectedAttempt?.id === attempt.id ? 'border-[#D4AF37]' : 'border-slate-200 dark:border-slate-700'}`}>
               <span className="block text-sm font-bold">{attempt.studentName}</span><span className="block text-[11px] text-slate-500">{attempt.studentEmail} · {attempt.status}</span>
@@ -244,7 +271,22 @@ export const AdminWrittenModelExamsTab: React.FC = () => {
             {attempts.length === 0 && <p className="text-xs text-slate-500">{t('এখনো কেউ পরীক্ষা শুরু করেনি।','No candidates yet.')}</p>}
           </>}
           {selectedAttempt && selectedExam?.questions && <div className="border-t border-slate-200 dark:border-slate-700 pt-3 space-y-3">
-            <div className="flex items-center justify-between gap-2"><p className="font-bold text-sm">{selectedAttempt.studentName}</p><span className="text-xs text-slate-500">{selectedAttempt.status}</span></div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="font-bold text-sm">{selectedAttempt.studentName}</p>
+                <span className="text-xs text-slate-500">{selectedAttempt.status}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => downloadWrittenExamCsv(
+                  `written_exam_${selectedExam.id}_student_${selectedAttempt.userId}.csv`,
+                  [selectedAttempt]
+                )}
+                className="rounded-lg bg-teal-700 text-white px-3 py-2 text-xs font-bold"
+              >
+                {t('এই শিক্ষার্থীর রিপোর্ট CSV','Export this student CSV')}
+              </button>
+            </div>
             {selectedAttempt.status === 'whatsapp_opened' && <button disabled={busy} onClick={() => void markReceived(selectedAttempt)} className="rounded-lg bg-teal-50 text-teal-800 px-3 py-2 text-xs font-bold"><CheckCircle2 className="inline w-3.5 h-3.5 mr-1"/>{t('PDF খাতা পেয়েছি','Mark PDF received')}</button>}
             {(selectedAttempt.status === 'received' || selectedAttempt.status === 'graded') && selectedExam.questions.map(q => <div key={q.id} className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 space-y-2">
               <p className="text-xs font-bold">{q.titleBn} · {q.maxMarks} {t('নম্বর','marks')}</p>

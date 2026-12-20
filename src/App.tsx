@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -212,7 +212,7 @@ const MainContent: React.FC = () => {
     !(activeScreen === 'exam' && activeAttempt?.status === 'in_progress');
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F5F7FA] dark:bg-slate-950 text-[#243447] dark:text-slate-100 transition-colors">
+    <div className="min-h-screen flex flex-col bg-[var(--color-bg)] text-[var(--color-text)] transition-colors">
       <Navbar
         onOpenPortalDrawer={
           showPortalSidebar ? () => setMobilePortalDrawerOpen(true) : undefined
@@ -511,3 +511,4 @@ export default function App() {
     </AppErrorBoundary>
   );
 }
+

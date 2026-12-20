@@ -191,6 +191,7 @@ export interface ComplimentaryPackageAuditEntry {
 
 export interface AdminStudentSearchItem {
   uid: string;
+  emailVerified?: boolean | null;
   studentId?: string;
   name: string;
   email: string;

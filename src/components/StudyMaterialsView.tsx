@@ -90,6 +90,12 @@ export const StudyMaterialsView: React.FC = () => {
   const loadCategoryContent = useCallback(async () => {
     setLoading(true);
     setErrorMsg(null);
+    setMaterials([]);
+    setWrittenItems([]);
+    setDraftingItems([]);
+    setProblemItems([]);
+    setChapters([]);
+    setTopics([]);
     const needle = searchQuery.trim() || undefined;
 
     if (selectedCategory === 'dhara') {

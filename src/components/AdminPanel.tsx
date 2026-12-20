@@ -55,7 +55,8 @@ import {
   SubscriptionPackage,
   ExamDateConfig,
   AdminExamWithStats,
-  AdminExamAttemptSummary
+  AdminExamAttemptSummary,
+  ExamResult
 } from '../types';
 import { BulkImportModal } from './BulkImportModal';
 import { EditUserModal, EditableUserData } from './EditUserModal';
@@ -74,12 +75,8 @@ import {
 } from '../lib/api';
 import { auth, OWNER_ADMIN_EMAIL, isVerifiedOwnerAccount, resolveFrontendOwnerAdminUid } from '../lib/firebase';
 import { buildManualQuestionInput } from '../lib/adminQuestionHelpers';
-import { buildExamResultsCsv } from '../utils/csvExport';
+import { buildExamResultsCsv, buildExamStudentDetailsCsv } from '../utils/csvExport';
 import { sortPackagesByDisplayOrder } from '../utils/packagePricing';
-import {
-  getDesignatedFixedModelTests,
-  isDesignatedFixedModelTest
-} from '../lib/fullMockSelection';
 import {
   formatBarCouncilExamDateDhaka,
   formatDhakaDateTimeInputValue,
@@ -129,6 +126,7 @@ export const AdminPanel: React.FC = () => {
     recoverSession,
     auditLogs,
     examResults,
+    adminExamResults,
     adminDashboardStats,
     adminQuestionsState,
     adminQuestionsPageData,
@@ -147,11 +145,11 @@ export const AdminPanel: React.FC = () => {
     const studentIds = new Set<string>();
     subscriptions.forEach(s => s.userId && studentIds.add(s.userId));
     paymentRequests.forEach(p => p.userId && studentIds.add(p.userId));
-    examResults.forEach(r => r.userId && studentIds.add(r.userId));
+    adminExamResults.forEach(r => r.userId && studentIds.add(r.userId));
     return adminDashboardStats
       ? Math.max(adminDashboardStats.totalStudents, studentIds.size)
       : studentIds.size;
-  }, [adminDashboardStats, subscriptions, paymentRequests, examResults]);
+  }, [adminDashboardStats, subscriptions, paymentRequests, adminExamResults]);
 
   const activeSubscribers = React.useMemo(() => {
     const now = Date.now();
@@ -342,6 +340,8 @@ export const AdminPanel: React.FC = () => {
   // Exam Management filters, stats, edit & 72h Trial Model Tests selector
   const [examFilter, setExamFilter] = useState<'all' | 'active' | 'inactive' | 'trash'>('all');
   const [examSearch, setExamSearch] = useState<string>('');
+  const [selectedReportExamId, setSelectedReportExamId] = useState<string>('');
+  const [selectedReportStudentId, setSelectedReportStudentId] = useState<string>('');
   const [editingExamDateId, setEditingExamDateId] = useState<string | null>(null);
   const [scheduledDateInput, setScheduledDateInput] = useState<string>('');
   const [pendingDeleteExam, setPendingDeleteExam] = useState<Exam | null>(null);
@@ -751,18 +751,77 @@ export const AdminPanel: React.FC = () => {
     return matchesStatus && matchesSearch;
   });
 
-  // Export report to CSV (RFC-4180 escaped + spreadsheet formula injection hardened + Blob download)
-  const handleExportCSV = () => {
-    const csvContent = buildExamResultsCsv(examResults);
+  const downloadReportCsv = (fileName: string, csvContent: string) => {
     const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
     const blobUrl = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', blobUrl);
-    link.setAttribute('download', `bar_council_exam_results_${Date.now()}.csv`);
+    link.href = blobUrl;
+    link.download = fileName;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+  };
+
+  const reportExamOptions = Array.from(
+    new Map(
+      adminExamResults.map(result => [
+        result.examId,
+        {
+          id: result.examId,
+          title: result.examTitleBn || result.examTitleEn || result.examId
+        }
+      ])
+    ).values()
+  ).sort((a, b) => a.title.localeCompare(b.title, 'bn'));
+
+  const selectedReportResults = adminExamResults.filter(
+    result => result.examId === selectedReportExamId
+  );
+
+  const reportStudentOptions = Array.from(
+    new Map(
+      selectedReportResults
+        .filter(result => result.userId)
+        .map(result => [
+          result.userId,
+          {
+            id: result.userId,
+            name: result.studentName || result.userId
+          }
+        ])
+    ).values()
+  ).sort((a, b) => a.name.localeCompare(b.name, 'bn'));
+
+  const selectedStudentReportResults = selectedReportResults.filter(
+    result => result.userId === selectedReportStudentId
+  );
+
+  const handleExportCSV = () => {
+    if (adminExamResults.length === 0) return;
+
+    downloadReportCsv(
+      `sanad_prep_bd_all_exam_results_${Date.now()}.csv`,
+      buildExamResultsCsv(adminExamResults)
+    );
+  };
+
+  const handleExportSelectedExamResults = () => {
+    if (selectedReportResults.length === 0) return;
+
+    downloadReportCsv(
+      `sanad_prep_bd_exam_${Date.now()}.csv`,
+      buildExamResultsCsv(selectedReportResults)
+    );
+  };
+
+  const handleExportSelectedStudentDetails = () => {
+    if (selectedStudentReportResults.length === 0) return;
+
+    downloadReportCsv(
+      `sanad_prep_bd_student_${Date.now()}.csv`,
+      buildExamStudentDetailsCsv(selectedStudentReportResults)
+    );
   };
 
   const handleConfirmReject = async () => {
@@ -2678,123 +2737,6 @@ export const AdminPanel: React.FC = () => {
       {activeTab === 'exams' && (
         <div className="space-y-6">
 
-          {/* 3 Fixed Designated Model Tests Control Strip */}
-          <div
-            data-testid="admin-designated-model-tests"
-            className="bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-6 border border-[#102A43]/20 dark:border-[#D4AF37]/40 shadow-xs space-y-4"
-          >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-[#B48A1E] dark:text-[#D4AF37]">
-                  <span>{t('৩টি নির্ধারিত মডেল টেস্ট নিয়ন্ত্রণ', '3 Fixed Designated Model Tests')}</span>
-                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
-                  <span className="text-[#0D9488] dark:text-teal-300 normal-case">
-                    {t('প্রতি শিক্ষার্থীর জন্য ১ বার অংশগ্রহণ লক সক্রিয়', '1-Attempt Per Student Lock Enforced')}
-                  </span>
-                </div>
-                <h3 className="text-base sm:text-lg font-black text-[#102A43] dark:text-white mt-1">
-                  {t('নির্ধারিত মডেল টেস্ট ০১, ০২ এবং ০৩', 'Designated Model Tests 01, 02 & 03')}
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                  {t(
-                    '১০০টি MCQ · ৬০ মিনিট · +১ / -০.২৫ · পাস ৫০% · ২৫টি প্রশ্ন/পেজ',
-                    '100 MCQs · 60 mins · +1 / -0.25 · 50% Pass · 25 questions/page'
-                  )}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveTab('questions')}
-                className="min-h-[38px] px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[#102A43] dark:text-slate-100 border border-slate-300 dark:border-slate-700 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
-              >
-                <Edit className="w-3.5 h-3.5 text-[#D4AF37]" />
-                <span>{t('প্রশ্নব্যাংকে প্রশ্ন সম্পাদনা', 'Edit Questions in Bank')}</span>
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-              {getDesignatedFixedModelTests(exams).map((dex, idx) => {
-                const isLive = dex.isActive === true;
-                return (
-                  <div
-                    key={dex.id}
-                    className={`p-4 rounded-2xl border flex flex-col justify-between gap-3 ${
-                      isLive
-                        ? 'bg-emerald-50/30 dark:bg-emerald-950/20 border-emerald-300 dark:border-emerald-700'
-                        : 'bg-slate-50/70 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700'
-                    }`}
-                  >
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
-                        <span className="text-[#102A43] dark:text-[#D4AF37] tabular-nums">
-                          {t(`টেস্ট ০${idx + 1}`, `Test 0${idx + 1}`)}
-                        </span>
-                        <span className={isLive ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'}>
-                          {isLive ? t('লাইভ (LIVE)', 'LIVE') : t('বন্ধ (INACTIVE)', 'INACTIVE')}
-                        </span>
-                      </div>
-                      <h4 className="font-bold text-sm text-slate-900 dark:text-white line-clamp-1">
-                        {language === 'bn' ? dex.titleBn : dex.titleEn}
-                      </h4>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                        {dex.questionIds?.length || 100} MCQs · {dex.durationMinutes}m · -{dex.negativeMarkRatio ?? 0.25}
-                      </p>
-                      <p className="text-[11px] text-slate-600 dark:text-slate-300 font-mono tabular-nums">
-                        {formatModelTestScheduledDateDhaka(dex.liveDate || dex.scheduledDate, language) ||
-                          (isLive ? t('এখনই লাইভ', 'Live Now') : t('শিডিউল নির্ধারিত নয়', 'Not Scheduled'))}
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200/70 dark:border-slate-700">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          setAdminActionError('');
-                          const res = await toggleExamStatus(dex.id, !isLive);
-                          if (!res.success) {
-                            setAdminActionError(res.error || t('পরীক্ষার স্ট্যাটাস পরিবর্তন ব্যর্থ হয়েছে।', 'Failed to update exam status.'));
-                          }
-                        }}
-                        className={`min-h-[34px] px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition flex items-center gap-1 ${
-                          isLive
-                            ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
-                            : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                        }`}
-                      >
-                        <Play className="w-3 h-3" />
-                        <span>{isLive ? t('বন্ধ করুন', 'Deactivate') : t('লাইভ করুন', 'Go Live')}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingExamDateId(dex.id);
-                          setScheduledDateInput(dex.scheduledDate || getTodayDateInputDhaka());
-                        }}
-                        className="min-h-[34px] px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-600 text-[11px] font-bold cursor-pointer flex items-center gap-1"
-                      >
-                        <Calendar className="w-3 h-3" />
-                        <span>{t('শিডিউল', 'Schedule')}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAdminSelectedQuestionIds(dex.questionIds || []);
-                          setActiveTab('questions');
-                        }}
-                        className="min-h-[34px] px-2.5 py-1.5 rounded-lg bg-[#102A43] text-[#D4AF37] text-[11px] font-bold cursor-pointer flex items-center gap-1"
-                      >
-                        <Edit className="w-3 h-3" />
-                        <span>{t('প্রশ্ন', 'Questions')}</span>
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
           {/* Dedicated Question Bank Test Creator Callout (User Requirement) */}
           <div className="bg-gradient-to-r from-amber-500/10 via-[#102A43]/5 to-transparent dark:from-amber-500/15 dark:via-slate-900 dark:to-slate-900 rounded-3xl p-6 border-2 border-[#D4AF37] shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-5">
             <div className="flex items-start gap-4">
@@ -2906,10 +2848,104 @@ export const AdminPanel: React.FC = () => {
             <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">{t('বন্ধ / ড্রাফট টেস্ট', 'Inactive / Scheduled')}</span>
               <p className="text-2xl font-black text-slate-700 dark:text-slate-300 mt-1 tabular-nums">
-                {exams.filter(e => !e.isDeleted && e.type === 'full_mock' && !e.isActive).length} {t('টি', '')}
+                {exams.filter(e => !e.isDeleted && e.type === 'full_mock' && !e.isActive).length} 
               </p>
             </div>
           </div>
+
+
+              {/* Individual Student & Exam Reports */}
+          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 className="font-black text-[#102A43] dark:text-slate-100">
+                  {t('পরীক্ষার ফলাফল ও শিক্ষার্থী রিপোর্ট', 'Exam Results & Student Reports')}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  {t('নির্বাচিত পরীক্ষার সব ফলাফল অথবা নির্দিষ্ট শিক্ষার্থীর বিস্তারিত রিপোর্ট Excel-এ ডাউনলোড করুন।', 'Download all results for an exam or an individual student report for Excel.')}
+                </p>
+              </div>
+              <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                {t('মোট ফলাফল:', 'Total results:')} {adminExamResults.length}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <label className="block space-y-1.5">
+                <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                  {t('পরীক্ষা নির্বাচন করুন', 'Select Exam')}
+                </span>
+                <select
+                  value={selectedReportExamId}
+                  onChange={event => {
+                    setSelectedReportExamId(event.target.value);
+                    setSelectedReportStudentId('');
+                  }}
+                  className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-800 dark:text-slate-100"
+                >
+                  <option value="">{t('-- পরীক্ষা নির্বাচন --', '-- Select an exam --')}</option>
+                  {reportExamOptions.map(exam => (
+                    <option key={exam.id} value={exam.id}>{exam.title}</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block space-y-1.5">
+                <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                  {t('শিক্ষার্থী নির্বাচন করুন', 'Select Student')}
+                </span>
+                <select
+                  value={selectedReportStudentId}
+                  onChange={event => setSelectedReportStudentId(event.target.value)}
+                  disabled={!selectedReportExamId || reportStudentOptions.length === 0}
+                  className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-800 dark:text-slate-100 disabled:opacity-50"
+                >
+                  <option value="">{t('-- শিক্ষার্থী নির্বাচন --', '-- Select a student --')}</option>
+                  {reportStudentOptions.map(student => (
+                    <option key={student.id} value={student.id}>{student.name}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleExportSelectedExamResults}
+                disabled={selectedReportResults.length === 0}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] text-xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Download className="w-4 h-4" />
+                  {t('নির্বাচিত পরীক্ষার সব ফলাফল CSV', 'Export All Students CSV')}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportSelectedStudentDetails}
+                disabled={selectedStudentReportResults.length === 0}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <FileSpreadsheet className="w-4 h-4" />
+                  {t('শিক্ষার্থীর বিস্তারিত রিপোর্ট CSV', 'Export Student Details CSV')}
+                </span>
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {selectedReportExamId
+                ? t(
+                    `নির্বাচিত পরীক্ষায় ${selectedReportResults.length}টি ফলাফল এবং ${reportStudentOptions.length} জন শিক্ষার্থী পাওয়া গেছে।`,
+                    `${selectedReportResults.length} results from ${reportStudentOptions.length} students found for this exam.`
+                  )
+                : t('রিপোর্ট পেতে প্রথমে একটি পরীক্ষা নির্বাচন করুন।', 'Select an exam to view its report options.')}
+            </p>
+          </section>
+
+          {/* Search & Filters */}
+            
 
           {/* Policy Guide Banner */}
           <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-3">
@@ -3218,27 +3254,19 @@ export const AdminPanel: React.FC = () => {
                               <Calendar className="w-3.5 h-3.5" />
                               <span>{t('তারিখ', 'Date')}</span>
                             </button>
-
-                            {/* Soft Delete Exam (disabled for the 3 fixed designated Model Tests) */}
-                            {isDesignatedFixedModelTest(ex) ? (
-                              <span className="min-h-[36px] px-2.5 py-1.5 rounded-xl text-[11px] font-bold text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 flex items-center gap-1">
-                                <Lock className="w-3 h-3" />
-                                <span>{t('নির্ধারিত ফিক্সড', 'Fixed')}</span>
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setAdminActionError('');
-                                  setPendingDeleteExam(ex);
-                                }}
-                                className="min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-bold bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800/60 transition cursor-pointer flex items-center gap-1"
-                                title={t('মডেল টেস্ট ট্র্যাশে সরান', 'Move to Trash')}
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                <span>{t('মুছুন', 'Trash')}</span>
-                              </button>
-                            )}
+                            {/* Soft Delete Exam */}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAdminActionError('');
+                                setPendingDeleteExam(ex);
+                              }}
+                              className="min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-bold bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800/60 transition cursor-pointer flex items-center gap-1"
+                              title={t('মডেল টেস্ট ট্র্যাশে সরান', 'Move to Trash')}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>{t('মুছুন', 'Trash')}</span>
+                            </button>
                           </>
                         )}
                       </div>

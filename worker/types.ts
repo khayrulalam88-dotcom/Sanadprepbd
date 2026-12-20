@@ -1,4 +1,4 @@
-export const OWNER_ADMIN_UID = 'PjBRV7LAQ8cIwOdM3z474A16dWg2';
+﻿export const OWNER_ADMIN_UID = 'PjBRV7LAQ8cIwOdM3z474A16dWg2';
 export const OWNER_ADMIN_EMAIL = 'khayrulalam88@gmail.com';
 export const EXPECTED_FIREBASE_PROJECT_ID = 'galvanic-aviary-tzp2g';
 export const EXPECTED_FIREBASE_DATABASE_ID =
@@ -70,6 +70,7 @@ export interface ExecutionContext {
 export interface WorkerEnv {
   DB?: D1Database;
   ASSETS?: Fetcher;
+  FIREBASE_AUTH?: Fetcher;
   FIREBASE_PROJECT_ID?: string;
   FIREBASE_DATABASE_ID?: string;
   STAGING_OWNER_ADMIN_UID?: string;
