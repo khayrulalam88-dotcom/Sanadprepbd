@@ -1128,6 +1128,47 @@ export async function markDesignatedAttemptTimedOutD1(
   ]);
 }
 
+/**
+ * Atomically expires an attempt and synchronizes both one-attempt reservation
+ * systems. Safe for designated tests, free-trial tests, and paid tests.
+ */
+export async function markExamAttemptTimedOutD1(
+  db: D1Database,
+  params: { userId: string; examId: string; attempt: StoredExamAttempt; nowIso: string }
+): Promise<void> {
+  await ensureDesignatedModelTestLocksTableD1(db);
+  await ensureTrialModelTestTablesD1(db);
+  const updatedAttempt: StoredExamAttempt = {
+    ...params.attempt,
+    status: 'timed_out',
+    submittedTime: params.attempt.submittedTime || params.nowIso,
+    lastSavedAt: params.nowIso
+  };
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE edge_exam_attempts
+         SET status = 'timed_out', submitted_time = ?1, last_saved_at = ?1, payload_json = ?2, synced_to_firestore = 0
+         WHERE id = ?3 AND status = 'in_progress'`
+      )
+      .bind(updatedAttempt.submittedTime!, JSON.stringify(updatedAttempt), params.attempt.id),
+    db
+      .prepare(
+        `UPDATE edge_designated_model_test_locks
+         SET status = 'timed_out', updated_at = ?1
+         WHERE user_id = ?2 AND exam_id = ?3 AND attempt_id = ?4`
+      )
+      .bind(params.nowIso, params.userId, params.examId, params.attempt.id),
+    db
+      .prepare(
+        `UPDATE edge_trial_exam_reservations
+         SET status = 'timed_out', updated_at = ?1
+         WHERE user_id = ?2 AND exam_id = ?3 AND attempt_id = ?4 AND status = 'in_progress'`
+      )
+      .bind(params.nowIso, params.userId, params.examId, params.attempt.id)
+  ]);
+}
+
 export async function insertExamAttemptD1(
   db: D1Database,
   attempt: StoredExamAttempt,
