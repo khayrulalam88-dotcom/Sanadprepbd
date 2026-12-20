@@ -875,8 +875,49 @@ describe('Sanad Prep BD — Three Fixed Designated Model Tests & Atomic 1-Attemp
     ]);
     assert.deepEqual([lockRace1.acquired, lockRace2.acquired].sort(), [false, true]);
 
-    // F. Let exam_model_test_02 deadline expire -> next start marks timed_out and returns 409
+    // F. Expiry is enforced by autosave as well as the next start request.
     virtualNowMs += 70 * 60_000;
+    const expiredAttemptRow = await db
+      .prepare('SELECT id FROM edge_exam_attempts WHERE user_id = ? AND exam_id = ?')
+      .bind(studentUid, 'exam_model_test_02')
+      .first<{ id: string }>();
+    assert.ok(expiredAttemptRow?.id, 'Expected the single exam_model_test_02 attempt to exist');
+
+    const expiredSaveRes = await handler(
+      new Request('https://sanadprepbd.com/api/exams/save-answer', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${studentToken}`,
+          'X-Session-Id': stuSess,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          attemptId: expiredAttemptRow.id,
+          answers: { [qIds[0]]: 1 },
+          currentQuestionIndex: 1
+        })
+      }),
+      env
+    );
+    assert.equal(expiredSaveRes.status, 409);
+    assert.equal(
+      ((await expiredSaveRes.json()) as { error: string }).error,
+      'EXAM_ATTEMPT_TIMED_OUT'
+    );
+    const expiredAttemptStatus = await db
+      .prepare('SELECT status FROM edge_exam_attempts WHERE id = ?')
+      .bind(expiredAttemptRow.id)
+      .first<{ status: string }>();
+    assert.equal(expiredAttemptStatus?.status, 'timed_out');
+    const expiredLockStatus = await db
+      .prepare(
+        'SELECT status FROM edge_designated_model_test_locks WHERE user_id = ? AND exam_id = ? AND attempt_id = ?'
+      )
+      .bind(studentUid, 'exam_model_test_02', expiredAttemptRow.id)
+      .first<{ status: string }>();
+    assert.equal(expiredLockStatus?.status, 'timed_out');
+
+    // Starting the same expired test remains blocked and cannot create another attempt.
     const afterExpiryRes = await handler(
       new Request('https://sanadprepbd.com/api/exams/start', {
         method: 'POST',
