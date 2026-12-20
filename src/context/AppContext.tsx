@@ -816,7 +816,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       const saved = localStorage.getItem(LOCAL_STORAGE_KEY_ATTEMPT);
       if (saved) {
         const parsed: ExamAttempt = JSON.parse(saved);
-        if (parsed && typeof parsed === 'object' && parsed.status === 'in_progress') return parsed;
+        if (parsed && typeof parsed === 'object' && parsed.status === 'in_progress') {
+          const deadlineMs = Date.parse(parsed.deadlineTime);
+          if (!Number.isFinite(deadlineMs) || deadlineMs <= Date.now()) {
+            localStorage.removeItem(LOCAL_STORAGE_KEY_ATTEMPT);
+            return null;
+          }
+          return parsed;
+        }
       }
     } catch (e) {}
     return null;
