@@ -883,6 +883,24 @@ describe('Sanad Prep BD — Three Fixed Designated Model Tests & Atomic 1-Attemp
       .first<{ id: string }>();
     assert.ok(expiredAttemptRow?.id, 'Expected the single exam_model_test_02 attempt to exist');
 
+    // Seed a matching free-trial reservation too: timeout must release both lock systems atomically.
+    const { ensureTrialModelTestTablesD1 } = await import('../worker/d1Store.ts');
+    await ensureTrialModelTestTablesD1(db);
+    await db
+      .prepare(
+        `INSERT INTO edge_trial_exam_reservations
+         (user_id, exam_id, attempt_id, status, created_at, updated_at)
+         VALUES (?, ?, ?, 'in_progress', ?, ?)`
+      )
+      .bind(
+        studentUid,
+        'exam_model_test_02',
+        expiredAttemptRow.id,
+        new Date(virtualNowMs - 70 * 60_000).toISOString(),
+        new Date(virtualNowMs - 70 * 60_000).toISOString()
+      )
+      .run();
+
     const expiredSaveRes = await handler(
       new Request('https://sanadprepbd.com/api/exams/save-answer', {
         method: 'POST',
@@ -916,6 +934,13 @@ describe('Sanad Prep BD — Three Fixed Designated Model Tests & Atomic 1-Attemp
       .bind(studentUid, 'exam_model_test_02', expiredAttemptRow.id)
       .first<{ status: string }>();
     assert.equal(expiredLockStatus?.status, 'timed_out');
+    const expiredTrialReservation = await db
+      .prepare(
+        'SELECT status FROM edge_trial_exam_reservations WHERE user_id = ? AND exam_id = ? AND attempt_id = ?'
+      )
+      .bind(studentUid, 'exam_model_test_02', expiredAttemptRow.id)
+      .first<{ status: string }>();
+    assert.equal(expiredTrialReservation?.status, 'timed_out');
 
     // Starting the same expired test remains blocked and cannot create another attempt.
     const afterExpiryRes = await handler(
