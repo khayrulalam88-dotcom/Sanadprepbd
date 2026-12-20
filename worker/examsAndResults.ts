@@ -756,7 +756,9 @@ export async function handleExamsAndResultsRoutes(
     }
 
     const deadlineMs = Date.parse(attemptDoc.deadlineTime);
-    if (Number.isFinite(deadlineMs) && deadlineMs <= nowMs) {
+    // Preserve the existing 15-second submit grace so autosave cannot
+    // pre-empt an in-flight final submission at the deadline boundary.
+    if (Number.isFinite(deadlineMs) && nowMs > deadlineMs + 15_000) {
       await markExamAttemptTimedOutD1(db, {
         userId: authUser.uid,
         examId: attemptDoc.examId,
