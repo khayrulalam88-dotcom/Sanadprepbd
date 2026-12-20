@@ -975,8 +975,28 @@ describe('Sanad Prep BD — Three Fixed Designated Model Tests & Atomic 1-Attemp
       env
     );
     assert.equal(start3.status, 200);
+    const start3Body = (await start3.json()) as { attempt: { id: string } };
+    assert.ok(start3Body.attempt?.id);
 
-    // H. Owner Admin is exempt from 1-attempt lock (for QA verification)
+    // H. Scheduled expiry also closes abandoned attempts without waiting for a student request.
+    virtualNowMs += 70 * 60_000;
+    const { expireOverdueExamAttemptsD1 } = await import('../worker/d1Store.ts');
+    const cronExpiredCount = await expireOverdueExamAttemptsD1(db, virtualNowMs);
+    assert.equal(cronExpiredCount, 1);
+    const cronExpiredAttempt = await db
+      .prepare('SELECT status FROM edge_exam_attempts WHERE id = ?')
+      .bind(start3Body.attempt.id)
+      .first<{ status: string }>();
+    assert.equal(cronExpiredAttempt?.status, 'timed_out');
+    const cronExpiredLock = await db
+      .prepare(
+        'SELECT status FROM edge_designated_model_test_locks WHERE user_id = ? AND exam_id = ? AND attempt_id = ?'
+      )
+      .bind(studentUid, 'exam_model_test_03', start3Body.attempt.id)
+      .first<{ status: string }>();
+    assert.equal(cronExpiredLock?.status, 'timed_out');
+
+    // I. Owner Admin is exempt from 1-attempt lock (for QA verification)
     const ownerStart1 = await handler(
       new Request('https://sanadprepbd.com/api/exams/start', {
         method: 'POST',
