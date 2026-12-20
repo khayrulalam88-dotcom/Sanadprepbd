@@ -37,6 +37,7 @@ function isPermanentLockCode(code?: string, status?: number): boolean {
     code === 'ALREADY_SUBMITTED' ||
     code === 'SESSION_REVOKED' ||
     code === 'ATTEMPT_NOT_FOUND' ||
+    code === 'EXAM_ATTEMPT_TIMED_OUT' ||
     status === 401 ||
     status === 403
   );

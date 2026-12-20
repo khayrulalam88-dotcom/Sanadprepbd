@@ -816,7 +816,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       const saved = localStorage.getItem(LOCAL_STORAGE_KEY_ATTEMPT);
       if (saved) {
         const parsed: ExamAttempt = JSON.parse(saved);
-        if (parsed && typeof parsed === 'object' && parsed.status === 'in_progress') return parsed;
+        if (parsed && typeof parsed === 'object' && parsed.status === 'in_progress') {
+          const deadlineMs = Date.parse(parsed.deadlineTime);
+          if (!Number.isFinite(deadlineMs) || deadlineMs <= Date.now()) {
+            localStorage.removeItem(LOCAL_STORAGE_KEY_ATTEMPT);
+            return null;
+          }
+          return parsed;
+        }
       }
     } catch (e) {}
     return null;
@@ -965,6 +972,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         } else if (code === 'ALREADY_SUBMITTED') {
           setExamLaunchError(
             message || 'এই পরীক্ষাটি ইতিমধ্যে জমা দেওয়া হয়েছে। আর উত্তর পরিবর্তন করা যাবে না।'
+          );
+        } else if (code === 'EXAM_ATTEMPT_TIMED_OUT') {
+          examBatcherRef.current?.reset();
+          activeAttemptRef.current = null;
+          setActiveAttempt(null);
+          setActiveScreen('dashboard');
+          setExamLaunchError(
+            message || 'পরীক্ষার নির্ধারিত সময় শেষ হয়েছে। এই পরীক্ষা আর চালিয়ে যাওয়া যাবে না।'
           );
         }
       },
@@ -3236,6 +3251,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setIsSessionRevoked(true);
         setSessionRevokedReason(res.message || 'Session revoked');
       } else if (res.code === 'MODEL_TEST_ALREADY_ATTEMPTED') {
+        if (activeAttemptRef.current?.examId === examId) {
+          examBatcherRef.current?.reset();
+          activeAttemptRef.current = null;
+          setActiveAttempt(null);
+          setActiveScreen('dashboard');
+        }
         void apiFetchExamResults().then(r => {
           if (r.ok && r.data?.results) {
             setExamResults(r.data.results);

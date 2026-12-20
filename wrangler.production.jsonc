@@ -17,6 +17,9 @@
       "migrations_dir": "./worker/migrations"
     }
   ],
+  "triggers": {
+    "crons": ["* * * * *"]
+  },
   "vars": {
     "ENVIRONMENT": "production",
     "FIREBASE_PROJECT_ID": "galvanic-aviary-tzp2g",

@@ -13,6 +13,7 @@ import {
 import {
   checkUserHasActiveSubscriptionKeyless,
   consumeRateLimitD1,
+  expireOverdueExamAttemptsD1,
   createOrReplaceSessionD1,
   getComplimentaryAccessForUserKeyless,
   getFreeTrialStatusKeyless,
@@ -975,5 +976,15 @@ export function createWorkerHandler(deps?: WorkerDependencies) {
 const defaultHandler = createWorkerHandler();
 
 export default {
-  fetch: defaultHandler
+  fetch: defaultHandler,
+  async scheduled(
+    controller: { scheduledTime: number; cron: string },
+    env: WorkerEnv
+  ): Promise<void> {
+    if (!env.DB) {
+      throw new Error('D1 database is unavailable for scheduled Model Test expiry.');
+    }
+    const expiredCount = await expireOverdueExamAttemptsD1(env.DB, controller.scheduledTime || Date.now());
+    console.info(`[SanadPrep][exam-timeout] Expired ${expiredCount} overdue attempt(s).`);
+  }
 };

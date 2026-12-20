@@ -35,7 +35,7 @@ import {
   listExamsFromCacheD1,
   listLeaderboardEntriesD1,
   listTrialExamReservationsForUserD1,
-  markDesignatedAttemptTimedOutD1,
+  markExamAttemptTimedOutD1,
   markTrialExamReservationStatusD1,
   releaseDesignatedModelTestLockD1,
   releaseTrialExamReservationD1,
@@ -485,7 +485,7 @@ export async function handleExamsAndResultsRoutes(
         if (existingAttempt && existingAttempt.status === 'in_progress') {
           const existingDeadlineMs = Date.parse(existingAttempt.deadlineTime);
           if (Number.isFinite(existingDeadlineMs) && existingDeadlineMs <= nowMs) {
-            await markDesignatedAttemptTimedOutD1(db, {
+            await markExamAttemptTimedOutD1(db, {
               userId: authUser.uid,
               examId: exam.id,
               attempt: existingAttempt,
@@ -545,10 +545,10 @@ export async function handleExamsAndResultsRoutes(
         if (existingAttempt && existingAttempt.status === 'in_progress') {
           const existingDeadlineMs = Date.parse(existingAttempt.deadlineTime);
           if (Number.isFinite(existingDeadlineMs) && existingDeadlineMs <= nowMs) {
-            await markTrialExamReservationStatusD1(db, {
+            await markExamAttemptTimedOutD1(db, {
               userId: authUser.uid,
               examId: exam.id,
-              status: 'timed_out',
+              attempt: existingAttempt,
               nowIso
             });
             throw new WorkerHttpError(
@@ -752,6 +752,23 @@ export async function handleExamsAndResultsRoutes(
     }
     if (attemptDoc.status !== 'in_progress') {
       throw new WorkerHttpError(400, 'ALREADY_SUBMITTED', 'Attempt has already been submitted.');
+    }
+
+    const deadlineMs = Date.parse(attemptDoc.deadlineTime);
+    // Preserve the existing 15-second submit grace so autosave cannot
+    // pre-empt an in-flight final submission at the deadline boundary.
+    if (Number.isFinite(deadlineMs) && nowMs > deadlineMs + 15_000) {
+      await markExamAttemptTimedOutD1(db, {
+        userId: authUser.uid,
+        examId: attemptDoc.examId,
+        attempt: attemptDoc,
+        nowIso
+      });
+      throw new WorkerHttpError(
+        409,
+        'EXAM_ATTEMPT_TIMED_OUT',
+        'পরীক্ষার নির্ধারিত সময় শেষ হয়েছে। এই পরীক্ষা আর চালিয়ে যাওয়া যাবে না।'
+      );
     }
 
     const updatedAttempt: StoredExamAttempt = {
