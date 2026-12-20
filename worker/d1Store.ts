@@ -1156,17 +1156,79 @@ export async function markExamAttemptTimedOutD1(
       .prepare(
         `UPDATE edge_designated_model_test_locks
          SET status = 'timed_out', updated_at = ?1
-         WHERE user_id = ?2 AND exam_id = ?3 AND attempt_id = ?4`
+         WHERE user_id = ?2 AND exam_id = ?3 AND attempt_id = ?4
+           AND EXISTS (
+             SELECT 1 FROM edge_exam_attempts
+             WHERE id = ?4 AND status = 'timed_out'
+           )`
       )
       .bind(params.nowIso, params.userId, params.examId, params.attempt.id),
     db
       .prepare(
         `UPDATE edge_trial_exam_reservations
          SET status = 'timed_out', updated_at = ?1
-         WHERE user_id = ?2 AND exam_id = ?3 AND attempt_id = ?4 AND status = 'in_progress'`
+         WHERE user_id = ?2 AND exam_id = ?3 AND attempt_id = ?4 AND status = 'in_progress'
+           AND EXISTS (
+             SELECT 1 FROM edge_exam_attempts
+             WHERE id = ?4 AND status = 'timed_out'
+           )`
       )
       .bind(params.nowIso, params.userId, params.examId, params.attempt.id)
   ]);
+}
+
+ 
+/**
+ * Periodic safety-net expiry. The 15-second cutoff matches the existing
+ * final-submit grace period. Rows are processed in bounded batches so a
+ * large backlog cannot exceed D1 batch limits.
+ */
+export async function expireOverdueExamAttemptsD1(db: D1Database, nowMs = Date.now()): Promise<number> {
+  await ensureDesignatedModelTestLocksTableD1(db);
+  await ensureTrialModelTestTablesD1(db);
+  const nowIso = new Date(nowMs).toISOString();
+  const cutoffIso = new Date(nowMs - 15_000).toISOString();
+  const rows = await db
+    .prepare(
+      `SELECT id, exam_id, user_id, payload_json, deadline_time
+       FROM edge_exam_attempts
+       WHERE status = 'in_progress' AND deadline_time <= ?1
+       ORDER BY deadline_time ASC
+       LIMIT 500`
+    )
+    .bind(cutoffIso)
+    .all<{
+      id: string;
+      exam_id: string;
+      user_id: string;
+      payload_json: string;
+      deadline_time: string;
+    }>();
+
+  let expiredCount = 0;
+  for (const row of rows.results || []) {
+    const attempt = safeJsonParse<StoredExamAttempt>(row.payload_json);
+    const deadlineMs = attempt ? Date.parse(attempt.deadlineTime) : Number.NaN;
+    if (
+      !attempt ||
+      attempt.id !== row.id ||
+      attempt.userId !== row.user_id ||
+      attempt.examId !== row.exam_id ||
+      attempt.status !== 'in_progress' ||
+      !Number.isFinite(deadlineMs) ||
+      deadlineMs > nowMs - 15_000
+    ) {
+      continue;
+    }
+    await markExamAttemptTimedOutD1(db, {
+      userId: row.user_id,
+      examId: row.exam_id,
+      attempt,
+      nowIso
+    });
+    expiredCount += 1;
+  }
+  return expiredCount;
 }
 
 export async function insertExamAttemptD1(
