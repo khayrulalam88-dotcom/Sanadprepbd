@@ -36,7 +36,6 @@ import {
   listLeaderboardEntriesD1,
   listTrialExamReservationsForUserD1,
   markExamAttemptTimedOutD1,
-  markDesignatedAttemptTimedOutD1,
   markTrialExamReservationStatusD1,
   releaseDesignatedModelTestLockD1,
   releaseTrialExamReservationD1,
@@ -486,7 +485,7 @@ export async function handleExamsAndResultsRoutes(
         if (existingAttempt && existingAttempt.status === 'in_progress') {
           const existingDeadlineMs = Date.parse(existingAttempt.deadlineTime);
           if (Number.isFinite(existingDeadlineMs) && existingDeadlineMs <= nowMs) {
-            await markDesignatedAttemptTimedOutD1(db, {
+            await markExamAttemptTimedOutD1(db, {
               userId: authUser.uid,
               examId: exam.id,
               attempt: existingAttempt,
