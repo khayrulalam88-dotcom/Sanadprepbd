@@ -5,7 +5,7 @@ rules_version = '2';
 // Target Database: (default)
 //
 // IMPORTANT:
-// 1. Replace `REPLACE_WITH_STAGING_OWNER_UID` below with the new staging
+// 1. Replace `96Wkh5qY4peetH1PUhri346ORAg2` below with the new staging
 //    Owner Admin UID obtained from Firebase Authentication in `sanad-prep-bd-staging`.
 // 2. Confirm the staging Owner UID is DIFFERENT from Production UID:
 //      Production UID (DO NOT USE HERE): PjBRV7LAQ8cIwOdM3z474A16dWg2
@@ -34,7 +34,7 @@ service cloud.firestore {
     // Distinct staging UID + verified email claim (`khayrulalam88@gmail.com`) + Google sign-in provider
     function isOwnerAccount() {
       return isAuthenticated() &&
-             request.auth.uid == 'REPLACE_WITH_STAGING_OWNER_UID' &&
+             request.auth.uid == '96Wkh5qY4peetH1PUhri346ORAg2' &&
              request.auth.uid != 'PjBRV7LAQ8cIwOdM3z474A16dWg2' &&
              request.auth.token.email == 'khayrulalam88@gmail.com' &&
              request.auth.token.email_verified == true &&
