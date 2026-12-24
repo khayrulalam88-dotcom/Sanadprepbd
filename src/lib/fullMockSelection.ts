@@ -74,14 +74,22 @@ export function isDemoFullMockExam(exam: Exam): boolean {
  * (excluding deleted exams, demo exams, drafts/unpublished exams, inactive exams, and exams
  * currently undergoing snapshot conversion).
  */
-export function isGenuineActiveFullMock(exam: Exam): boolean {
+export function isGenuineActiveFullMock(exam: Exam, nowMs: number = Date.now()): boolean {
   if (!exam || exam.type !== 'full_mock' || exam.isDeleted === true) return false;
   if (exam.published === false) return false;
   if (exam.isActive !== true) return false;
 
+  const scheduledDate = typeof exam.scheduledDate === 'string' ? exam.scheduledDate.trim() : '';
+  if (scheduledDate) {
+    const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(scheduledDate);
+    const scheduledMs = Date.parse(dateOnly ? `${scheduledDate}T12:00:00+06:00` : scheduledDate);
+    if (!Number.isFinite(scheduledMs) || scheduledMs > nowMs) return false;
+  }
+
   const pendingConversion =
     (exam as Exam & { conversionState?: { status?: string } }).conversionState?.status === 'pending';
   if (pendingConversion) return false;
+
 
   if (isDemoFullMockExam(exam)) return false;
   return true;
@@ -114,7 +122,7 @@ export interface FullMockExamListResult {
 export function getEligibleFullMockExams({
   exams
 }: Omit<SelectEligibleFullMockParams, 'takenExamIds'>): FullMockExamListResult {
-  const activePublishedFullMocks = exams.filter(isGenuineActiveFullMock);
+  const activePublishedFullMocks = exams.filter(exam => isGenuineActiveFullMock(exam));
 
   if (activePublishedFullMocks.length === 0) {
     return {

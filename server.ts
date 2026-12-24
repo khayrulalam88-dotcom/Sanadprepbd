@@ -1,4 +1,4 @@
-import 'dotenv/config';
+﻿import 'dotenv/config';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
@@ -71,6 +71,7 @@ import {
   validatePackageDetailsPatch,
   validatePackageDiscountInput
 } from './src/utils/packagePricing.ts';
+import { matchesPyqExamSource, parsePyqExamSource } from './src/utils/pyqExamSource.ts';
 import { MAX_PREVIOUS_EXAM_YEAR, MIN_PREVIOUS_EXAM_YEAR } from './src/utils/previousYearCsvParser.ts';
 import {
   assertNoDuplicateJsonKeys,
@@ -1334,7 +1335,7 @@ export function createSanadPrepApp(options?: {
       }
       const requestedLimit =
         typeof req.query.limit === 'string' && Number.isFinite(Number(req.query.limit))
-          ? Math.min(500, Math.max(1, Math.floor(Number(req.query.limit))))
+          ? Math.min(10000, Math.max(1, Math.floor(Number(req.query.limit))))
           : undefined;
       const queue = await getSubjectPracticeQueueExpress({
         uid,
@@ -6781,7 +6782,9 @@ export function createSanadPrepApp(options?: {
         });
       }
 
-      const pool = await loadAuthoritativePyqPool();
+      const examSource = parsePyqExamSource(req.query.examSource);
+      if (examSource === null) return res.status(400).json({ error: 'INVALID_EXAM_SOURCE', message: 'Invalid exam source.' });
+      const pool = (await loadAuthoritativePyqPool()).filter(q => matchesPyqExamSource(q.legalReference, examSource));
       const subjectCounts: Record<string, number> = {};
       for (const s of INITIAL_SUBJECTS) subjectCounts[s.id] = 0;
       const yearCounts: Record<number, number> = {};
@@ -6872,7 +6875,9 @@ export function createSanadPrepApp(options?: {
       }
 
       const difficulty = typeof req.query.difficulty === 'string' ? req.query.difficulty.trim() : '';
-      let list = await loadAuthoritativePyqPool();
+      const examSource = parsePyqExamSource(req.query.examSource);
+      if (examSource === null) return res.status(400).json({ error: 'INVALID_EXAM_SOURCE', message: 'Invalid exam source.' });
+      let list = (await loadAuthoritativePyqPool()).filter(q => matchesPyqExamSource(q.legalReference, examSource));
       if (subjectId && subjectId !== 'all') {
         list = list.filter(q => q.subjectId === subjectId);
       } else if (access.accessLevel === 'free') {
@@ -6952,6 +6957,12 @@ export function createSanadPrepApp(options?: {
       }
 
       const { subjectId, selectedYears, answers: cleanAnswers } = validatedPayload;
+      const examSource = parsePyqExamSource(req.body?.examSource);
+      if (examSource === null) return res.status(400).json({ error: 'INVALID_EXAM_SOURCE', message: 'Invalid exam source.' });
+      const difficulty = req.body?.difficulty ?? 'all';
+      if (difficulty !== 'all' && difficulty !== 'easy' && difficulty !== 'medium' && difficulty !== 'hard') {
+        return res.status(400).json({ error: 'INVALID_DIFFICULTY', message: 'Invalid difficulty filter.' });
+      }
       if (subjectId !== 'all' && !isSubjectAccessible(access, subjectId)) {
         return res.status(403).json({
           error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
@@ -6988,6 +6999,10 @@ export function createSanadPrepApp(options?: {
             message: getSubjectAccessDenialMessage(row.subjectId, 'bn', access.accessLevel === 'free')
           });
         }
+        if (!matchesPyqExamSource(row.legalReference, examSource) ||
+            (difficulty !== 'all' && row.difficulty !== difficulty)) {
+          return res.status(400).json({ error: 'QUESTION_FILTER_MISMATCH', message: 'Question does not match the selected exam source or difficulty.' });
+        }
         const examYear = Number(row.examYear);
         if (selectedYearSet.size > 0 && !selectedYearSet.has(examYear)) {
           return res.status(400).json({
@@ -7017,6 +7032,7 @@ export function createSanadPrepApp(options?: {
       }
 
       const matchingPool = pool.filter(q => {
+        if (!matchesPyqExamSource(q.legalReference, examSource) || (difficulty !== 'all' && q.difficulty !== difficulty)) return false;
         if (subjectId !== 'all' && q.subjectId !== subjectId) return false;
         if (subjectId === 'all' && access.accessLevel === 'free' && !isSubjectAccessible(access, q.subjectId)) return false;
         if (selectedYearSet.size > 0 && !selectedYearSet.has(Number(q.examYear))) return false;
@@ -7028,6 +7044,7 @@ export function createSanadPrepApp(options?: {
       const nowIso = new Date().toISOString();
       const subjectInfo = INITIAL_SUBJECTS.find(s => s.id === subjectId);
       const attempt: PreviousYearPracticeAttempt = {
+        ...(examSource !== 'all' ? { examSource } : {}),
         id: `pyq_att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         userId: req.authUser!.uid,
         subjectId,

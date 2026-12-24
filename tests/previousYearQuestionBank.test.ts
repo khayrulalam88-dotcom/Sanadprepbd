@@ -320,22 +320,22 @@ function makeJwtClaims(
   };
 }
 
-describe('Sanad Prep BD — Previous Year Question Bank (2012 Onward, 7 Subjects, Snapshots)', () => {
+describe('Sanad Prep BD — Previous Year Question Bank (2007 Onward, 7 Subjects, Snapshots)', () => {
   beforeEach(() => {
     clearFirebaseJwksCacheForTests();
   });
 
-  test('1. Year support (2012 onward, 2026, dynamic future years 2027+) and strict <2012 rejection', () => {
+  test('1. Year support (2007 onward, 2026, dynamic future years 2027+) and strict <2007 rejection', () => {
     const years2026 = getAvailablePreviousExamYears([], new Date(Date.UTC(2026, 5, 1)));
-    assert.equal(years2026[0], 2012);
+    assert.equal(years2026[0], 2007);
     assert.ok(years2026[years2026.length - 1] >= 2026);
-    for (let y = 2012; y <= 2026; y++) {
+    for (let y = 2007; y <= 2026; y++) {
       assert.ok(years2026.includes(y), `Expected year ${y} to be included`);
     }
 
     // Automatically expands for future years (2027, 2028, 2031, etc.) without code changes
     const years2028 = getAvailablePreviousExamYears([], new Date(Date.UTC(2028, 1, 15)));
-    assert.equal(years2028[0], 2012);
+    assert.equal(years2028[0], 2007);
     assert.ok(years2028.includes(2027));
     assert.ok(years2028.includes(2028));
     assert.ok(years2028.includes(2032));
@@ -344,11 +344,13 @@ describe('Sanad Prep BD — Previous Year Question Bank (2012 Onward, 7 Subjects
     assert.equal(parseValidExamYear('2026'), 2026);
     assert.equal(parseValidExamYear('2027'), 2027);
     assert.equal(parseValidExamYear(MAX_PREVIOUS_EXAM_YEAR), MAX_PREVIOUS_EXAM_YEAR);
-    assert.equal(parseValidExamYear(2011), null);
+    assert.equal(parseValidExamYear(2007), 2007);
+    assert.equal(parseValidExamYear(2011), 2011);
+    assert.equal(parseValidExamYear(2006), null);
     assert.equal(parseValidExamYear(1999), null);
     assert.equal(parseValidExamYear('2024.5'), null);
     assert.equal(parseValidExamYear('abc'), null);
-    assert.equal(MIN_PREVIOUS_EXAM_YEAR, 2012);
+    assert.equal(MIN_PREVIOUS_EXAM_YEAR, 2007);
   });
 
   test('2. Canonical 7-subject resolver never invents/renames subjects and rejects unknown categories', () => {
@@ -379,15 +381,15 @@ describe('Sanad Prep BD — Previous Year Question Bank (2012 Onward, 7 Subjects
     assert.equal(resolveCanonicalPreviousYearSubject('sub_unknown'), null);
   });
 
-  test('3. CSV parser validates mixed years/subjects, flags pre-2012/unknown/duplicates, and handles 5,000 rows cleanly', () => {
+  test('3. CSV parser validates mixed years/subjects, flags pre-2007/unknown/duplicates, and handles 5,000 rows cleanly', () => {
     const template = generatePreviousYearCsvTemplate();
     assert.ok(template.includes('year,subject,topic,question,optionA,optionB,optionC,optionD,correctAnswer'));
 
     const sampleCsv = [
       'year,subject,topic,question,optionA,optionB,optionC,optionD,correctAnswer,explanation,source,difficulty',
-      '2012,CPC,Res Judicata,দেওয়ানি কার্যবিধির কোন ধারায় রেস জুডিকাটা বর্ণিত হয়েছে?,ধারা ১০,ধারা ১১,ধারা ১২,ধারা ১৫,B,ধারা ১১ তে রেস জুডিকাটা বর্ণিত,Bar Council 2012,easy',
+      '2007,CPC,Res Judicata,দেওয়ানি কার্যবিধির কোন ধারায় রেস জুডিকাটা বর্ণিত হয়েছে?,ধারা ১০,ধারা ১১,ধারা ১২,ধারা ১৫,B,ধারা ১১ তে রেস জুডিকাটা বর্ণিত,Bar Council 2007,easy',
       '2027,sub_penal,General Exceptions,কোন ধারায় আত্মরক্ষার অধিকার শুরু হয়?,ধারা ৯৬,ধারা ৯৭,ধারা ৯৯,ধারা ১০০,A,ধারা ৯৬ থেকে ১০৬ পর্যন্ত আত্মরক্ষার অধিকার,Future Mock 2027,medium',
-      '2011,CPC,Jurisdiction,২০১১ সালের অবৈধ প্রশ্ন যা গ্রহণযোগ্য নয়?,ক,খ,গ,ঘ,A,,,',
+      '2006,CPC,Jurisdiction,২০০৬ সালের অবৈধ প্রশ্ন যা গ্রহণযোগ্য নয়?,ক,খ,গ,ঘ,A,,,',
       '2024,Unknown Law,Fake,অজানা বিষয়ের প্রশ্ন?,ক,খ,গ,ঘ,A,,,',
       '2015,CrPC,Res Judicata,দেওয়ানি কার্যবিধির কোন ধারায় রেস জুডিকাটা বর্ণিত হয়েছে?,ধারা ১০,ধারা ১১,ধারা ১২,ধারা ১৫,B,Duplicate within CSV,Bar 2015,hard',
       '2023,LA,Period of Limitation,পূর্ব থেকেই ব্যাংকে থাকা প্রশ্ন?,ক,খ,গ,ঘ,C,Explanation,,medium'
@@ -399,12 +401,12 @@ describe('Sanad Prep BD — Previous Year Question Bank (2012 Onward, 7 Subjects
     );
     assert.equal(res.totalRows, 6);
     assert.equal(res.validCount, 4); // 4 structurally valid rows (2 unique + 2 duplicate-flagged)
-    assert.equal(res.invalidCount, 2); // 2011 year + Unknown Law
+    assert.equal(res.invalidCount, 2); // 2006 year + Unknown Law
     assert.equal(res.duplicateCount, 2); // intra-CSV duplicate + existing bank duplicate
     assert.equal(res.parsedQuestions.filter(q => q.isValid && !q.isDuplicate).length, 2);
     assert.equal(res.subjectBreakdown['sub_cpc'], 1);
     assert.equal(res.subjectBreakdown['sub_penal'], 1);
-    assert.equal(res.yearBreakdown['2012'], 1);
+    assert.equal(res.yearBreakdown['2007'], 1);
     assert.equal(res.yearBreakdown['2027'], 1);
 
     // 5,000-row batch stress verification
@@ -413,7 +415,7 @@ describe('Sanad Prep BD — Previous Year Question Bank (2012 Onward, 7 Subjects
     ];
     for (let i = 0; i < MAX_PREVIOUS_YEAR_CSV_ROWS; i++) {
       const sub = INITIAL_SUBJECTS[i % INITIAL_SUBJECTS.length].code;
-      const yr = 2012 + (i % 15);
+      const yr = 2007 + (i % 15);
       rows5000.push(
         `${yr},${sub},Topic ${i % 20},বিগত বছরের প্রশ্ন নম্বর ${i + 1} ধারা ${(i % 50) + 1}?,অপশন ক ${i},অপশন খ ${i},অপশন গ ${i},অপশন ঘ ${i},B,ব্যাখ্যা ${i},Bar ${yr},medium`
       );
@@ -518,13 +520,13 @@ describe('Sanad Prep BD — Previous Year Question Bank (2012 Onward, 7 Subjects
     );
     assert.equal(retiredAdminRes.status, 404);
 
-    // 3. Reject year < 2012 and invalid subject ID
+    // 3. Reject year < 2007 and invalid subject ID
     const badYearRes = await handler(
       new Request('https://api.example.com/api/admin/previous-year-bank', {
         method: 'POST',
         headers: { Authorization: `Bearer ${ownerToken}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          examYear: 2011,
+          examYear: 2006,
           subjectId: 'sub_cpc',
           questionBn: 'অবৈধ সালের প্রশ্ন?',
           optionsBn: ['ক', 'খ', 'গ', 'ঘ'],
@@ -551,14 +553,14 @@ describe('Sanad Prep BD — Previous Year Question Bank (2012 Onward, 7 Subjects
     );
     assert.equal(badSubRes.status, 400);
 
-    // 4. Create valid PYQ items (2012 and future 2028)
+    // 4. Create valid PYQ items (2007 and future 2028)
     const createRes = await handler(
       new Request('https://api.example.com/api/admin/previous-year-bank', {
         method: 'POST',
         headers: { Authorization: `Bearer ${ownerToken}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          id: 'pyq_2012_cpc_1',
-          examYear: 2012,
+          id: 'pyq_2007_cpc_1',
+          examYear: 2007,
           subjectId: 'sub_cpc',
           topicId: 'Res Judicata',
           questionBn: '২০১২ সালে সিপিসি ধারা ১১ সংক্রান্ত প্রশ্ন?',
@@ -573,7 +575,7 @@ describe('Sanad Prep BD — Previous Year Question Bank (2012 Onward, 7 Subjects
     );
     assert.equal(createRes.status, 200);
     const createdJson = (await createRes.json()) as any;
-    assert.equal(createdJson.question.examYear, 2012);
+    assert.equal(createdJson.question.examYear, 2007);
     assert.equal(createdJson.subjectCounts['sub_cpc'], 1);
     assert.equal(createdJson.totalAll, 1);
 
@@ -625,7 +627,7 @@ describe('Sanad Prep BD — Previous Year Question Bank (2012 Onward, 7 Subjects
     // 6. Combined filters (year + subject)
     const filteredRes = await handler(
       new Request(
-        'https://api.example.com/api/admin/previous-year-bank?years=2012&subjectId=sub_cpc',
+        'https://api.example.com/api/admin/previous-year-bank?years=2007&subjectId=sub_cpc',
         { headers: { Authorization: `Bearer ${ownerToken}` } }
       ),
       env
@@ -633,7 +635,7 @@ describe('Sanad Prep BD — Previous Year Question Bank (2012 Onward, 7 Subjects
     assert.equal(filteredRes.status, 200);
     const filteredJson = (await filteredRes.json()) as any;
     assert.equal(filteredJson.total, 1);
-    assert.equal(filteredJson.questions[0].id, 'pyq_2012_cpc_1');
+    assert.equal(filteredJson.questions[0].id, 'pyq_2007_cpc_1');
     assert.equal(filteredJson.totalAll, 2);
 
     // 7. Standard /api/subjects/counts remains strictly isolated from PYQ bank
@@ -685,7 +687,7 @@ describe('Sanad Prep BD — Previous Year Question Bank (2012 Onward, 7 Subjects
     );
 
     const items = Array.from({ length: 300 }, (_, i) => ({
-      examYear: 2012 + (i % 15),
+      examYear: 2007 + (i % 15),
       subjectId: INITIAL_SUBJECTS[i % INITIAL_SUBJECTS.length].id,
       topicId: `Topic_${i % 10}`,
       questionBn: `বাল্ক ইম্পোর্ট প্রশ্ন সংখ্যা ${i + 100} (বিগত বছর)?`,
@@ -696,14 +698,14 @@ describe('Sanad Prep BD — Previous Year Question Bank (2012 Onward, 7 Subjects
       difficulty: i % 3 === 0 ? 'easy' : i % 3 === 1 ? 'medium' : 'hard'
     }));
 
-    // Add 1 duplicate + 1 invalid (<2012)
+    // Add 1 duplicate + 1 invalid (<2007)
     items.push({
       ...items[0],
       questionBn: items[0].questionBn
     });
     items.push({
       ...items[0],
-      examYear: 2010,
+      examYear: 2006,
       questionBn: 'অবৈধ সালের বাল্ক প্রশ্ন?'
     });
 

@@ -18,6 +18,7 @@ import {
   Upload,
   X
 } from 'lucide-react';
+import { pyqExamSourceLabel, type PyqExamSource } from '../utils/pyqExamSource';
 import { INITIAL_SUBJECTS } from '../data/mockData';
 import { useApp } from '../context/AppContext';
 import {
@@ -80,6 +81,8 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
   const [bannerSuccess, setBannerSuccess] = useState<string>('');
 
   // Filter State
+  const [filterExamSource, setFilterExamSource] = useState<PyqExamSource>('all');
+  const listRequestRef = useRef(0);
   const [filterYear, setFilterYear] = useState<string>('all');
   const [filterCustomYear, setFilterCustomYear] = useState<string>('');
   const [filterSubjectId, setFilterSubjectId] = useState<string>('all');
@@ -135,6 +138,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
   const [mtIsActive, setMtIsActive] = useState<boolean>(true);
   const [mtSelectionMode, setMtSelectionMode] = useState<'manual' | 'filtered' | 'random'>('filtered');
   const [mtYears, setMtYears] = useState<number[]>([]);
+  const [mtExamSource, setMtExamSource] = useState<PyqExamSource>('all');
   const [mtSubjectIds, setMtSubjectIds] = useState<string[]>([]);
   const [mtTopic, setMtTopic] = useState<string>('');
   const [mtDifficulty, setMtDifficulty] = useState<'all' | QuestionDifficulty>('all');
@@ -170,6 +174,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
   const loadQuestions = useCallback(
     async (customOffset?: number) => {
       const targetOffset = customOffset !== undefined ? customOffset : offset;
+      const requestId = ++listRequestRef.current;
       setIsLoading(true);
       setBannerError('');
       try {
@@ -178,6 +183,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
           operation: () =>
             apiAdminFetchPreviousYearQuestions({
               years: effectiveFilterYears,
+              examSource: filterExamSource,
               subjectIds: filterSubjectId !== 'all' ? [filterSubjectId] : undefined,
               topic: filterTopic.trim() || undefined,
               difficulty: filterDifficulty,
@@ -186,6 +192,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
               offset: targetOffset
             })
         });
+        if (requestId !== listRequestRef.current) return;
 
         if (!res.success || !res.data) {
           setBannerError(
@@ -206,12 +213,13 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
         setYearsAvailable(res.data.yearsAvailable || []);
         setTopicsAvailable(res.data.topics || []);
       } finally {
-        setIsLoading(false);
+        if (requestId === listRequestRef.current) setIsLoading(false);
       }
     },
     [
       checkVerifiedOwner,
       effectiveFilterYears,
+      filterExamSource,
       filterDifficulty,
       filterSearch,
       filterSubjectId,
@@ -226,6 +234,24 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
     }, 200);
     return () => clearTimeout(timer);
   }, [loadQuestions]);
+
+  const changeExamSource = (next: PyqExamSource) => {
+    if (next === filterExamSource) return;
+    ++listRequestRef.current;
+    setFilterExamSource(next);
+    setFilterYear('all');
+    setFilterCustomYear('');
+    setOffset(0);
+    setCheckedMap(new Map());
+    setQuestions([]);
+    setTotalFiltered(0);
+    setSubjectCounts({});
+    setFilteredSubjectCounts({});
+    setYearsAvailable([]);
+    setYearCounts({});
+    setTopicsAvailable([]);
+    setIsLoading(true);
+  };
 
   const handleSyncCache = async () => {
     setIsSyncing(true);
@@ -549,6 +575,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
         operation: () =>
           apiAdminFetchPreviousYearQuestions({
             years: mtYears.length > 0 ? mtYears : undefined,
+            examSource: mtExamSource,
             subjectIds: mtSubjectIds.length > 0 ? mtSubjectIds : undefined,
             topic: mtTopic.trim() || undefined,
             difficulty: mtDifficulty,
@@ -567,7 +594,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
     } finally {
       setMtLoadingPool(false);
     }
-  }, [checkVerifiedOwner, mtDifficulty, mtSearch, mtSubjectIds, mtTopic, mtYears]);
+  }, [checkVerifiedOwner, mtDifficulty, mtExamSource, mtSearch, mtSubjectIds, mtTopic, mtYears]);
 
   useEffect(() => {
     if (!showModelTestModal) return;
@@ -586,6 +613,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
       setMtSelectionMode('filtered');
     }
     setMtYears(effectiveFilterYears ? [...effectiveFilterYears] : []);
+    setMtExamSource(filterExamSource);
     setMtSubjectIds(filterSubjectId !== 'all' ? [filterSubjectId] : []);
     setMtTopic(filterTopic);
     setMtDifficulty(filterDifficulty);
@@ -674,6 +702,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
             isPaid: mtIsPaid,
             isActive: mtIsActive,
             selectionMode: mtSelectionMode,
+            examSource: mtExamSource,
             ...(mtSelectionMode === 'manual'
               ? { questionIds: Array.from(checkedMap.keys()) }
               : {
@@ -737,15 +766,15 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
         <div>
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#102A43] text-[#D4AF37] border border-[#D4AF37]/30 text-[11px] font-bold uppercase tracking-wider">
             <History className="w-3.5 h-3.5" />
-            <span>{t('বিগত বছরের প্রশ্ন সম্ভার (২০১২–চলমান)', 'Previous Year Bank (2012 Onward)')}</span>
+            <span>{t('বিগত বছরের প্রশ্ন সম্ভার (২০০৭–চলমান)', 'Previous Year Bank (2007 Onward)')}</span>
           </span>
           <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-slate-100 mt-2">
-            {t('বিগত বছরের বার কাউন্সিল প্রশ্ন ও মডেল টেস্ট নির্মাতা', 'Previous Year Question Bank & Snapshot Test Builder')}
+            {t('বিগত বছরের প্রশ্ন ও মডেল টেস্ট নির্মাতা', 'Previous Year Question Bank & Snapshot Test Builder')}
           </h2>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
             {t(
-              '২০১২ সাল থেকে ২০২৬ ও ভবিষ্যৎ বছরের প্রশ্ন ৭টি মূল বিষয়ের অধীনে সংরক্ষণ করুন এবং অপরিবর্তনীয় মডেল টেস্ট তৈরি করুন।',
-              'Manage 2012+ exam questions strictly categorized under the 7 official subjects and build immutable snapshot Model Tests.'
+              '২০০৭ সাল থেকে ২০২৬ ও ভবিষ্যৎ বছরের প্রশ্ন ৭টি মূল বিষয়ের অধীনে সংরক্ষণ করুন এবং অপরিবর্তনীয় মডেল টেস্ট তৈরি করুন।',
+              'Manage 2007+ exam questions strictly categorized under the 7 official subjects and build immutable snapshot Model Tests.'
             )}
           </p>
         </div>
@@ -830,6 +859,31 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
         </div>
       )}
 
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
+        <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+          {t('পরীক্ষার ধরন', 'Examination source')}
+        </label>
+        <div className="grid grid-cols-3 gap-2">
+          {([
+            { id: 'bar_council', bn: 'বার কাউন্সিল', en: 'Bar Council' },
+            { id: 'bjs', bn: 'BJS', en: 'BJS' },
+            { id: 'all', bn: 'সব প্রশ্ন', en: 'All Questions' }
+          ] as const).map(source => (
+            <button
+              key={source.id}
+              type="button"
+              aria-pressed={filterExamSource === source.id}
+              onClick={() => changeExamSource(source.id)}
+              className={`min-h-[40px] rounded-xl border px-2 py-2 text-xs font-bold cursor-pointer ${filterExamSource === source.id
+                ? 'bg-[#102A43] border-[#102A43] text-[#D4AF37] dark:border-[#D4AF37]'
+                : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'}`}
+            >
+              {language === 'bn' ? source.bn : source.en}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* 7 Official Subject Breakdown Strip (Interactive Quick Filter) */}
       <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -839,7 +893,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
           </h3>
           <div className="flex items-center gap-2 text-xs">
             <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-bold tabular-nums">
-              {t(`মোট প্রশ্ন: ${totalAll}`, `Total Bank: ${totalAll}`)}
+              {t(`সমগ্র প্রশ্নব্যাংক: ${totalAll}`, `Entire Question Bank: ${totalAll}`)}
             </span>
             {filterSubjectId !== 'all' && (
               <button
@@ -925,7 +979,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
           {/* Year Filter */}
           <div>
             <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block mb-1">
-              {t('পরীক্ষার বছর (২০১২+)', 'Exam Year (2012+)')}
+              {t('পরীক্ষার বছর (২০০৭+)', 'Exam Year (2007+)')}
             </label>
             <select
               value={filterYear}
@@ -935,8 +989,8 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
               }}
               className="w-full min-h-[38px] py-2 px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
             >
-              <option value="all">{t('সকল বছর (২০১২+)', 'All Years (2012+)')}</option>
-              {availableYears.map(yr => (
+              <option value="all">{t('সকল বছর (২০০৭+)', 'All Years (2007+)')}</option>
+              {(filterExamSource === 'all' ? availableYears : yearsAvailable).map(yr => (
                 <option key={yr} value={String(yr)}>
                   {yr} {yearCounts[String(yr)] ? `(${yearCounts[String(yr)]})` : ''}
                 </option>
@@ -1046,6 +1100,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
+                  changeExamSource('all');
                   setFilterYear('all');
                   setFilterCustomYear('');
                   setFilterSubjectId('all');
@@ -1132,8 +1187,8 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
             </h4>
             <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
               {t(
-                'নতুন প্রশ্ন যোগ করুন অথবা CSV ফাইলের মাধ্যমে ২০১২ সাল পরবর্তী বার কাউন্সিল প্রশ্ন ইমপোর্ট করুন।',
-                'Add a question manually or bulk import via CSV for years 2012 onward.'
+                'নতুন প্রশ্ন যোগ করুন অথবা CSV ফাইলের মাধ্যমে ২০০৭ সাল থেকে বার কাউন্সিল ও BJS প্রশ্ন ইমপোর্ট করুন।',
+                'Add a question manually or bulk import via CSV for years 2007 onward.'
               )}
             </p>
           </div>
@@ -1166,7 +1221,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                           #{offset + index + 1}
                         </span>
                         <span className="px-2 py-0.5 rounded-md bg-[#102A43] text-[#D4AF37] border border-[#D4AF37]/30 font-black tabular-nums">
-                          {q.examYear}
+                          {pyqExamSourceLabel(q.legalReference, q.examYear, t('পরীক্ষার সাল', 'Exam Year'))}
                         </span>
                         <span className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/50 text-blue-900 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60 font-bold">
                           {sub ? `${sub.code} (${language === 'bn' ? sub.nameBn : sub.nameEn})` : q.subjectId}
@@ -1271,7 +1326,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                     : t('নতুন বিগত বছরের প্রশ্ন যোগ করুন', 'Add Previous Year Question')}
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {t('২০১২ সাল বা তার পরবর্তী যেকোনো বছর এবং অনুমোদিত ৭টি বিষয়ের একটি নির্বাচন করুন।', 'Mandatory: Examination year (>= 2012) and one of the 7 official subjects.')}
+                  {t('২০০৭ সাল বা তার পরবর্তী যেকোনো বছর এবং অনুমোদিত ৭টি বিষয়ের একটি নির্বাচন করুন।', 'Mandatory: Examination year (>= 2007) and one of the 7 official subjects.')}
                 </p>
               </div>
               <button
@@ -1294,7 +1349,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                    {t('পরীক্ষার বছর (২০১২ থেকে চলমান) *', 'Examination Year (2012+) *')}
+                    {t('পরীক্ষার বছর (২০০৭ থেকে চলমান) *', 'Examination Year (2007+) *')}
                   </label>
                   <div className="flex gap-2">
                     <select
@@ -1309,7 +1364,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                           {y}
                         </option>
                       ))}
-                      <option value="custom">{t('অন্য বছর (২০১২+)', 'Custom Year (2012+)')}</option>
+                      <option value="custom">{t('অন্য বছর (২০০৭+)', 'Custom Year (2007+)')}</option>
                     </select>
                     <input
                       type="number"
@@ -1363,7 +1418,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                     type="text"
                     value={formLegalRef}
                     onChange={e => setFormLegalRef(e.target.value)}
-                    placeholder="e.g. Bar Council Exam 2017"
+                    placeholder="e.g. BJS Exam 2024 / Bar Council Exam 2017"
                     className="w-full min-h-[40px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   />
                 </div>
@@ -1568,8 +1623,8 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {t(
-                    'সমর্থিত কলাম: year (২০১২+), subject, topic, question, optionA..D, correctAnswer, explanation, source, difficulty',
-                    'Supported columns: year (>=2012), subject (7 official), topic, question, optionA..D, correctAnswer, explanation, source, difficulty'
+                    'সমর্থিত কলাম: year (২০০৭+), subject, topic, question, optionA..D, correctAnswer, explanation, source, difficulty',
+                    'Supported columns: year (>=2007), subject (7 official), topic, question, optionA..D, correctAnswer, explanation, source, difficulty'
                   )}
                 </p>
               </div>
@@ -1590,8 +1645,8 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                   </p>
                   <p className="text-slate-500 dark:text-slate-400">
                     {t(
-                      'সকল প্রশ্ন ২০১২ বা পরবর্তী বছরের এবং অনুমোদিত ৭টি বিষয়ের (CPC, SRA, CrPC, PC, EA, LA, BCO) হতে হবে।',
-                      'Every row requires a valid year (>= 2012) and one of the 7 official subjects.'
+                      'সকল প্রশ্ন ২০০৭ বা পরবর্তী বছরের এবং অনুমোদিত ৭টি বিষয়ের (CPC, SRA, CrPC, PC, EA, LA, BCO) হতে হবে।',
+                      'Every row requires a valid year (>= 2007) and one of the 7 official subjects.'
                     )}
                   </p>
                 </div>
@@ -1740,7 +1795,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-mono font-bold text-slate-400 dark:text-slate-500 tabular-nums">Row {row.rowNumber}</span>
                             <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold tabular-nums">
-                              {row.examYear ?? 'INVALID YEAR'}
+                              {row.examYear === null ? 'INVALID YEAR' : pyqExamSourceLabel(row.legalReference, row.examYear, t('পরীক্ষার সাল', 'Exam Year'))}
                             </span>
                             <span className="px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-blue-300 font-bold">
                               {row.subjectCode}
@@ -1963,6 +2018,11 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                   ))}
                 </div>
 
+                <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                  {t('নির্বাচিত পরীক্ষার ধরন:', 'Selected examination:')}{' '}
+                  {mtExamSource === 'bjs' ? 'BJS' : mtExamSource === 'bar_council' ? 'Bar Council' : t('সব প্রশ্ন', 'All Questions')}
+                </p>
+
                 {mtSelectionMode !== 'manual' && (
                   <div className="space-y-3 pt-2">
                     {/* Multi-Year Selection */}
@@ -1980,7 +2040,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
                         </button>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
-                        {availableYears.map(yr => {
+                        {(mtExamSource === 'all' ? availableYears : yearsAvailable).map(yr => {
                           const active = mtYears.includes(yr);
                           const hasQs = Boolean(yearCounts[String(yr)]);
                           return (

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+﻿import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useApp, useBackDismissibleModal } from '../context/AppContext';
 import { formatSecondsToTime } from '../utils/scoring';
 import { getQuestionsForExam } from '../utils/modelTestGenerator';
@@ -18,7 +18,6 @@ import {
   ChevronRight,
   AlertCircle,
   Send,
-  Eraser,
   AlertTriangle,
   Menu,
   X,
@@ -35,7 +34,6 @@ export const ExamScreen: React.FC = () => {
     currentExamForAttempt,
     questions,
     saveActiveAnswer,
-    clearActiveAnswer,
     toggleFlagQuestion,
     updateActiveAttemptQuestionIndex,
     submitExamAttempt,
@@ -485,7 +483,7 @@ export const ExamScreen: React.FC = () => {
                       {globalIndex + 1}
                     </span>
                     <span className="text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider">
-                      {q.difficulty.toUpperCase()} · 1.0 {t('নম্বর', 'Mark')}
+                      1.0 {t('নম্বর', 'Mark')}
                     </span>
                     <span
                       className={`font-bold ${
@@ -526,18 +524,6 @@ export const ExamScreen: React.FC = () => {
                           : t('পর্যালোচনা', 'Review')}
                       </span>
                     </button>
-
-                    {isQuestionAnswered && (
-                      <button
-                        type="button"
-                        onClick={() => clearActiveAnswer(q.id)}
-                        className="min-h-[36px] flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-rose-200 dark:border-rose-900 transition cursor-pointer"
-                        title="Clear selected option"
-                      >
-                        <Eraser className="w-3.5 h-3.5" />
-                        <span>{t('মুছে ফেলুন', 'Clear')}</span>
-                      </button>
-                    )}
                   </div>
                 </div>
 
@@ -563,6 +549,7 @@ export const ExamScreen: React.FC = () => {
                       <button
                         key={optIdx}
                         type="button"
+                        disabled={isQuestionAnswered}
                         onClick={() => saveActiveAnswer(q.id, optIdx)}
                         className={`min-h-[48px] w-full p-3.5 sm:p-4 rounded-xl text-left border-2 transition-all flex items-start gap-3.5 group cursor-pointer ${
                           isSelected
@@ -929,3 +916,7 @@ export const ExamScreen: React.FC = () => {
     </div>
   );
 };
+
+
+
+

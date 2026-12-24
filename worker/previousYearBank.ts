@@ -1,3 +1,4 @@
+import { parsePyqExamSource, pyqExamSourceSql, type PyqExamSource } from '../src/utils/pyqExamSource.ts';
 import { INITIAL_SUBJECTS } from '../src/data/mockData.ts';
 import type { Exam, ExamType, QuestionDifficulty, QuestionStatus } from '../src/types/index.ts';
 import { normalizeText, parseCorrectOption } from '../src/utils/csvParser.ts';
@@ -644,6 +645,7 @@ export async function ensurePreviousYearBankSyncedD1(
 }
 
 interface PyqQueryFilter {
+  examSource?: PyqExamSource;
   years?: number[];
   subjectIds?: string[];
   topic?: string;
@@ -661,6 +663,9 @@ function buildPyqWhereClause(
   const clauses: string[] = [];
   const binds: unknown[] = [];
   let idx = 1;
+  if (filter.examSource && filter.examSource !== 'all') {
+    clauses.push(pyqExamSourceSql(filter.examSource, 'q.legal_reference'));
+  }
 
   if (filter.ids && filter.ids.length > 0) {
     const placeholders = filter.ids.map(() => `?${idx++}`).join(', ');
@@ -727,6 +732,10 @@ async function queryPreviousYearBankD1(
   const offsetVal = Math.max(0, filter.offset ?? 0);
   const limitIdx = binds.length + 1;
   const offsetIdx = binds.length + 2;
+  // Source-specific dashboard counts; totalAll remains the full bank count for CSV dedupe.
+  const sourceWhere = filter.examSource && filter.examSource !== 'all'
+    ? 'WHERE ' + pyqExamSourceSql(filter.examSource)
+    : '';
 
   const [
     rowsRes,
@@ -761,7 +770,7 @@ async function queryPreviousYearBankD1(
       .first<{ cnt: number }>(),
     db
       .prepare(
-        `SELECT subject_id, COUNT(*) AS cnt FROM previous_year_questions_cache GROUP BY subject_id`
+        `SELECT subject_id, COUNT(*) AS cnt FROM previous_year_questions_cache${sourceWhere ? ' ' + sourceWhere : ''} GROUP BY subject_id`
       )
       .all<{ subject_id: string; cnt: number }>(),
     db
@@ -772,12 +781,12 @@ async function queryPreviousYearBankD1(
       .all<{ subject_id: string; cnt: number }>(),
     db
       .prepare(
-        `SELECT exam_year, COUNT(*) AS cnt FROM previous_year_questions_cache GROUP BY exam_year ORDER BY exam_year DESC`
+        `SELECT exam_year, COUNT(*) AS cnt FROM previous_year_questions_cache${sourceWhere ? ' ' + sourceWhere : ''} GROUP BY exam_year ORDER BY exam_year DESC`
       )
       .all<{ exam_year: number; cnt: number }>(),
     db
       .prepare(
-        `SELECT DISTINCT topic_id FROM previous_year_questions_cache WHERE topic_id IS NOT NULL AND TRIM(topic_id) != '' ORDER BY topic_id ASC LIMIT 300`
+        `SELECT DISTINCT topic_id FROM previous_year_questions_cache WHERE topic_id IS NOT NULL AND TRIM(topic_id) != ''${sourceWhere ? ' AND ' + pyqExamSourceSql(filter.examSource!) : ''} ORDER BY topic_id ASC LIMIT 300`
       )
       .all<{ topic_id: string }>()
   ]);
@@ -819,6 +828,12 @@ async function queryPreviousYearBankD1(
     yearsAvailable,
     topics: topicRows.results.map(r => r.topic_id)
   };
+}
+
+function requirePyqExamSource(raw: unknown): PyqExamSource {
+  const source = parsePyqExamSource(raw);
+  if (source === null) throw new WorkerHttpError(400, 'INVALID_EXAM_SOURCE', 'Invalid exam source.');
+  return source;
 }
 
 function parseYearsQueryParam(url: URL): number[] | undefined {
@@ -1219,6 +1234,7 @@ export async function handlePreviousYearBankRoutes(
     await ensurePreviousYearBankSyncedD1(db, ownerClient, nowMs);
 
     const years = parseYearsQueryParam(url);
+    const examSource = requirePyqExamSource(url.searchParams.get('examSource'));
     const subjectIds = parseSubjectsQueryParam(url);
     const topic = url.searchParams.get('topic')?.trim() || undefined;
     const search = url.searchParams.get('search')?.trim() || undefined;
@@ -1250,6 +1266,7 @@ export async function handlePreviousYearBankRoutes(
     }
 
     const result = await queryPreviousYearBankD1(db, {
+      examSource,
       years,
       subjectIds,
       topic,
@@ -1582,6 +1599,7 @@ export async function handlePreviousYearBankRoutes(
 
     const body = await parseJsonBody(ctx.request, MAX_STANDARD_BODY_BYTES);
     const selectionModeRaw = String(body.selectionMode ?? 'filtered').trim();
+    const examSource = requirePyqExamSource(body.examSource);
     const selectionMode: 'manual' | 'filtered' | 'random' =
       selectionModeRaw === 'manual' || selectionModeRaw === 'random' ? selectionModeRaw : 'filtered';
 
@@ -1690,6 +1708,7 @@ export async function handlePreviousYearBankRoutes(
       for (let i = 0; i < requestedIds.length; i += 80) {
         const chunk = requestedIds.slice(i, i + 80);
         const qRes = await queryPreviousYearBankD1(db, {
+          examSource,
           ids: chunk,
           limit: chunk.length,
           offset: 0
@@ -1713,6 +1732,7 @@ export async function handlePreviousYearBankRoutes(
       selectedQuestions = requestedIds.map(id => byId.get(id)!);
     } else {
       const poolRes = await queryPreviousYearBankD1(db, {
+        examSource,
         years: filterYears,
         subjectIds: filterSubjectIds,
         topic,

@@ -128,6 +128,8 @@ import {
   apiAdminSaveQuestion,
   apiAdminDeleteQuestion,
   apiAdminSaveExam,
+
+  apiAdminFetchExams,
   apiAdminSoftDeleteExam,
   apiAdminFetchSubscriptions,
   apiAdminFetchDashboardStats,
@@ -381,7 +383,7 @@ interface AppContextType {
   addExam: (exam: Omit<Exam, 'id' | 'createdAt'>) => Promise<{ success: boolean; exam?: Exam; error?: string }>;
   updateExam: (exam: Exam) => Promise<{ success: boolean; error?: string }>;
   softDeleteExam: (examId: string) => Promise<{ success: boolean; error?: string }>;
-  toggleExamStatus: (examId: string, isActive?: boolean, scheduledDate?: string) => Promise<{ success: boolean; error?: string }>;
+  toggleExamStatus: (examId: string, isActive?: boolean, scheduledDate?: string, targetExam?: Exam) => Promise<{ success: boolean; error?: string }>;
   generateAndSync30ModelTests: () => Promise<{ success: boolean; count: number; message: string }>;
   
   // Payment Flow
@@ -546,7 +548,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           parsed.length >= 1 &&
           parsed.every((e: unknown) => !!e && typeof e === 'object' && typeof (e as Exam).id === 'string' && Array.isArray((e as Exam).questionIds))
         ) {
-          const filtered = (parsed as Exam[]).filter(e => !e.isDeleted && e.type !== 'subject_test');
+          const filtered = (parsed as Exam[]).filter(e => !e.isDeleted);
           const test1 = filtered.find((e: Exam) => e.id === 'exam_model_test_01');
           if (test1 && test1.questionIds.length === 100) {
             return filtered.map((e: Exam) => ({
@@ -1670,13 +1672,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
               ? apiExamsRes.data.exams
               : (!isProdEnv ? await fetchExamsFromFirestore(hasActiveSub || isAdmin) : []);
           if (examSource && examSource.length > 0) {
-            const visibleFromSource = examSource.filter(e => !e.isDeleted && e.type !== 'subject_test');
+            const visibleFromSource = examSource.filter(e => !e.isDeleted);
             const deletedIds = new Set(examSource.filter(e => e.isDeleted).map(e => e.id));
             setExams(prev => {
               const map = new Map<string, Exam>();
               visibleFromSource.forEach(e => map.set(e.id, e));
               prev.forEach(e => {
-                if (!e.isDeleted && e.type !== 'subject_test' && !deletedIds.has(e.id) && !map.has(e.id)) {
+                if (!e.isDeleted && !deletedIds.has(e.id) && !map.has(e.id)) {
                   map.set(e.id, e);
                 }
               });
@@ -2377,11 +2379,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         }
 
         if (isMounted && examsRes.ok && examsRes.data?.exams?.length) {
-          setExams(examsRes.data.exams.filter(e => !e.isDeleted && e.type !== 'subject_test'));
+          setExams(examsRes.data.exams.filter(e => !e.isDeleted));
         } else {
           const dbExams = await fetchExamsFromFirestore(false);
           if (isMounted && dbExams && dbExams.length > 0) {
-            setExams(dbExams.filter(e => !e.isDeleted && e.type !== 'subject_test'));
+            setExams(dbExams.filter(e => !e.isDeleted));
           }
         }
 
@@ -3438,6 +3440,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const prev = activeAttemptRef.current;
     if (!prev || prev.status !== 'in_progress') return;
 
+    if (prev.answers[questionId] !== undefined) return;
     const nextAnswers = { ...prev.answers, [questionId]: optionIndex };
     const nextAttempt: ExamAttempt = {
       ...prev,
@@ -4163,7 +4166,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
 
     const saved = res.data.exam;
-    setExams(prev => prev.map(e => (e.id === saved.id ? saved : e)));
+    setExams(prev =>
+      prev.some(e => e.id === saved.id)
+        ? prev.map(e => (e.id === saved.id ? saved : e))
+        : [saved, ...prev]
+    );
     return { success: true };
   };
 
@@ -4199,11 +4206,26 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const toggleExamStatus = async (
     examId: string,
     isActive?: boolean,
-    scheduledDate?: string
+    scheduledDate?: string,
+    targetExam?: Exam
   ): Promise<{ success: boolean; error?: string }> => {
-    const target = exams.find(e => e.id === examId);
+    let target = targetExam || exams.find(e => e.id === examId);
+
     if (!target) {
-      return { success: false, error: 'পরীক্ষাটি খুঁজে পাওয়া যায়নি।' };
+      const adminExamsRes = await apiAdminFetchExams();
+
+      if (!adminExamsRes.ok) {
+        return {
+          success: false,
+          error: adminExamsRes.message || 'Exam list could not be loaded.'
+        };
+      }
+
+      target = adminExamsRes.data?.exams?.find(e => e.id === examId);
+    }
+
+    if (!target) {
+      return { success: false, error: 'Exam not found.' };
     }
 
     const nextActive = isActive !== undefined ? isActive : !target.isActive;
@@ -4228,7 +4250,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
 
     const saved = res.data.exam;
-    setExams(prev => prev.map(e => (e.id === saved.id ? saved : e)));
+    setExams(prev =>
+      prev.some(e => e.id === saved.id)
+        ? prev.map(e => (e.id === saved.id ? saved : e))
+        : [saved, ...prev]
+    );
 
     setAuditLogs(prev => [
       {

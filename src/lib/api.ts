@@ -1,3 +1,4 @@
+import type { PyqExamSource } from '../utils/pyqExamSource';
 import { auth } from './firebase';
 import { formatBackendApiError } from './securityHelpers';
 import { buildOfflineActionMessage, isBrowserOffline } from './pwaHelpers';
@@ -392,7 +393,7 @@ export async function apiFetchPracticeProgress() {
   });
 }
 
-export async function apiFetchPracticeQueue(subjectId: string, limit = 25) {
+export async function apiFetchPracticeQueue(subjectId: string, limit = 10000) {
   const qs = new URLSearchParams({
     subjectId,
     limit: String(limit)
@@ -818,6 +819,7 @@ export interface PreviousYearImportResponse {
 }
 
 export interface PreviousYearModelTestCreateInput {
+  examSource?: PyqExamSource;
   titleBn: string;
   titleEn: string;
   descriptionBn?: string;
@@ -849,6 +851,7 @@ export interface PreviousYearModelTestCreateResponse {
 }
 
 export async function apiAdminFetchPreviousYearQuestions(params?: {
+  examSource?: PyqExamSource;
   years?: number[];
   subjectIds?: string[];
   topic?: string;
@@ -858,6 +861,7 @@ export async function apiAdminFetchPreviousYearQuestions(params?: {
   offset?: number;
 }) {
   const sp = new URLSearchParams();
+  if (params?.examSource && params.examSource !== 'all') sp.set('examSource', params.examSource);
   if (params?.years && params.years.length > 0) sp.set('years', params.years.join(','));
   if (params?.subjectIds && params.subjectIds.length > 0) {
     sp.set('subjectIds', params.subjectIds.join(','));
@@ -951,7 +955,7 @@ export async function apiAdminSearchStudents(query = '', limit = 50) {
   if (query.trim()) sp.set('q', query.trim());
   if (Number.isFinite(limit)) sp.set('limit', String(limit));
   const qs = sp.toString() ? `?${sp.toString()}` : '';
-  return apiRequest<{ students: AdminStudentSearchItem[]; total: number }>(
+  return apiRequest<{ students: AdminStudentSearchItem[]; total: number; authDirectoryPartial?: boolean }>(
     `/api/admin/students/search${qs}`,
     { requireAuth: true }
   );
@@ -1034,13 +1038,15 @@ export async function apiAdminRevokeComplimentaryAccess(payload: {
 // =========================================================================
 // FEATURE 1: STUDENT PREVIOUS YEAR QUESTION PRACTICE
 // =========================================================================
-export async function apiGetPyqPracticeMeta() {
-  return apiRequest<PreviousYearPracticeMeta>('/api/previous-year-practice/meta', {
+export async function apiGetPyqPracticeMeta(examSource: PyqExamSource = 'all') {
+  const query = examSource === 'all' ? '' : `?examSource=${encodeURIComponent(examSource)}`;
+  return apiRequest<PreviousYearPracticeMeta>(`/api/previous-year-practice/meta${query}`, {
     requireAuth: true
   });
 }
 
 export async function apiGetPyqPracticeQuestions(params?: {
+  examSource?: PyqExamSource;
   subjectId?: string;
   years?: number[] | 'all';
   difficulty?: QuestionDifficulty | 'all';
@@ -1048,6 +1054,7 @@ export async function apiGetPyqPracticeQuestions(params?: {
   offset?: number;
 }) {
   const sp = new URLSearchParams();
+  if (params?.examSource && params.examSource !== 'all') sp.set('examSource', params.examSource);
   if (params?.subjectId && params.subjectId !== 'all') sp.set('subjectId', params.subjectId);
   if (params?.years && params.years !== 'all' && params.years.length > 0) {
     sp.set('years', params.years.join(','));
@@ -1070,6 +1077,8 @@ export async function apiGetPyqPracticeQuestions(params?: {
 }
 
 export async function apiSubmitPyqPracticeAttempt(payload: {
+  examSource?: PyqExamSource;
+  difficulty?: QuestionDifficulty | 'all';
   subjectId: string;
   years?: number[];
   answers: Record<string, number>;

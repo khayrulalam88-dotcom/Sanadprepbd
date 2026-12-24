@@ -1,0 +1,1000 @@
+diff --git a/server.ts b/server.ts
+index 3494ba4..ee2b4c1 100644
+--- a/server.ts
++++ b/server.ts
+@@ -71,6 +71,7 @@ import {
+   validatePackageDetailsPatch,
+   validatePackageDiscountInput
+ } from './src/utils/packagePricing.ts';
++import { matchesPyqExamSource, parsePyqExamSource } from './src/utils/pyqExamSource.ts';
+ import { MAX_PREVIOUS_EXAM_YEAR, MIN_PREVIOUS_EXAM_YEAR } from './src/utils/previousYearCsvParser.ts';
+ import {
+   assertNoDuplicateJsonKeys,
+@@ -6781,7 +6782,9 @@ export function createSanadPrepApp(options?: {
+         });
+       }
+ 
+-      const pool = await loadAuthoritativePyqPool();
++      const examSource = parsePyqExamSource(req.query.examSource);
++      if (examSource === null) return res.status(400).json({ error: 'INVALID_EXAM_SOURCE', message: 'Invalid exam source.' });
++      const pool = (await loadAuthoritativePyqPool()).filter(q => matchesPyqExamSource(q.legalReference, examSource));
+       const subjectCounts: Record<string, number> = {};
+       for (const s of INITIAL_SUBJECTS) subjectCounts[s.id] = 0;
+       const yearCounts: Record<number, number> = {};
+@@ -6872,7 +6875,9 @@ export function createSanadPrepApp(options?: {
+       }
+ 
+       const difficulty = typeof req.query.difficulty === 'string' ? req.query.difficulty.trim() : '';
+-      let list = await loadAuthoritativePyqPool();
++      const examSource = parsePyqExamSource(req.query.examSource);
++      if (examSource === null) return res.status(400).json({ error: 'INVALID_EXAM_SOURCE', message: 'Invalid exam source.' });
++      let list = (await loadAuthoritativePyqPool()).filter(q => matchesPyqExamSource(q.legalReference, examSource));
+       if (subjectId && subjectId !== 'all') {
+         list = list.filter(q => q.subjectId === subjectId);
+       } else if (access.accessLevel === 'free') {
+@@ -6952,6 +6957,12 @@ export function createSanadPrepApp(options?: {
+       }
+ 
+       const { subjectId, selectedYears, answers: cleanAnswers } = validatedPayload;
++      const examSource = parsePyqExamSource(req.body?.examSource);
++      if (examSource === null) return res.status(400).json({ error: 'INVALID_EXAM_SOURCE', message: 'Invalid exam source.' });
++      const difficulty = req.body?.difficulty ?? 'all';
++      if (difficulty !== 'all' && difficulty !== 'easy' && difficulty !== 'medium' && difficulty !== 'hard') {
++        return res.status(400).json({ error: 'INVALID_DIFFICULTY', message: 'Invalid difficulty filter.' });
++      }
+       if (subjectId !== 'all' && !isSubjectAccessible(access, subjectId)) {
+         return res.status(403).json({
+           error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
+@@ -6988,6 +6999,10 @@ export function createSanadPrepApp(options?: {
+             message: getSubjectAccessDenialMessage(row.subjectId, 'bn', access.accessLevel === 'free')
+           });
+         }
++        if (!matchesPyqExamSource(row.legalReference, examSource) ||
++            (difficulty !== 'all' && row.difficulty !== difficulty)) {
++          return res.status(400).json({ error: 'QUESTION_FILTER_MISMATCH', message: 'Question does not match the selected exam source or difficulty.' });
++        }
+         const examYear = Number(row.examYear);
+         if (selectedYearSet.size > 0 && !selectedYearSet.has(examYear)) {
+           return res.status(400).json({
+@@ -7017,6 +7032,7 @@ export function createSanadPrepApp(options?: {
+       }
+ 
+       const matchingPool = pool.filter(q => {
++        if (!matchesPyqExamSource(q.legalReference, examSource) || (difficulty !== 'all' && q.difficulty !== difficulty)) return false;
+         if (subjectId !== 'all' && q.subjectId !== subjectId) return false;
+         if (subjectId === 'all' && access.accessLevel === 'free' && !isSubjectAccessible(access, q.subjectId)) return false;
+         if (selectedYearSet.size > 0 && !selectedYearSet.has(Number(q.examYear))) return false;
+@@ -7028,6 +7044,7 @@ export function createSanadPrepApp(options?: {
+       const nowIso = new Date().toISOString();
+       const subjectInfo = INITIAL_SUBJECTS.find(s => s.id === subjectId);
+       const attempt: PreviousYearPracticeAttempt = {
++        ...(examSource !== 'all' ? { examSource } : {}),
+         id: `pyq_att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+         userId: req.authUser!.uid,
+         subjectId,
+diff --git a/src/components/PreviousYearPracticeScreen.tsx b/src/components/PreviousYearPracticeScreen.tsx
+index a7b1f6e..259b1b8 100644
+--- a/src/components/PreviousYearPracticeScreen.tsx
++++ b/src/components/PreviousYearPracticeScreen.tsx
+@@ -1,4 +1,5 @@
+-import React, { useEffect, useState, useCallback, useMemo } from 'react';
++import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
++import { pyqExamSourceLabel, type PyqExamSource } from '../utils/pyqExamSource';
+ import { useApp, useBackDismissibleModal } from '../context/AppContext';
+ import { getPackageAccessDenialMessage } from '../utils/packageAccess';
+ import {
+@@ -61,6 +62,10 @@ export const PreviousYearPracticeScreen: React.FC = () => {
+   const [metaError, setMetaError] = useState<string>('');
+ 
+   // Filters
++  // Bar Council is the default; All also retains legacy questions with no explicit source.
++  const [examSource, setExamSource] = useState<PyqExamSource>('bar_council');
++  const metaRequestRef = useRef(0);
++  const questionsRequestRef = useRef(0);
+   const [subjectId, setSubjectId] = useState<string>(selectedPyqPracticeSubjectId || 'all');
+   const [yearMode, setYearMode] = useState<'all' | 'custom'>('all');
+   const [selectedYears, setSelectedYears] = useState<number[]>([]);
+@@ -106,22 +111,26 @@ export const PreviousYearPracticeScreen: React.FC = () => {
+     }
+     setMetaLoading(true);
+     setMetaError('');
+-    const res = await apiGetPyqPracticeMeta();
++    const requestId = ++metaRequestRef.current;
++    const res = await apiGetPyqPracticeMeta(examSource);
++    if (requestId !== metaRequestRef.current) return;
+     if (res.ok && res.data) {
+       setMeta(res.data);
+     } else {
+       setMetaError(res.message || t('মেটাডাটা লোড করা যায়নি।', 'Failed to load practice metadata.'));
+     }
+     setMetaLoading(false);
+-  }, [isLoggedIn, canAccessPyq, t]);
++  }, [isLoggedIn, canAccessPyq, examSource, t]);
+ 
+   const loadQuestions = useCallback(
+     async (opts?: { offset?: number; append?: boolean }) => {
+       if (!isLoggedIn || !canAccessPyq) return;
++      const requestId = ++questionsRequestRef.current;
+       if (subjectId !== 'all' && !isSubjectUnlocked(subjectId)) {
+         setQuestions([]);
+         setTotalMatching(0);
+         setHasMore(false);
++        setQuestionsLoading(false);
+         return;
+       }
+       const offset = opts?.offset ?? 0;
+@@ -131,15 +140,21 @@ export const PreviousYearPracticeScreen: React.FC = () => {
+       if (!append) {
+         setSubmittedAttempt(null);
+         setSubmitError('');
++        setQuestions([]);
++        setSelectedAnswers({});
++        setTotalMatching(0);
++        setHasMore(false);
+       }
+ 
+       const res = await apiGetPyqPracticeQuestions({
++        examSource,
+         subjectId: subjectId === 'all' ? undefined : subjectId,
+         years: yearMode === 'all' || selectedYears.length === 0 ? 'all' : selectedYears,
+         difficulty,
+         limit: 50,
+         offset
+       });
++      if (requestId !== questionsRequestRef.current) return;
+ 
+       if (res.ok && res.data) {
+         if (append) {
+@@ -163,7 +178,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
+       }
+       setQuestionsLoading(false);
+     },
+-    [isLoggedIn, canAccessPyq, isSubjectUnlocked, subjectId, yearMode, selectedYears, difficulty, t]
++    [isLoggedIn, canAccessPyq, isSubjectUnlocked, examSource, subjectId, yearMode, selectedYears, difficulty, t]
+   );
+ 
+   const loadHistory = useCallback(async () => {
+@@ -195,6 +210,27 @@ export const PreviousYearPracticeScreen: React.FC = () => {
+     }
+   }, [isLoggedIn, canAccessPyq, activeTab, loadHistory]);
+ 
++  const changeExamSource = (next: PyqExamSource) => {
++    if (next === examSource || submittingAttempt) return;
++    ++metaRequestRef.current;
++    ++questionsRequestRef.current;
++    setExamSource(next);
++    setYearMode('all');
++    setSelectedYears([]);
++    setMeta(null);
++    setMetaLoading(true);
++    setMetaError('');
++    setQuestions([]);
++    setTotalMatching(0);
++    setHasMore(false);
++    setQuestionsLoading(true);
++    setQuestionsError('');
++    setSelectedAnswers({});
++    setSubmittedAttempt(null);
++    setSubmitError('');
++    setStartedAt(new Date().toISOString());
++  };
++
+   const toggleYear = (yr: number) => {
+     setYearMode('custom');
+     setSelectedYears(prev => {
+@@ -215,6 +251,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
+   };
+ 
+   const handleSubmitPractice = async () => {
++    if (questionsLoading || submittingAttempt) return;
+     const answeredKeys = Object.keys(selectedAnswers);
+     if (answeredKeys.length === 0) {
+       setSubmitError(
+@@ -227,10 +264,12 @@ export const PreviousYearPracticeScreen: React.FC = () => {
+     setSubmitError('');
+     const effectiveYears =
+       yearMode === 'all' || selectedYears.length === 0
+-        ? meta?.availableYears || []
++        ? []
+         : selectedYears;
+ 
+     const res = await apiSubmitPyqPracticeAttempt({
++      examSource,
++      difficulty,
+       subjectId,
+       years: effectiveYears,
+       answers: selectedAnswers,
+@@ -291,7 +330,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
+             <History className="w-7 h-7" />
+           </div>
+           <h2 className="text-xl font-black text-[#102A43] dark:text-slate-100">
+-            {t('বিগত বছরের প্রশ্ন অনুশীলন (২০১২+)', 'Previous Year Question Practice (2012+)')}
++            {t('বিগত বছরের প্রশ্ন অনুশীলন (২০০৭+)', 'Previous Year Question Practice (2007+)')}
+           </h2>
+           <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+             {t(
+@@ -345,7 +384,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
+             {t('লং কোর্স ও এক্সাম পাস ফিচার', 'Long Course & Exam Pass Feature')}
+           </span>
+           <h2 className="text-xl font-black text-[#102A43] dark:text-slate-100">
+-            {t('বিগত বছরের প্রশ্ন অনুশীলন (২০১২+) লক করা আছে', 'Previous Year Question Practice is Locked')}
++            {t('বিগত বছরের প্রশ্ন অনুশীলন (২০০৭+) লক করা আছে', 'Previous Year Question Practice is Locked')}
+           </h2>
+           <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+             {getPackageAccessDenialMessage('pyqPractice', language, isProSubscribed)}
+@@ -388,7 +427,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
+             </button>
+             <div className="flex flex-wrap items-center gap-2">
+               <span className="px-2.5 py-0.5 rounded-full bg-[#D4AF37] text-[#102A43] text-[10px] font-black uppercase">
+-                2012+ PYQ PRACTICE
++                2007+ PYQ PRACTICE
+               </span>
+               <span className="text-xs text-slate-300">
+                 {t('শুধুমাত্র প্রকাশিত বিগত বছরের প্রশ্ন সম্ভার', 'Published Previous Year Question Archive')}
+@@ -466,7 +505,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
+             <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+               <div className="flex items-center gap-2 font-bold text-[#102A43] dark:text-slate-100 text-sm">
+                 <Filter className="w-4 h-4 text-[#D4AF37]" />
+-                <span>{t('বিষয়, সাল ও কঠিনতা ফিল্টার', 'Filter by Subject, Year & Difficulty')}</span>
++                <span>{t('পরীক্ষা, বিষয়, সাল ও কঠিনতা ফিল্টার', 'Filter by Exam, Subject, Year & Difficulty')}</span>
+               </div>
+               <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+                 {metaLoading
+@@ -475,6 +514,32 @@ export const PreviousYearPracticeScreen: React.FC = () => {
+               </span>
+             </div>
+ 
++            <div>
++              <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1.5">
++                {t('পরীক্ষার ধরন নির্বাচন করুন', 'Choose examination')}
++              </label>
++              <div className="grid grid-cols-3 gap-2">
++                {([
++                  { id: 'bar_council', bn: 'বার কাউন্সিল', en: 'Bar Council' },
++                  { id: 'bjs', bn: 'BJS', en: 'BJS' },
++                  { id: 'all', bn: 'সব প্রশ্ন', en: 'All Questions' }
++                ] as const).map(source => (
++                  <button
++                    key={source.id}
++                    type="button"
++                    aria-pressed={examSource === source.id}
++                    disabled={submittingAttempt}
++                    onClick={() => changeExamSource(source.id)}
++                    className={`min-h-[42px] rounded-xl border px-2 py-2 font-bold text-xs sm:text-sm transition cursor-pointer disabled:opacity-50 ${examSource === source.id
++                      ? 'bg-[#102A43] text-[#D4AF37] border-[#102A43] dark:border-[#D4AF37]'
++                      : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'}`}
++                  >
++                    {language === 'bn' ? source.bn : source.en}
++                  </button>
++                ))}
++              </div>
++            </div>
++
+             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+               {/* Subject Filter */}
+               <div>
+@@ -546,7 +611,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
+               <div className="flex items-center justify-between">
+                 <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                   <Calendar className="w-3.5 h-3.5 text-[#102A43] dark:text-[#D4AF37]" />
+-                  <span>{t('পরীক্ষার সাল নির্বাচন (একক, একাধিক বা সকল সাল ২০১২+)', 'Exam Years (All 2012+, Single, or Multi-Year)')}</span>
++                  <span>{t('পরীক্ষার সাল নির্বাচন (একক, একাধিক বা সকল সাল ২০০৭+)', 'Exam Years (All 2007+, Single, or Multi-Year)')}</span>
+                 </label>
+                 {selectedYears.length > 0 && yearMode === 'custom' && (
+                   <button
+@@ -575,7 +640,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
+                       : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+                   }`}
+                 >
+-                  {t('সকল সাল (২০১২+)', 'All Years (2012+)')}
++                  {t('সকল সাল (২০০৭+)', 'All Years (2007+)')}
+                 </button>
+ 
+                 {(meta?.availableYears || []).map(yr => {
+@@ -709,7 +774,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
+                 </button>
+                 <button
+                   type="button"
+-                  disabled={submittingAttempt || answeredCount === 0}
++                  disabled={questionsLoading || submittingAttempt || answeredCount === 0}
+                   onClick={() => void handleSubmitPractice()}
+                   className="min-h-[40px] px-5 py-2 rounded-xl bg-[#102A43] hover:bg-[#243B53] disabled:opacity-50 text-[#D4AF37] border border-[#D4AF37] font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-xs"
+                 >
+@@ -734,7 +799,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
+                 {t('নির্বাচিত ফিল্টারে কোনো প্রকাশিত বিগত বছরের প্রশ্ন পাওয়া যায়নি।', 'No published previous year questions found for this filter.')}
+               </h3>
+               <p className="text-xs text-slate-400 dark:text-slate-500">
+-                {t('অনুগ্রহ করে অন্য সাল বা বিষয় নির্বাচন করুন।', 'Try switching to All Years (2012+) or another subject.')}
++                {t('অনুগ্রহ করে অন্য সাল বা বিষয় নির্বাচন করুন।', 'Try switching to All Years (2007+) or another subject.')}
+               </p>
+             </div>
+           ) : (
+@@ -772,11 +837,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
+                           #{qIdx + 1}
+                         </span>
+                         <span className="px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700/60 text-[11px] font-mono tabular-nums font-bold">
+-                          {/\bBJS\b|বাংলাদেশ জুডিশিয়াল সার্ভিস/i.test(q.legalReference || '')
+-  ? `BJS ${q.examYear}`
+-  : /Bar\s*Council|বার কাউন্সিল/i.test(q.legalReference || '')
+-    ? `Bar Council ${q.examYear}`
+-    : `${t('পরীক্ষার সাল', 'Exam Year')} ${q.examYear}`}
++                          {pyqExamSourceLabel(q.legalReference, q.examYear, t('পরীক্ষার সাল', 'Exam Year'))}
+                         </span>
+                         {subInfo && (
+                           <span className="px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-bold">
+@@ -960,7 +1021,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
+                             : att.subjectNameEn || att.subjectId}
+                       </span>
+                       <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-900 dark:text-amber-200 text-[10px] font-mono tabular-nums font-bold">
+-                        {att.years && att.years.length > 0 ? att.years.join(', ') : '2012+'}
++                        {att.examSource === 'bjs' ? 'BJS • ' : att.examSource === 'bar_council' ? 'Bar Council • ' : ''}{att.years && att.years.length > 0 ? att.years.join(', ') : '2007+'}
+                       </span>
+                     </div>
+                     <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-3 tabular-nums">
+@@ -1033,7 +1094,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
+                 >
+                   <div className="flex items-center justify-between gap-2">
+                     <span className="font-mono tabular-nums font-bold text-[#102A43] dark:text-slate-100">
+-                      #{idx + 1} • {item.examYear}
++                      #{idx + 1} • {pyqExamSourceLabel(item.legalReference, item.examYear, t('পরীক্ষার সাল', 'Exam Year'))}
+                     </span>
+                     <span
+                       className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${
+diff --git a/src/components/PreviousYearQuestionBankAdmin.tsx b/src/components/PreviousYearQuestionBankAdmin.tsx
+index 3868c26..c5114d0 100644
+--- a/src/components/PreviousYearQuestionBankAdmin.tsx
++++ b/src/components/PreviousYearQuestionBankAdmin.tsx
+@@ -18,6 +18,7 @@ import {
+   Upload,
+   X
+ } from 'lucide-react';
++import { pyqExamSourceLabel, type PyqExamSource } from '../utils/pyqExamSource';
+ import { INITIAL_SUBJECTS } from '../data/mockData';
+ import { useApp } from '../context/AppContext';
+ import {
+@@ -80,6 +81,8 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
+   const [bannerSuccess, setBannerSuccess] = useState<string>('');
+ 
+   // Filter State
++  const [filterExamSource, setFilterExamSource] = useState<PyqExamSource>('all');
++  const listRequestRef = useRef(0);
+   const [filterYear, setFilterYear] = useState<string>('all');
+   const [filterCustomYear, setFilterCustomYear] = useState<string>('');
+   const [filterSubjectId, setFilterSubjectId] = useState<string>('all');
+@@ -135,6 +138,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
+   const [mtIsActive, setMtIsActive] = useState<boolean>(true);
+   const [mtSelectionMode, setMtSelectionMode] = useState<'manual' | 'filtered' | 'random'>('filtered');
+   const [mtYears, setMtYears] = useState<number[]>([]);
++  const [mtExamSource, setMtExamSource] = useState<PyqExamSource>('all');
+   const [mtSubjectIds, setMtSubjectIds] = useState<string[]>([]);
+   const [mtTopic, setMtTopic] = useState<string>('');
+   const [mtDifficulty, setMtDifficulty] = useState<'all' | QuestionDifficulty>('all');
+@@ -170,6 +174,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
+   const loadQuestions = useCallback(
+     async (customOffset?: number) => {
+       const targetOffset = customOffset !== undefined ? customOffset : offset;
++      const requestId = ++listRequestRef.current;
+       setIsLoading(true);
+       setBannerError('');
+       try {
+@@ -178,6 +183,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
+           operation: () =>
+             apiAdminFetchPreviousYearQuestions({
+               years: effectiveFilterYears,
++              examSource: filterExamSource,
+               subjectIds: filterSubjectId !== 'all' ? [filterSubjectId] : undefined,
+               topic: filterTopic.trim() || undefined,
+               difficulty: filterDifficulty,
+@@ -186,6 +192,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
+               offset: targetOffset
+             })
+         });
++        if (requestId !== listRequestRef.current) return;
+ 
+         if (!res.success || !res.data) {
+           setBannerError(
+@@ -206,12 +213,13 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
+         setYearsAvailable(res.data.yearsAvailable || []);
+         setTopicsAvailable(res.data.topics || []);
+       } finally {
+-        setIsLoading(false);
++        if (requestId === listRequestRef.current) setIsLoading(false);
+       }
+     },
+     [
+       checkVerifiedOwner,
+       effectiveFilterYears,
++      filterExamSource,
+       filterDifficulty,
+       filterSearch,
+       filterSubjectId,
+@@ -227,6 +235,24 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
+     return () => clearTimeout(timer);
+   }, [loadQuestions]);
+ 
++  const changeExamSource = (next: PyqExamSource) => {
++    if (next === filterExamSource) return;
++    ++listRequestRef.current;
++    setFilterExamSource(next);
++    setFilterYear('all');
++    setFilterCustomYear('');
++    setOffset(0);
++    setCheckedMap(new Map());
++    setQuestions([]);
++    setTotalFiltered(0);
++    setSubjectCounts({});
++    setFilteredSubjectCounts({});
++    setYearsAvailable([]);
++    setYearCounts({});
++    setTopicsAvailable([]);
++    setIsLoading(true);
++  };
++
+   const handleSyncCache = async () => {
+     setIsSyncing(true);
+     setBannerError('');
+@@ -549,6 +575,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
+         operation: () =>
+           apiAdminFetchPreviousYearQuestions({
+             years: mtYears.length > 0 ? mtYears : undefined,
++            examSource: mtExamSource,
+             subjectIds: mtSubjectIds.length > 0 ? mtSubjectIds : undefined,
+             topic: mtTopic.trim() || undefined,
+             difficulty: mtDifficulty,
+@@ -567,7 +594,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
+     } finally {
+       setMtLoadingPool(false);
+     }
+-  }, [checkVerifiedOwner, mtDifficulty, mtSearch, mtSubjectIds, mtTopic, mtYears]);
++  }, [checkVerifiedOwner, mtDifficulty, mtExamSource, mtSearch, mtSubjectIds, mtTopic, mtYears]);
+ 
+   useEffect(() => {
+     if (!showModelTestModal) return;
+@@ -586,6 +613,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
+       setMtSelectionMode('filtered');
+     }
+     setMtYears(effectiveFilterYears ? [...effectiveFilterYears] : []);
++    setMtExamSource(filterExamSource);
+     setMtSubjectIds(filterSubjectId !== 'all' ? [filterSubjectId] : []);
+     setMtTopic(filterTopic);
+     setMtDifficulty(filterDifficulty);
+@@ -674,6 +702,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
+             isPaid: mtIsPaid,
+             isActive: mtIsActive,
+             selectionMode: mtSelectionMode,
++            examSource: mtExamSource,
+             ...(mtSelectionMode === 'manual'
+               ? { questionIds: Array.from(checkedMap.keys()) }
+               : {
+@@ -830,6 +859,31 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
+         </div>
+       )}
+ 
++      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
++        <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
++          {t('পরীক্ষার ধরন', 'Examination source')}
++        </label>
++        <div className="grid grid-cols-3 gap-2">
++          {([
++            { id: 'bar_council', bn: 'বার কাউন্সিল', en: 'Bar Council' },
++            { id: 'bjs', bn: 'BJS', en: 'BJS' },
++            { id: 'all', bn: 'সব প্রশ্ন', en: 'All Questions' }
++          ] as const).map(source => (
++            <button
++              key={source.id}
++              type="button"
++              aria-pressed={filterExamSource === source.id}
++              onClick={() => changeExamSource(source.id)}
++              className={`min-h-[40px] rounded-xl border px-2 py-2 text-xs font-bold cursor-pointer ${filterExamSource === source.id
++                ? 'bg-[#102A43] border-[#102A43] text-[#D4AF37] dark:border-[#D4AF37]'
++                : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'}`}
++            >
++              {language === 'bn' ? source.bn : source.en}
++            </button>
++          ))}
++        </div>
++      </div>
++
+       {/* 7 Official Subject Breakdown Strip (Interactive Quick Filter) */}
+       <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs space-y-3">
+         <div className="flex flex-wrap items-center justify-between gap-2">
+@@ -839,7 +893,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
+           </h3>
+           <div className="flex items-center gap-2 text-xs">
+             <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-bold tabular-nums">
+-              {t(`মোট প্রশ্ন: ${totalAll}`, `Total Bank: ${totalAll}`)}
++              {t(`সমগ্র প্রশ্নব্যাংক: ${totalAll}`, `Entire Question Bank: ${totalAll}`)}
+             </span>
+             {filterSubjectId !== 'all' && (
+               <button
+@@ -936,7 +990,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
+               className="w-full min-h-[38px] py-2 px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
+             >
+               <option value="all">{t('সকল বছর (২০০৭+)', 'All Years (2007+)')}</option>
+-              {availableYears.map(yr => (
++              {(filterExamSource === 'all' ? availableYears : yearsAvailable).map(yr => (
+                 <option key={yr} value={String(yr)}>
+                   {yr} {yearCounts[String(yr)] ? `(${yearCounts[String(yr)]})` : ''}
+                 </option>
+@@ -1046,6 +1100,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
+               <button
+                 type="button"
+                 onClick={() => {
++                  changeExamSource('all');
+                   setFilterYear('all');
+                   setFilterCustomYear('');
+                   setFilterSubjectId('all');
+@@ -1166,7 +1221,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
+                           #{offset + index + 1}
+                         </span>
+                         <span className="px-2 py-0.5 rounded-md bg-[#102A43] text-[#D4AF37] border border-[#D4AF37]/30 font-black tabular-nums">
+-                          {q.examYear}
++                          {pyqExamSourceLabel(q.legalReference, q.examYear, t('পরীক্ষার সাল', 'Exam Year'))}
+                         </span>
+                         <span className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/50 text-blue-900 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60 font-bold">
+                           {sub ? `${sub.code} (${language === 'bn' ? sub.nameBn : sub.nameEn})` : q.subjectId}
+@@ -1740,7 +1795,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
+                           <div className="flex flex-wrap items-center gap-2">
+                             <span className="font-mono font-bold text-slate-400 dark:text-slate-500 tabular-nums">Row {row.rowNumber}</span>
+                             <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold tabular-nums">
+-                              {row.examYear ?? 'INVALID YEAR'}
++                              {row.examYear === null ? 'INVALID YEAR' : pyqExamSourceLabel(row.legalReference, row.examYear, t('পরীক্ষার সাল', 'Exam Year'))}
+                             </span>
+                             <span className="px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-blue-300 font-bold">
+                               {row.subjectCode}
+@@ -1963,6 +2018,11 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
+                   ))}
+                 </div>
+ 
++                <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
++                  {t('নির্বাচিত পরীক্ষার ধরন:', 'Selected examination:')}{' '}
++                  {mtExamSource === 'bjs' ? 'BJS' : mtExamSource === 'bar_council' ? 'Bar Council' : t('সব প্রশ্ন', 'All Questions')}
++                </p>
++
+                 {mtSelectionMode !== 'manual' && (
+                   <div className="space-y-3 pt-2">
+                     {/* Multi-Year Selection */}
+@@ -1980,7 +2040,7 @@ export const PreviousYearQuestionBankAdmin: React.FC = () => {
+                         </button>
+                       </div>
+                       <div className="flex flex-wrap gap-1.5">
+-                        {availableYears.map(yr => {
++                        {(mtExamSource === 'all' ? availableYears : yearsAvailable).map(yr => {
+                           const active = mtYears.includes(yr);
+                           const hasQs = Boolean(yearCounts[String(yr)]);
+                           return (
+diff --git a/src/lib/api.ts b/src/lib/api.ts
+index 02907bd..7973f44 100644
+--- a/src/lib/api.ts
++++ b/src/lib/api.ts
+@@ -1,3 +1,4 @@
++import type { PyqExamSource } from '../utils/pyqExamSource';
+ import { auth } from './firebase';
+ import { formatBackendApiError } from './securityHelpers';
+ import { buildOfflineActionMessage, isBrowserOffline } from './pwaHelpers';
+@@ -818,6 +819,7 @@ export interface PreviousYearImportResponse {
+ }
+ 
+ export interface PreviousYearModelTestCreateInput {
++  examSource?: PyqExamSource;
+   titleBn: string;
+   titleEn: string;
+   descriptionBn?: string;
+@@ -849,6 +851,7 @@ export interface PreviousYearModelTestCreateResponse {
+ }
+ 
+ export async function apiAdminFetchPreviousYearQuestions(params?: {
++  examSource?: PyqExamSource;
+   years?: number[];
+   subjectIds?: string[];
+   topic?: string;
+@@ -858,6 +861,7 @@ export async function apiAdminFetchPreviousYearQuestions(params?: {
+   offset?: number;
+ }) {
+   const sp = new URLSearchParams();
++  if (params?.examSource && params.examSource !== 'all') sp.set('examSource', params.examSource);
+   if (params?.years && params.years.length > 0) sp.set('years', params.years.join(','));
+   if (params?.subjectIds && params.subjectIds.length > 0) {
+     sp.set('subjectIds', params.subjectIds.join(','));
+@@ -1034,13 +1038,15 @@ export async function apiAdminRevokeComplimentaryAccess(payload: {
+ // =========================================================================
+ // FEATURE 1: STUDENT PREVIOUS YEAR QUESTION PRACTICE
+ // =========================================================================
+-export async function apiGetPyqPracticeMeta() {
+-  return apiRequest<PreviousYearPracticeMeta>('/api/previous-year-practice/meta', {
++export async function apiGetPyqPracticeMeta(examSource: PyqExamSource = 'all') {
++  const query = examSource === 'all' ? '' : `?examSource=${encodeURIComponent(examSource)}`;
++  return apiRequest<PreviousYearPracticeMeta>(`/api/previous-year-practice/meta${query}`, {
+     requireAuth: true
+   });
+ }
+ 
+ export async function apiGetPyqPracticeQuestions(params?: {
++  examSource?: PyqExamSource;
+   subjectId?: string;
+   years?: number[] | 'all';
+   difficulty?: QuestionDifficulty | 'all';
+@@ -1048,6 +1054,7 @@ export async function apiGetPyqPracticeQuestions(params?: {
+   offset?: number;
+ }) {
+   const sp = new URLSearchParams();
++  if (params?.examSource && params.examSource !== 'all') sp.set('examSource', params.examSource);
+   if (params?.subjectId && params.subjectId !== 'all') sp.set('subjectId', params.subjectId);
+   if (params?.years && params.years !== 'all' && params.years.length > 0) {
+     sp.set('years', params.years.join(','));
+@@ -1070,6 +1077,8 @@ export async function apiGetPyqPracticeQuestions(params?: {
+ }
+ 
+ export async function apiSubmitPyqPracticeAttempt(payload: {
++  examSource?: PyqExamSource;
++  difficulty?: QuestionDifficulty | 'all';
+   subjectId: string;
+   years?: number[];
+   answers: Record<string, number>;
+diff --git a/src/types/index.ts b/src/types/index.ts
+index 93051af..f5b35ea 100644
+--- a/src/types/index.ts
++++ b/src/types/index.ts
+@@ -482,6 +482,7 @@ export interface PreviousYearPracticeAttemptItem {
+ }
+ 
+ export interface PreviousYearPracticeAttempt {
++  examSource?: 'all' | 'bar_council' | 'bjs';
+   id: string;
+   userId: string;
+   subjectId: string;
+diff --git a/src/utils/previousYearCsvParser.ts b/src/utils/previousYearCsvParser.ts
+index d406be9..64eafbe 100644
+--- a/src/utils/previousYearCsvParser.ts
++++ b/src/utils/previousYearCsvParser.ts
+@@ -285,8 +285,8 @@ export function validatePreviousYearCsv(
+     if (parsedYear === null) {
+       errors.push(
+         rawYear.trim()
+-          ? `অবৈধ পরীক্ষার বছর "${rawYear.trim()}"। ২০১২ বা তার পরবর্তী চার অঙ্কের বছর দিন (Year must be >= 2012).`
+-          : 'পরীক্ষার বছর (year) অনুপস্থিত। ২০১২ বা পরবর্তী বছর উল্লেখ করুন (Exam year is required).'
++          ? `অবৈধ পরীক্ষার বছর "${rawYear.trim()}"। ২০০৭ বা তার পরবর্তী চার অঙ্কের বছর দিন (Year must be >= 2007).`
++          : 'পরীক্ষার বছর (year) অনুপস্থিত। ২০০৭ বা পরবর্তী বছর উল্লেখ করুন (Exam year is required).'
+       );
+     }
+ 
+diff --git a/src/utils/pyqExamSource.ts b/src/utils/pyqExamSource.ts
+new file mode 100644
+index 0000000..c8b3f14
+--- /dev/null
++++ b/src/utils/pyqExamSource.ts
+@@ -0,0 +1,41 @@
++// Keep the source classification identical in UI, Express and D1.
++export type PyqExamSource = 'all' | 'bar_council' | 'bjs';
++export type KnownPyqExamSource = Exclude<PyqExamSource, 'all'>;
++
++const BJS_MARKERS = ['bjs', 'বিজেএস', 'জুডিশিয়াল সার্ভিস', 'জুডিশিয়াল সার্ভিস'];
++const BAR_MARKERS = ['bar council', 'barcouncil', 'বার কাউন্সিল'];
++
++export function parsePyqExamSource(raw: unknown): PyqExamSource | null {
++  if (raw === undefined || raw === null || raw === '') return 'all';
++  return raw === 'all' || raw === 'bar_council' || raw === 'bjs' ? raw : null;
++}
++
++export function identifyPyqExamSource(reference: unknown): KnownPyqExamSource | 'unknown' {
++  const value = String(reference ?? '').toLowerCase();
++  const bjs = BJS_MARKERS.some(marker => value.includes(marker));
++  const bar = BAR_MARKERS.some(marker => value.includes(marker));
++  return bjs === bar ? 'unknown' : bjs ? 'bjs' : 'bar_council';
++}
++
++export function matchesPyqExamSource(reference: unknown, source: PyqExamSource): boolean {
++  return source === 'all' || identifyPyqExamSource(reference) === source;
++}
++
++// Column expressions are fixed internal identifiers, never request parameters.
++export function pyqExamSourceSql(
++  source: PyqExamSource,
++  column: 'legal_reference' | 'q.legal_reference' = 'legal_reference'
++): string {
++  if (source === 'all') return '1 = 1';
++  const contains = (markers: string[]) => '(' + markers
++    .map(marker => `instr(lower(coalesce(${column}, '')), '${marker}') > 0`)
++    .join(' OR ') + ')';
++  const bjs = contains(BJS_MARKERS);
++  const bar = contains(BAR_MARKERS);
++  return source === 'bjs' ? `(${bjs} AND NOT ${bar})` : `(${bar} AND NOT ${bjs})`;
++}
++
++export function pyqExamSourceLabel(reference: unknown, year: number, fallback = 'Exam Year'): string {
++  const source = identifyPyqExamSource(reference);
++  return `${source === 'bjs' ? 'BJS' : source === 'bar_council' ? 'Bar Council' : fallback} ${year}`;
++}
+diff --git a/tests/pyqExamSource.test.ts b/tests/pyqExamSource.test.ts
+new file mode 100644
+index 0000000..276d84f
+--- /dev/null
++++ b/tests/pyqExamSource.test.ts
+@@ -0,0 +1,61 @@
++import { describe, expect, test } from 'bun:test';
++import { Database } from 'bun:sqlite';
++import {
++  identifyPyqExamSource, matchesPyqExamSource, parsePyqExamSource,
++  pyqExamSourceLabel, pyqExamSourceSql
++} from '../src/utils/pyqExamSource.ts';
++
++const samples = [
++  { id: 1, source: '17th BJS Preliminary Exam 2024', year: 2024, difficulty: 'easy' },
++  { id: 2, source: 'Bar Council Exam 2024', year: 2024, difficulty: 'easy' },
++  { id: 3, source: '3rd BJS Preliminary Exam 2007', year: 2007, difficulty: 'medium' },
++  { id: 4, source: 'ধারা ৪২', year: 2024, difficulty: 'easy' },
++  { id: 5, source: 'বিজেএস', year: 2024, difficulty: 'medium' },
++  { id: 6, source: 'বার কাউন্সিল পরীক্ষা', year: 2024, difficulty: 'medium' },
++  { id: 7, source: 'BJS / Bar Council', year: 2024, difficulty: 'easy' },
++  { id: 8, source: null, year: 2024, difficulty: 'easy' }
++] as const;
++
++describe('PYQ exam source isolation', () => {
++  test('classifies explicit exam sources without mislabeling unknown or ambiguous sources', () => {
++    expect(samples.map(row => identifyPyqExamSource(row.source))).toEqual([
++      'bjs', 'bar_council', 'bjs', 'unknown', 'bjs', 'bar_council', 'unknown', 'unknown'
++    ]);
++    expect(pyqExamSourceLabel(samples[0].source, 2024)).toBe('BJS 2024');
++    expect(pyqExamSourceLabel(samples[1].source, 2024)).toBe('Bar Council 2024');
++  });
++
++  test('omitted source is backwards compatible and invalid source is rejected', () => {
++    expect(parsePyqExamSource(undefined)).toBe('all');
++    expect(parsePyqExamSource(null)).toBe('all');
++    expect(parsePyqExamSource('bjs')).toBe('bjs');
++    expect(parsePyqExamSource('bar_council')).toBe('bar_council');
++    expect(parsePyqExamSource('x')).toBeNull();
++    expect(parsePyqExamSource(['bjs'])).toBeNull();
++  });
++
++  test('SQL counts and paginated lists use the exact same source predicate as grading', () => {
++    const db = new Database(':memory:');
++    try {
++      db.run('CREATE TABLE questions (id INTEGER, legal_reference TEXT, exam_year INTEGER, difficulty TEXT)');
++      const insert = db.query('INSERT INTO questions VALUES (?, ?, ?, ?)');
++      for (const row of samples) insert.run(row.id, row.source, row.year, row.difficulty);
++      for (const source of ['all', 'bjs', 'bar_council'] as const) {
++        const expected = samples.filter(row => matchesPyqExamSource(row.source, source)).map(row => row.id);
++        const predicate = pyqExamSourceSql(source, 'q.legal_reference');
++        const ids = db.query(`SELECT id FROM questions q WHERE ${predicate} ORDER BY id`).all() as { id: number }[];
++        expect(ids.map(row => row.id)).toEqual(expected);
++        const count = db.query(`SELECT COUNT(*) AS count FROM questions q WHERE ${predicate}`).get() as { count: number };
++        expect(count.count).toBe(expected.length);
++        const page = db.query(`SELECT id FROM questions q WHERE ${predicate} ORDER BY id LIMIT 1 OFFSET 1`).all() as { id: number }[];
++        expect(page.map(row => row.id)).toEqual(expected.slice(1, 2));
++      }
++      const selected = db.query(`SELECT id FROM questions q WHERE ${pyqExamSourceSql('bjs', 'q.legal_reference')} AND exam_year = ? AND difficulty = ? ORDER BY id`).all(2024, 'easy') as { id: number }[];
++      expect(selected.map(row => row.id)).toEqual([1]);
++      expect(matchesPyqExamSource(samples[1].source, 'bjs')).toBe(false);
++      expect(matchesPyqExamSource(samples[2].source, 'bjs')).toBe(true);
++    } finally {
++      db.close();
++    }
++  });
++});
+diff --git a/worker/previousYearBank.ts b/worker/previousYearBank.ts
+index e0d11de..7117309 100644
+--- a/worker/previousYearBank.ts
++++ b/worker/previousYearBank.ts
+@@ -1,3 +1,4 @@
++import { parsePyqExamSource, pyqExamSourceSql, type PyqExamSource } from '../src/utils/pyqExamSource.ts';
+ import { INITIAL_SUBJECTS } from '../src/data/mockData.ts';
+ import type { Exam, ExamType, QuestionDifficulty, QuestionStatus } from '../src/types/index.ts';
+ import { normalizeText, parseCorrectOption } from '../src/utils/csvParser.ts';
+@@ -644,6 +645,7 @@ export async function ensurePreviousYearBankSyncedD1(
+ }
+ 
+ interface PyqQueryFilter {
++  examSource?: PyqExamSource;
+   years?: number[];
+   subjectIds?: string[];
+   topic?: string;
+@@ -661,6 +663,9 @@ function buildPyqWhereClause(
+   const clauses: string[] = [];
+   const binds: unknown[] = [];
+   let idx = 1;
++  if (filter.examSource && filter.examSource !== 'all') {
++    clauses.push(pyqExamSourceSql(filter.examSource, 'q.legal_reference'));
++  }
+ 
+   if (filter.ids && filter.ids.length > 0) {
+     const placeholders = filter.ids.map(() => `?${idx++}`).join(', ');
+@@ -727,6 +732,10 @@ async function queryPreviousYearBankD1(
+   const offsetVal = Math.max(0, filter.offset ?? 0);
+   const limitIdx = binds.length + 1;
+   const offsetIdx = binds.length + 2;
++  // Source-specific dashboard counts; totalAll remains the full bank count for CSV dedupe.
++  const sourceWhere = filter.examSource && filter.examSource !== 'all'
++    ? 'WHERE ' + pyqExamSourceSql(filter.examSource)
++    : '';
+ 
+   const [
+     rowsRes,
+@@ -761,7 +770,7 @@ async function queryPreviousYearBankD1(
+       .first<{ cnt: number }>(),
+     db
+       .prepare(
+-        `SELECT subject_id, COUNT(*) AS cnt FROM previous_year_questions_cache GROUP BY subject_id`
++        `SELECT subject_id, COUNT(*) AS cnt FROM previous_year_questions_cache${sourceWhere ? ' ' + sourceWhere : ''} GROUP BY subject_id`
+       )
+       .all<{ subject_id: string; cnt: number }>(),
+     db
+@@ -772,12 +781,12 @@ async function queryPreviousYearBankD1(
+       .all<{ subject_id: string; cnt: number }>(),
+     db
+       .prepare(
+-        `SELECT exam_year, COUNT(*) AS cnt FROM previous_year_questions_cache GROUP BY exam_year ORDER BY exam_year DESC`
++        `SELECT exam_year, COUNT(*) AS cnt FROM previous_year_questions_cache${sourceWhere ? ' ' + sourceWhere : ''} GROUP BY exam_year ORDER BY exam_year DESC`
+       )
+       .all<{ exam_year: number; cnt: number }>(),
+     db
+       .prepare(
+-        `SELECT DISTINCT topic_id FROM previous_year_questions_cache WHERE topic_id IS NOT NULL AND TRIM(topic_id) != '' ORDER BY topic_id ASC LIMIT 300`
++        `SELECT DISTINCT topic_id FROM previous_year_questions_cache WHERE topic_id IS NOT NULL AND TRIM(topic_id) != ''${sourceWhere ? ' AND ' + pyqExamSourceSql(filter.examSource!) : ''} ORDER BY topic_id ASC LIMIT 300`
+       )
+       .all<{ topic_id: string }>()
+   ]);
+@@ -821,6 +830,12 @@ async function queryPreviousYearBankD1(
+   };
+ }
+ 
++function requirePyqExamSource(raw: unknown): PyqExamSource {
++  const source = parsePyqExamSource(raw);
++  if (source === null) throw new WorkerHttpError(400, 'INVALID_EXAM_SOURCE', 'Invalid exam source.');
++  return source;
++}
++
+ function parseYearsQueryParam(url: URL): number[] | undefined {
+   const yearsParam = url.searchParams.get('years')?.trim();
+   const singleYearParam = url.searchParams.get('year')?.trim();
+@@ -1219,6 +1234,7 @@ export async function handlePreviousYearBankRoutes(
+     await ensurePreviousYearBankSyncedD1(db, ownerClient, nowMs);
+ 
+     const years = parseYearsQueryParam(url);
++    const examSource = requirePyqExamSource(url.searchParams.get('examSource'));
+     const subjectIds = parseSubjectsQueryParam(url);
+     const topic = url.searchParams.get('topic')?.trim() || undefined;
+     const search = url.searchParams.get('search')?.trim() || undefined;
+@@ -1250,6 +1266,7 @@ export async function handlePreviousYearBankRoutes(
+     }
+ 
+     const result = await queryPreviousYearBankD1(db, {
++      examSource,
+       years,
+       subjectIds,
+       topic,
+@@ -1582,6 +1599,7 @@ export async function handlePreviousYearBankRoutes(
+ 
+     const body = await parseJsonBody(ctx.request, MAX_STANDARD_BODY_BYTES);
+     const selectionModeRaw = String(body.selectionMode ?? 'filtered').trim();
++    const examSource = requirePyqExamSource(body.examSource);
+     const selectionMode: 'manual' | 'filtered' | 'random' =
+       selectionModeRaw === 'manual' || selectionModeRaw === 'random' ? selectionModeRaw : 'filtered';
+ 
+@@ -1690,6 +1708,7 @@ export async function handlePreviousYearBankRoutes(
+       for (let i = 0; i < requestedIds.length; i += 80) {
+         const chunk = requestedIds.slice(i, i + 80);
+         const qRes = await queryPreviousYearBankD1(db, {
++          examSource,
+           ids: chunk,
+           limit: chunk.length,
+           offset: 0
+@@ -1713,6 +1732,7 @@ export async function handlePreviousYearBankRoutes(
+       selectedQuestions = requestedIds.map(id => byId.get(id)!);
+     } else {
+       const poolRes = await queryPreviousYearBankD1(db, {
++        examSource,
+         years: filterYears,
+         subjectIds: filterSubjectIds,
+         topic,
+diff --git a/worker/pyqPracticeAndNotices.ts b/worker/pyqPracticeAndNotices.ts
+index 2b18ee0..aca25e3 100644
+--- a/worker/pyqPracticeAndNotices.ts
++++ b/worker/pyqPracticeAndNotices.ts
+@@ -1,3 +1,4 @@
++import { matchesPyqExamSource, parsePyqExamSource, pyqExamSourceSql } from '../src/utils/pyqExamSource.ts';
+ import { INITIAL_SUBJECTS } from '../src/data/mockData.ts';
+ import type {
+   AdminNotice,
+@@ -132,6 +133,14 @@ function safeJsonParseObject<T>(raw: string): T | null {
+   }
+ }
+ 
++function requirePyqExamSource(raw: unknown) {
++  const source = parsePyqExamSource(raw);
++  if (source === null) {
++    throw new WorkerHttpError(400, 'INVALID_EXAM_SOURCE', 'Invalid exam source.');
++  }
++  return source;
++}
++
+ function parseYearsFilter(url: URL): { allYears: boolean; years: number[] } {
+   const yearsParam = url.searchParams.get('years');
+   const singleYearParam = url.searchParams.get('year');
+@@ -394,11 +403,12 @@ export async function handlePyqPracticeAndNoticeRoutes(
+     }
+ 
+ 
++    const examSource = requirePyqExamSource(url.searchParams.get('examSource'));
+     const aggRows = await db
+       .prepare(
+         `SELECT subject_id, exam_year, COUNT(*) AS cnt
+          FROM previous_year_questions_cache
+-         WHERE status = 'published' AND exam_year >= ?1
++         WHERE status = 'published' AND exam_year >= ?1${examSource === 'all' ? '' : ' AND ' + pyqExamSourceSql(examSource)}
+          GROUP BY subject_id, exam_year
+          ORDER BY exam_year DESC`
+       )
+@@ -514,8 +524,10 @@ export async function handlePyqPracticeAndNoticeRoutes(
+     const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(200, Math.floor(rawLimit)) : 100;
+     const offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? Math.floor(rawOffset) : 0;
+ 
+-    // Strictly published questions >= 2012 only
++    // Strictly published questions at or after the configured minimum year.
++    const examSource = requirePyqExamSource(url.searchParams.get('examSource'));
+     const whereClauses: string[] = [`status = 'published'`, `exam_year >= ?1`];
++    if (examSource !== 'all') whereClauses.push(pyqExamSourceSql(examSource));
+     const params: unknown[] = [MIN_PREVIOUS_EXAM_YEAR];
+     let pIdx = 2;
+ 
+@@ -679,6 +691,11 @@ export async function handlePyqPracticeAndNoticeRoutes(
+     }
+ 
+     const { subjectId, selectedYears, answers: cleanAnswers } = validatedPayload;
++    const examSource = requirePyqExamSource(body.examSource);
++    const difficulty = body.difficulty ?? 'all';
++    if (difficulty !== 'all' && difficulty !== 'easy' && difficulty !== 'medium' && difficulty !== 'hard') {
++      throw new WorkerHttpError(400, 'INVALID_DIFFICULTY', 'Invalid difficulty filter.');
++    }
+     if (subjectId !== 'all' && !isSubjectAccessible(access, subjectId)) {
+       throw new WorkerHttpError(
+         403,
+@@ -697,6 +714,7 @@ export async function handlePyqPracticeAndNoticeRoutes(
+       options_bn_json: string;
+       options_en_json: string;
+       q_ref: string;
++      difficulty: QuestionDifficulty;
+       correct_option_index: number;
+       explanation_bn: string;
+       explanation_en: string;
+@@ -709,7 +727,7 @@ export async function handlePyqPracticeAndNoticeRoutes(
+       const res = await db
+         .prepare(
+           `SELECT q.id, q.exam_year, q.subject_id, q.question_bn, q.question_en,
+-                  q.options_bn_json, q.options_en_json, q.legal_reference AS q_ref,
++                  q.options_bn_json, q.options_en_json, q.legal_reference AS q_ref, q.difficulty,
+                   k.correct_option_index, k.explanation_bn, k.explanation_en, k.legal_reference AS k_ref
+            FROM previous_year_questions_cache q
+            INNER JOIN previous_year_question_keys_cache k ON k.question_id = q.id
+@@ -749,6 +767,11 @@ export async function handlePyqPracticeAndNoticeRoutes(
+           getSubjectAccessDenialMessage(row.subject_id, 'bn', access.accessLevel === 'free')
+         );
+       }
++      if (!matchesPyqExamSource(row.q_ref, examSource) ||
++          (difficulty !== 'all' && row.difficulty !== difficulty)) {
++        throw new WorkerHttpError(400, 'QUESTION_FILTER_MISMATCH',
++          `Question "${qId}" does not match the selected exam source or difficulty.`);
++      }
+       const examYear = Number(row.exam_year);
+       if (selectedYearSet.size > 0 && !selectedYearSet.has(examYear)) {
+         throw new WorkerHttpError(
+@@ -786,6 +809,11 @@ export async function handlePyqPracticeAndNoticeRoutes(
+ 
+     const poolConds = ["q.status = 'published'", 'q.exam_year >= ?1'];
+     const poolBindings: unknown[] = [MIN_PREVIOUS_EXAM_YEAR];
++    if (examSource !== 'all') poolConds.push(pyqExamSourceSql(examSource, 'q.legal_reference'));
++    if (difficulty !== 'all') {
++      poolBindings.push(difficulty);
++      poolConds.push(`q.difficulty = ?${poolBindings.length}`);
++    }
+     if (subjectId !== 'all') {
+       poolBindings.push(subjectId);
+       poolConds.push(`q.subject_id = ?${poolBindings.length}`);
+@@ -832,6 +860,7 @@ export async function handlePyqPracticeAndNoticeRoutes(
+         : nowIso;
+ 
+     const attempt: PreviousYearPracticeAttempt = {
++      ...(examSource !== 'all' ? { examSource } : {}),
+       id: attemptId,
+       userId: authUser.uid,
+       subjectId,

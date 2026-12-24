@@ -2,7 +2,7 @@ import { INITIAL_SUBJECTS } from '../data/mockData.ts';
 import type { PreviousYearQuestion, QuestionDifficulty, Subject } from '../types/index.ts';
 import { normalizeText, parseCorrectOption, parseCsvRows } from './csvParser.ts';
 
-export const MIN_PREVIOUS_EXAM_YEAR = 2012;
+export const MIN_PREVIOUS_EXAM_YEAR = 2007;
 export const MAX_PREVIOUS_EXAM_YEAR = 2100;
 export const MAX_PREVIOUS_YEAR_CSV_ROWS = 5000;
 
@@ -285,8 +285,8 @@ export function validatePreviousYearCsv(
     if (parsedYear === null) {
       errors.push(
         rawYear.trim()
-          ? `অবৈধ পরীক্ষার বছর "${rawYear.trim()}"। ২০১২ বা তার পরবর্তী চার অঙ্কের বছর দিন (Year must be >= 2012).`
-          : 'পরীক্ষার বছর (year) অনুপস্থিত। ২০১২ বা পরবর্তী বছর উল্লেখ করুন (Exam year is required).'
+          ? `অবৈধ পরীক্ষার বছর "${rawYear.trim()}"। ২০০৭ বা তার পরবর্তী চার অঙ্কের বছর দিন (Year must be >= 2007).`
+          : 'পরীক্ষার বছর (year) অনুপস্থিত। ২০০৭ বা পরবর্তী বছর উল্লেখ করুন (Exam year is required).'
       );
     }
 

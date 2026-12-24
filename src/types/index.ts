@@ -482,6 +482,7 @@ export interface PreviousYearPracticeAttemptItem {
 }
 
 export interface PreviousYearPracticeAttempt {
+  examSource?: 'all' | 'bar_council' | 'bjs';
   id: string;
   userId: string;
   subjectId: string;

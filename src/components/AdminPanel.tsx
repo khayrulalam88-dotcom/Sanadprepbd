@@ -77,6 +77,7 @@ import { auth, OWNER_ADMIN_EMAIL, isVerifiedOwnerAccount, resolveFrontendOwnerAd
 import { buildManualQuestionInput } from '../lib/adminQuestionHelpers';
 import { buildExamResultsCsv, buildExamStudentDetailsCsv } from '../utils/csvExport';
 import { sortPackagesByDisplayOrder } from '../utils/packagePricing';
+import { isGenuineActiveFullMock } from '../lib/fullMockSelection';
 import {
   formatBarCouncilExamDateDhaka,
   formatDhakaDateTimeInputValue,
@@ -2833,7 +2834,7 @@ export const AdminPanel: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">{t('মোট মডেল টেস্ট', 'Total Model Tests')}</span>
-              <p className="text-2xl font-black text-[#102A43] dark:text-slate-100 mt-1 tabular-nums">{exams.filter(e => !e.isDeleted && e.type === 'full_mock').length} {t('টি', '')}</p>
+              <p className="text-2xl font-black text-[#102A43] dark:text-slate-100 mt-1 tabular-nums">{mergedAdminExams.filter(e => !e.isDeleted && e.type === 'full_mock').length} {t('টি', '')}</p>
             </div>
 
             <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-emerald-200 dark:border-emerald-800/60 shadow-xs bg-emerald-50/30 dark:bg-emerald-950/20">
@@ -2841,14 +2842,14 @@ export const AdminPanel: React.FC = () => {
                 {t('বর্তমানে চালু আছে', 'Active / Live Now')}
               </span>
               <p className="text-2xl font-black text-emerald-800 dark:text-emerald-400 mt-1 tabular-nums">
-                {exams.filter(e => !e.isDeleted && e.type === 'full_mock' && e.isActive).length} {t('টি', '')}
+                {mergedAdminExams.filter(e => !e.isDeleted && isGenuineActiveFullMock(e)).length} {t('টি', '')}
               </p>
             </div>
 
             <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">{t('বন্ধ / ড্রাফট টেস্ট', 'Inactive / Scheduled')}</span>
               <p className="text-2xl font-black text-slate-700 dark:text-slate-300 mt-1 tabular-nums">
-                {exams.filter(e => !e.isDeleted && e.type === 'full_mock' && !e.isActive).length} 
+                {mergedAdminExams.filter(e => !e.isDeleted && e.type === 'full_mock' && !isGenuineActiveFullMock(e)).length}
               </p>
             </div>
           </div>
@@ -2971,9 +2972,9 @@ export const AdminPanel: React.FC = () => {
                   f === 'all'
                     ? activeNonDeleted.length
                     : f === 'active'
-                      ? activeNonDeleted.filter(e => e.isActive).length
+                      ? activeNonDeleted.filter(e => e.type === 'full_mock' ? isGenuineActiveFullMock(e) : e.isActive === true && e.published !== false).length
                       : f === 'inactive'
-                        ? activeNonDeleted.filter(e => !e.isActive).length
+                        ? activeNonDeleted.filter(e => !(e.type === 'full_mock' ? isGenuineActiveFullMock(e) : e.isActive === true && e.published !== false)).length
                         : trashedList.length;
 
                 return (
@@ -3021,8 +3022,8 @@ export const AdminPanel: React.FC = () => {
             {mergedAdminExams
               .filter(ex => (examFilter === 'trash' ? ex.isDeleted === true : !ex.isDeleted))
               .filter(ex => {
-                if (examFilter === 'active') return ex.isActive;
-                if (examFilter === 'inactive') return !ex.isActive;
+                if (examFilter === 'active') return ex.type === 'full_mock' ? isGenuineActiveFullMock(ex) : ex.isActive === true && ex.published !== false;
+                if (examFilter === 'inactive') return !(ex.type === 'full_mock' ? isGenuineActiveFullMock(ex) : ex.isActive === true && ex.published !== false);
                 return true;
               })
               .filter(ex => {
@@ -3031,7 +3032,7 @@ export const AdminPanel: React.FC = () => {
                 return ex.titleBn.toLowerCase().includes(query) || ex.titleEn.toLowerCase().includes(query) || ex.id.toLowerCase().includes(query);
               })
               .map(ex => {
-                const isLive = ex.isActive === true;
+                const isLive = ex.type === 'full_mock' ? isGenuineActiveFullMock(ex) : ex.isActive === true && ex.published !== false;
                 const isEditingDate = editingExamDateId === ex.id;
                 const examStats = ex.stats;
 
@@ -3110,7 +3111,7 @@ export const AdminPanel: React.FC = () => {
                               type="button"
                               onClick={async () => {
                                 setAdminActionError('');
-                                const res = await toggleExamStatus(ex.id, ex.isActive, scheduledDateInput || '');
+                                const res = await toggleExamStatus(ex.id, ex.isActive, scheduledDateInput || '', ex);
                                 if (!res.success) {
                                   setAdminActionError(res.error || t('পরীক্ষার তারিখ আপডেট ব্যর্থ হয়েছে।', 'Failed to update exam schedule.'));
                                   return;
@@ -3127,7 +3128,7 @@ export const AdminPanel: React.FC = () => {
                                 type="button"
                                 onClick={async () => {
                                   setAdminActionError('');
-                                  const res = await toggleExamStatus(ex.id, ex.isActive, '');
+                                  const res = await toggleExamStatus(ex.id, ex.isActive, '', ex);
                                   if (!res.success) {
                                     setAdminActionError(res.error || t('তারিখ মুছে ফেলা ব্যর্থ হয়েছে।', 'Failed to clear exam date.'));
                                     return;
@@ -3223,7 +3224,7 @@ export const AdminPanel: React.FC = () => {
                               type="button"
                               onClick={async () => {
                                 setAdminActionError('');
-                                const res = await toggleExamStatus(ex.id, !isLive);
+                                const res = await toggleExamStatus(ex.id, !isLive, undefined, ex);
                                 if (!res.success) {
                                   setAdminActionError(res.error || t('পরীক্ষার স্ট্যাটাস পরিবর্তন ব্যর্থ হয়েছে।', 'Failed to update exam status.'));
                                   return;
@@ -4005,3 +4006,5 @@ export const AdminPanel: React.FC = () => {
     </div>
   );
 };
+
+

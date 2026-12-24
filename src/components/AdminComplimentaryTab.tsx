@@ -72,6 +72,7 @@ export const AdminComplimentaryTab: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [students, setStudents] = useState<AdminStudentSearchItem[]>([]);
   const [searching, setSearching] = useState<boolean>(false);
+  const [authDirectoryPartial, setAuthDirectoryPartial] = useState(false);
   const [selectedStudent, setSelectedStudent] = useState<AdminStudentSearchItem | null>(null);
 
   const [records, setRecords] = useState<ComplimentaryPackageAccess[]>([]);
@@ -110,6 +111,7 @@ export const AdminComplimentaryTab: React.FC = () => {
       const res = await apiAdminSearchStudents(q, 50);
       if (res.ok && res.data) {
         const list = res.data.students || [];
+        setAuthDirectoryPartial(res.data.authDirectoryPartial === true);
         setStudents(list);
         setSelectedStudent(prev => (prev ? list.find(s => s.uid === prev.uid) || prev : null));
       } else if (res.message) {
@@ -399,6 +401,7 @@ export const AdminComplimentaryTab: React.FC = () => {
             </span>
           </div>
 
+          {authDirectoryPartial && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{t("সম্পূর্ণ নিবন্ধন তালিকা আপাতত পাওয়া যাচ্ছে না। সংরক্ষিত শিক্ষার্থী দেখানো হচ্ছে।", "The complete authentication directory is temporarily unavailable. Showing saved student profiles.")}</p>}
           <form onSubmit={handleSearchSubmit} className="flex gap-2">
             <input
               type="text"

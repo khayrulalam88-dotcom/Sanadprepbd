@@ -1,0 +1,363 @@
+bun test v1.4.5 (a7733435c)
+
+tests\adminComplimentaryAccess.test.ts:
+(pass) Sanad Prep BD — Owner Admin Complimentary Package Access > 1. Access matrix enables all 5 capabilities for all 4 canonical complimentary packages and obeys precedence [1.95ms]
+(pass) Sanad Prep BD — Owner Admin Complimentary Package Access > 2. Express access resolver mirrors complimentary activation, expiration, and revocation without touching paid subs [3.07ms]
+[admin-students] Firebase Auth batchGet failed {
+  status: 403,
+  statusText: "",
+  errorMessage: "",
+}
+[admin-students] Firebase Auth batchGet failed {
+  status: 403,
+  statusText: "",
+  errorMessage: "",
+}
+(pass) Sanad Prep BD — Owner Admin Complimentary Package Access > 3. Worker HTTP complimentary flow enforces Owner-only access, grant, duplicate conflict, replace, extend, revoke, and zero revenue inflation [82.25ms]
+
+tests\authSeparationAndPaymentRecovery.test.ts:
+(pass) Student/Admin Login Separation & Payment Audit-Log Recovery > 1. GET /api/admin/verify enforces exact Super Admin UID, email, email_verified=true, and google.com provider server-side [132.63ms]
+(pass) Student/Admin Login Separation & Payment Audit-Log Recovery > 2. Payment approval & rejection safely recover missing D1 audit log without duplicate Firestore writes or audit logs [74.71ms]
+(pass) Student/Admin Login Separation & Payment Audit-Log Recovery > 3. Frontend UI separation: Student LoginModal is Email/Password-only and /admin-login + AdminPanel enforce Google-only Super Admin gate [1.45ms]
+(pass) Student/Admin Login Separation & Payment Audit-Log Recovery > 4. Express server.ts enforces Google sign-in provider on /api/admin/verify and validates transactionId + positive amount on payment approval [43.75ms]
+(pass) Student/Admin Login Separation & Payment Audit-Log Recovery > 5. Frontend enforces Google provider for Super Admin and avoids unintended student sessions on unauthorized /admin-login [0.77ms]
+(pass) Student/Admin Login Separation & Payment Audit-Log Recovery > 6. Rules & frontend owner helpers strictly require google.com provider without silent bypass [0.89ms]
+(pass) Student/Admin Login Separation & Payment Audit-Log Recovery > 7. Email/Password auth cannot assign/persist admin role and unused loginWithGoogle is removed [1.13ms]
+(pass) Student/Admin Login Separation & Payment Audit-Log Recovery > 8. Unauthorized /admin-login cleanup rejects same-UID owner attempts and provider switches [0.08ms]
+(pass) Student/Admin Login Separation & Payment Audit-Log Recovery > 9. Express server.ts approve and reject routes match Cloudflare Worker status codes and TrxID checks [21.52ms]
+(pass) Student/Admin Login Separation & Payment Audit-Log Recovery > 10. Worker D1-only approved & rejected payments recover missing D1 audit logs and subscriptions idempotently [54.27ms]
+(pass) Student/Admin Login Separation & Payment Audit-Log Recovery > 13. allowAdminRole defaults to false across profileHelpers and firestoreService unless explicitly authorized [0.85ms]
+(pass) Student/Admin Login Separation & Payment Audit-Log Recovery > 14. Firestore-backed approved payment with missing Firestore subscription and D1 records reconstructs D1 from authoritative package/config without Firestore writes [171.45ms]
+
+tests\barExamDateAndModelTestUi.test.ts:
+(pass) BAR Special Model Test UI & Announcement-Based Bar Council Exam Date Regression Tests > 1. Student UI removes hardcoded BAR Special Model Test counts and Total Question count on model test cards [0.91ms]
+(pass) BAR Special Model Test UI & Announcement-Based Bar Council Exam Date Regression Tests > 2. BAR Special Model Test Live Date displays in Asia/Dhaka, shows "লাইভ হয়েছে" when live, and never guesses unset dates [40.90ms]
+(pass) BAR Special Model Test UI & Announcement-Based Bar Council Exam Date Regression Tests > 3. Bar Council Exam Date is optional/unannounced by default (no hardcoded Nov 28 fallback) and countdown renders only when announced [1.19ms]
+(pass) BAR Special Model Test UI & Announcement-Based Bar Council Exam Date Regression Tests > 4. Worker & Express enforce Owner-only Bar Council Exam Date writes, support set/update/clear without stale state, and support unlimited dynamic Model Tests [22.01ms]
+
+tests\dashboardFullMockAndPracticeRevisit.test.ts:
+(pass) Dashboard Full Mock Selection & Practice Revisit Regression Tests > 1. Full Mock button launches a real active published non-demo full mock (no hardcoded ID, demo safety filter intact) [0.65ms]
+(pass) Dashboard Full Mock Selection & Practice Revisit Regression Tests > 2. No eligible full mock -> clear Bengali message, never silent Demo fallback (free user, inactive mocks, repeated clicks) [1.01ms]
+(pass) Dashboard Full Mock Selection & Practice Revisit Regression Tests > 3. Practice 1st visit, 2nd visit, reload/legacy hydration, and unattempted questions resolve cleanly by questionId [0.50ms]
+(pass) Dashboard Full Mock Selection & Practice Revisit Regression Tests > 4. Worker & Express end-to-end: reload hydration recovers answer & explanation while active timed exams NEVER leak keys [33.46ms]
+
+tests\designatedModelTests.test.ts:
+(pass) Sanad Prep BD — Three Fixed Designated Model Tests & Atomic 1-Attempt Lock > 1. Exactly 3 fixed designated Model Tests are flagged with standard Bar Council parameters (100 MCQs, 60m, +1/-0.25, 50%, 25/page) [0.51ms]
+(pass) Sanad Prep BD — Three Fixed Designated Model Tests & Atomic 1-Attempt Lock > 2. Worker + D1 enforces atomic 1-attempt lock: resume while active, block after submit/timeout, reject concurrent double-start, allow independent tests & Owner [61.08ms]
+(pass) Sanad Prep BD — Three Fixed Designated Model Tests & Atomic 1-Attempt Lock > 3. Express server parity enforces atomic 1-attempt lock, resume while active, and 409 after submit [18.41ms]
+(pass) Sanad Prep BD — Three Fixed Designated Model Tests & Atomic 1-Attempt Lock > 4. Student UI removes Retry/Retake on designated Model Tests while preserving required view invariants [0.60ms]
+
+tests\examConversion.test.ts:
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 1. Valid owner authentication: dry-run defaults cleanly with zero writes and full diagnostic report [102.83ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 2. Missing, malformed, or expired token returns 401 with zero writes [61.80ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 3. Non-owner rejected with 403 even with spoofed admin/owner claims in JWT & body [70.00ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 4. Unverified owner email (email_verified: false) rejected with 403 EMAIL_NOT_VERIFIED [50.14ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 5. Wrong exam ID rejected with 400 INVALID_EXAM_ID [72.83ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 6. Exactly 100 unique approved questions accepted and committed cleanly [206.79ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 7. Fewer than 100 questions rejected with 400 INVALID_QUESTION_COUNT [54.18ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 8. More than 100 questions rejected with 400 INVALID_QUESTION_COUNT [78.68ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 9. Duplicate question IDs rejected with 400 DUPLICATE_QUESTION_ID [69.94ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 10. Incorrect subject distribution rejected with 422 SUBJECT_DISTRIBUTION_MISMATCH [124.01ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 11. Missing Firestore question (e.g. q_bank_3001 unsynced) blocks conversion with zero writes [112.54ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 12. Missing D1 question (e.g. q_bank_3001 missing from D1 cache) blocks conversion with zero writes [157.71ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 13. Missing question key in Firestore or D1 blocks conversion with zero writes [144.59ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 14. Invalid correctOptionIndex rejected with zero writes [179.47ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 15. Missing Bengali or English option (or fewer than 4 options) rejected [87.21ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 16. Missing Bengali or English explanation rejected [131.31ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 17. Remedy-forum template rejected (q_bank_0609 / generic judicial remedy template) [139.84ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 18. Invalid approved replacement mapping rejected with 422 APPROVED_MAPPING_INVALID [71.06ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 19. Paid status (isPaid = true) preserved across Firestore and D1 [144.21ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 20. Published status, titles, type, explanations policy & updated 100-MCQ descriptions preserved/set [148.87ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 21. isActive stays false during pending conversion and becomes true ONLY after completion [104.59ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 22. totalMarks becomes 100 in both Firestore and D1 [90.90ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 23. durationMinutes remains 60 [90.67ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 24. negativeMarkRatio remains 0.25 and positiveMarkRatio remains 1 [137.55ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 25. passThresholdPercentage remains 50 [165.62ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 26. Stale CAS updateTime, missing expectedUpdateTime, and concurrent commit race rejected safely [164.65ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 27. Duplicate execution after completed conversion rejected with 409 ALREADY_CONVERTED [192.14ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 28. D1 failure recovery works across both Phase B (pending) and Phase D (completed) [198.90ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 29. Recovery is idempotent: re-running after recovery returns 409 ALREADY_CONVERTED [111.40ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 30. Audit logging is idempotent: exactly 1 Firestore audit log and 1 D1 audit log row across failure & recovery [79.07ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 31. Student exam start & question reads blocked with 409 EXAM_CONVERSION_PENDING while pending [147.39ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 32. Post-conversion student exam flow enforces paid subscription & grades 100 questions at +1/-0.25 [140.37ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 33. Conversion starting from post-repair 7-question snapshot, canonical 33 exam isolation, and CLI safety defaults [164.17ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 34. Post-Phase-A Firestore metadata read failure returns 503 D1_SYNC_FAILED_RECOVERY_REQUIRED and recovers cleanly [140.30ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 35. Post-Phase-C Firestore metadata read failure preserves currentUpdateTime and returns D1_SYNC_FAILED_RECOVERY_REQUIRED on D1 failure [100.11ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 36. Hardened Firestore audit-log lookup rejects transient read errors and avoids duplicate audit creation [179.57ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 37. Completion cannot be inferred without required conversion metadata and Firestore/D1 audit consistency [243.66ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 38. Firestore/D1 question content and answer-key parity mismatches block conversion with zero writes [195.49ms]
+(pass) Owner-only Recoverable CAS Conversion (Model Test 2 -> 100 MCQs) > 39. POST /api/exams/submit pending conversion guard allows historical snapshotted attempts and blocks unsafe ones [74.41ms]
+
+tests\examRepair.test.ts:
+(pass) Owner-only CAS Repair for exam_1795671882276_o1zj5 > 1. Valid mapping test: repairs exam atomically and allows Pro student exam start & submit [86.12ms]
+(pass) Owner-only CAS Repair for exam_1795671882276_o1zj5 > 2. Invalid question ID test: nonexistent replacement ID is rejected with zero writes [147.19ms]
+(pass) Owner-only CAS Repair for exam_1795671882276_o1zj5 > 3. Missing answer-key test: missing or corrupt D1 question_keys_cache entry is rejected [146.75ms]
+(pass) Owner-only CAS Repair for exam_1795671882276_o1zj5 > 4. Subject mismatch test: valid question from wrong subject is rejected [119.22ms]
+(pass) Owner-only CAS Repair for exam_1795671882276_o1zj5 > 5. Semantic mapping rejection test: q_bank_0609 (#4 CrPC Sec 144) is flagged NEEDS_CORRECTION_AND_OWNER_APPROVAL and rejected [142.62ms]
+(pass) Owner-only CAS Repair for exam_1795671882276_o1zj5 > 6. Unauthorized user rejection test: missing, malformed, or expired token returns 401 [159.40ms]
+(pass) Owner-only CAS Repair for exam_1795671882276_o1zj5 > 7. Non-owner admin rejection test: student/non-owner JWT with spoofed admin claims returns 403 [136.40ms]
+(pass) Owner-only CAS Repair for exam_1795671882276_o1zj5 > 8. CAS conflict test: stale updateTime and concurrent modification both return 409 with zero D1 drift [147.08ms]
+(pass) Owner-only CAS Repair for exam_1795671882276_o1zj5 > 9. Duplicate execution test: second repair attempt is rejected with 409 ALREADY_REPAIRED [125.00ms]
+(pass) Owner-only CAS Repair for exam_1795671882276_o1zj5 > 10. Snapshot preservation test: Model Test 2 metadata & all 33 canonical exams stay intact [162.04ms]
+(pass) Owner-only CAS Repair for exam_1795671882276_o1zj5 > 11. Production-write prevention test: dryRun default & CLI script perform zero writes [149.79ms]
+
+tests\firestoreQuotaD1Cache.test.ts:
+(pass) Firestore 429 Quota Protection & D1-First Question Bank > 1 & 2 & 3. Admin Question Bank load/refresh, /api/questions/version, and Owner login warmup make ZERO Firestore reads and return D1 questions + keys even when Firestore is 429 [76.47ms]
+(pass) Firestore 429 Quota Protection & D1-First Question Bank > 4. Non-owner students are blocked (403) from /api/admin/questions and student routes strip answer keys [103.00ms]
+(pass) Firestore 429 Quota Protection & D1-First Question Bank > 5. Subscribed student exam start/submit, practice check, counts, and catalog succeed during Firestore 429 quota exhaustion (even after TTL expires), while unsubscribed stays blocked [110.07ms]
+(pass) Firestore 429 Quota Protection & D1-First Question Bank > 6. 3,000-question D1 cache pagination & filters work accurately, and UI helpers classify 429 quota while preserving cached counts [140.74ms]
+(pass) Firestore 429 Quota Protection & D1-First Question Bank > 7. Failed explicit Firestore sync returning 429 RESOURCE_EXHAUSTED makes zero retries and preserves existing D1 cache intact [78.94ms]
+
+tests\firestoreRules.emulator.test.ts:
+
+tests\mobileUiNavigationAndTimedPractice.test.ts:
+(pass) Mobile UI, Notification Bell, Back Navigation & 7-Subject Timed Exam Regressions > 1. Responsive Navbar & Dashboard layouts prevent mobile button overlapping and clipping [0.59ms]
+(pass) Mobile UI, Notification Bell, Back Navigation & 7-Subject Timed Exam Regressions > 2. All 7 subjects provide active published Timed Exams (+1 / -0.25) and untimed Practice option is removed from Subject cards & Landing cards [25.06ms]
+(pass) Mobile UI, Notification Bell, Back Navigation & 7-Subject Timed Exam Regressions > 3. Worker & Express end-to-end: all 7 subject Timed Exams return from /api/exams, start safely without keys, and grade +1 / -0.25 on submit [361.39ms]
+(pass) Mobile UI, Notification Bell, Back Navigation & 7-Subject Timed Exam Regressions > 3. Notification Bell never triggers Mark as Read on bell tap and keeps unread count in sync [1.05ms]
+(pass) Mobile UI, Notification Bell, Back Navigation & 7-Subject Timed Exam Regressions > 4. NavigationHistoryController handles screen Back/Forward, modal-first dismissal, post-exam replace, and clean UI modal closes [1.61ms]
+
+tests\noticesManagement.test.ts:
+(pass) Feature 2 — Admin Notice & Announcement Management + Student Feed + Optional FCM > 1. Worker: Owner-only CRUD, scheduling visibility, audience targeting (all/free/pro/package), read tracking, unreadCount & optional FCM deduplication [193.45ms]
+(pass) Feature 2 — Admin Notice & Announcement Management + Student Feed + Optional FCM > 2. Express parity: server.ts admin notice CRUD, audience filtering & read tracking [16.50ms]
+
+tests\packageDiscountsAndDetails.test.ts:
+(pass) Features 3 & 4 — Package Discount Management & Package Name/Details Management > 1. Shared pricing engine: percentage, fixed, clamping, schedule window, private coupon validation & displayOrder sorting [1.00ms]
+(pass) Features 3 & 4 — Package Discount Management & Package Name/Details Management > 2. Worker: Owner package details CRUD (canonical ID immutable, duplicate 409, active sorting), private coupon stripping, server-authoritative checkout & immutable payment/subscription snapshots [185.00ms]
+(pass) Features 3 & 4 — Package Discount Management & Package Name/Details Management > 3. Express parity: server.ts package details, discount, coupon validation & checkout pricing snapshots [15.05ms]
+
+tests\paginationAndTimedExam.test.ts:
+(pass) Practice & Timed Exam 25-Per-Page Pagination Regression Tests > 1. Paginates exactly 25 questions per page and shows remaining questions on the last page [0.51ms]
+(pass) Practice & Timed Exam 25-Per-Page Pagination Regression Tests > 2. Direct jump to any question number maps accurately to target 25-item page [0.08ms]
+(pass) Practice & Timed Exam 25-Per-Page Pagination Regression Tests > 3. Practice pagination preserves page index & question progress across page switches and reload (user-scoped) [0.39ms]
+(pass) Practice & Timed Exam 25-Per-Page Pagination Regression Tests > 4. Timed Exam countdown timer continues monotonically from server deadline without resetting on page change, and auto-submits on expiry [0.15ms]
+(pass) Practice & Timed Exam 25-Per-Page Pagination Regression Tests > 5. PracticeScreen.tsx and ExamScreen.tsx implement 25-per-page pagination, non-resetting timer, and never leak exam answer keys [0.46ms]
+
+tests\phase2Implementation.test.ts:
+(pass) Sanad Prep BD — Phase 2 End-to-End Implementation Verification > 1. Permanent free CPC/SRA MCQ and Written access is limited; all paid packages unlock every capability [0.41ms]
+(pass) Sanad Prep BD — Phase 2 End-to-End Implementation Verification > 2. Soft delete hides Model Test from active/full-mock listings while preserving examAttempts, examResults, and leaderboard; liveDate stays immutable [19.32ms]
+(pass) Sanad Prep BD — Phase 2 End-to-End Implementation Verification > 3. Subject Practice progress uses published-only denominators, persists per-student, resets cycle cleanly, and mock submission never inflates it [21.34ms]
+(pass) Sanad Prep BD — Phase 2 End-to-End Implementation Verification > 4. Private Favourites CRUD is strictly uid-isolated and capability-gated [12.34ms]
+(pass) Sanad Prep BD — Phase 2 End-to-End Implementation Verification > 5. AuthGate Bengali copy, zero user-facing Firebase branding, and PWA safe static cache clearing [1.92ms]
+(pass) Sanad Prep BD — Phase 2 End-to-End Implementation Verification > 6. End-to-end API matrix enforces Free = all 5 disabled (403) and Pro Mock / Monthly / Long Course / Exam Pass = all 5 enabled (200) [30.53ms]
+
+tests\phase45Optimization.test.ts:
+(pass) Phase 4.5 — Task 1: Student Profile Creation & Rules Compliance > New student email login creates Firestore-compliant profile with authenticated uid [0.33ms]
+(pass) Phase 4.5 — Task 1: Student Profile Creation & Rules Compliance > New student Google login creates Firestore-compliant profile with Google displayName & uid [0.19ms]
+(pass) Phase 4.5 — Task 1: Student Profile Creation & Rules Compliance > Existing student login preserves existing profile without re-creating or clobbering pro subscription [0.17ms]
+(pass) Phase 4.5 — Task 1: Student Profile Creation & Rules Compliance > Rejects UID mismatch, unverified email creation, and unauthorized role/subscription escalation [0.26ms]
+(pass) Phase 4.5 — Task 1: Student Profile Creation & Rules Compliance > Verified Owner Admin profile receives admin role only with google.com + explicit allowAdminRole: true while read errors fail safely without overwriting [0.35ms]
+(pass) Phase 4.5 — Task 2: Same-Origin Worker API URL & Zero Cloud Run Warnings > Empty VITE_API_BASE_URL resolves to same-origin /api/* and src/lib/api.ts has zero Cloud Run strings [0.52ms]
+(pass) Phase 4.5 — Task 3: Exam Answer Batcher & Safe Pre-Submit Flush > Coalesces rapid clicks into a single save and preserves clear & flag actions [92.22ms]
+(pass) Phase 4.5 — Task 3: Exam Answer Batcher & Safe Pre-Submit Flush > Prevents overlapping saves, retries transient errors, stops on ALREADY_SUBMITTED, and flushes cleanly [146.24ms]
+(pass) Phase 4.5 — Task 3: Exam Answer Batcher & Safe Pre-Submit Flush > Permanent lock error ALREADY_SUBMITTED disables further retries immediately [77.54ms]
+(pass) Phase 4.5 — Tasks 4 & 5: Cache TTL, Pagination, Empty-Cache Guard, Counts & Admin Stats/Audit > Question Bank cache TTL defaults to 1 hour (3,600,000 ms) in code and worker/wrangler.jsonc [53.41ms]
+(pass) Phase 4.5 — Tasks 4 & 5: Cache TTL, Pagination, Empty-Cache Guard, Counts & Admin Stats/Audit > /api/subjects/counts and /api/questions pagination work without leaking keys or downloading full bank [73.01ms]
+(pass) Phase 4.5 — Tasks 4 & 5: Cache TTL, Pagination, Empty-Cache Guard, Counts & Admin Stats/Audit > Regression: single-question upsert/create when D1 cache is empty does NOT poison cache with only 1 question [45.95ms]
+(pass) Phase 4.5 — Tasks 4 & 5: Cache TTL, Pagination, Empty-Cache Guard, Counts & Admin Stats/Audit > Owner CRUD invalidates/updates D1 cache & versionToken across create, update, and delete [49.61ms]
+(pass) Phase 4.5 — Tasks 4 & 5: Cache TTL, Pagination, Empty-Cache Guard, Counts & Admin Stats/Audit > Task 5: /api/admin/dashboard-stats & /api/admin/audit-logs restrict to Owner UID & expose zero student PII [67.49ms]
+
+tests\phase46TargetedFixes.test.ts:
+(pass) Phase 4.6 Targeted Bug Fixes & Regression Suite > Task 1: GET /api/admin/subscriptions returns studentEmail and POST /api/admin/users/update never erases email [55.25ms]
+(pass) Phase 4.6 Targeted Bug Fixes & Regression Suite > Task 2: EditUserModal datetime-local conversion preserves unchanged timestamps in UTC+6 (Asia/Dhaka) [35.28ms]
+(pass) Phase 4.6 Targeted Bug Fixes & Regression Suite > Task 3: Manual question creation defaults isDemoSample to false and stays excluded from demo pool [75.88ms]
+(pass) Phase 4.6 Targeted Bug Fixes & Regression Suite > Task 4: Changing student to free/expired revokes ALL active subscriptions while preserving history & other users [61.38ms]
+(pass) Phase 4.6 Targeted Bug Fixes & Regression Suite > Task 5: SQLite D1 LIKE search escapes %, _, and backslashes safely while preserving normal search [4.70ms]
+(pass) Phase 4.6 Targeted Bug Fixes & Regression Suite > Task 6: All /api/admin/* endpoints enforce strict Owner Auth while remaining compatible with Owner session flows [73.47ms]
+
+tests\phase5bStagingCompat.test.ts:
+(pass) Phase 5B — Firebase Staging Compatibility & Isolation > 1. Staging configuration accepts separate staging Firebase project, (default) or named DB, without any SA JSON [0.31ms]
+(pass) Phase 5B — Firebase Staging Compatibility & Isolation > 2. Staging rejects cross-project named DB pairing and missing/invalid staging IDs [0.27ms]
+(pass) Phase 5B — Firebase Staging Compatibility & Isolation > 3. Production remains strictly hard-locked when ENVIRONMENT is unset, production, or development [0.27ms]
+(pass) Phase 5B — Firebase Staging Compatibility & Isolation > 4. ID token verification enforces project isolation between staging and production [64.72ms]
+(pass) Phase 5B — Firebase Staging Compatibility & Isolation > 5. Single-owner authorization isolates staging owner UID from production owner UID and rejects multi-admin configs [0.74ms]
+(pass) Phase 5B — Firebase Staging Compatibility & Isolation > 6. Worker HTTP handler enforces staging/prod project isolation and single-owner authorization end-to-end [162.07ms]
+(pass) Phase 5B — Firebase Staging Compatibility & Isolation > 7. Frontend Firebase config resolver strictly isolates staging from production database and keys [0.38ms]
+
+tests\phase5dFrontendOwnerUid.test.ts:
+(pass) Sanad Prep BD – Phase 5D Frontend Staging Owner UID Compatibility > 1. Production and unset VITE_ENVIRONMENT resolve strictly to production OWNER_ADMIN_UID [0.21ms]
+(pass) Sanad Prep BD – Phase 5D Frontend Staging Owner UID Compatibility > 2. Staging uses ONLY VITE_STAGING_OWNER_ADMIN_UID and never falls back to production OWNER_ADMIN_UID [0.17ms]
+(pass) Sanad Prep BD – Phase 5D Frontend Staging Owner UID Compatibility > 3. Single-owner authorization rejects multi-admin configs, wrong emails, and unverified accounts [0.12ms]
+(pass) Sanad Prep BD – Phase 5D Frontend Staging Owner UID Compatibility > 4. Secondary Admin accounts are blocked in EditUserModal, AdminPanel role mapping, and AppContext role sanitization [0.18ms]
+(pass) Sanad Prep BD – Phase 5D Frontend Staging Owner UID Compatibility > 5. All frontend admin/owner target locations use resolveFrontendOwnerAdminUid() with zero hardcoded OWNER_ADMIN_UID checks and unchanged production constants [1.07ms]
+
+tests\phase5fServerParity.test.ts:
+(pass) Phase 5F — server.ts Worker Parity Remediation Suite > 1–5. Admin user update preserves email & omitted subscription metadata, revokes ALL active subscriptions, and GET /api/admin/subscriptions hydrates studentEmail [18.53ms]
+(pass) Phase 5F — server.ts Worker Parity Remediation Suite > 6–7 & 16. GET /api/subjects reads Firestore subjects, GET /api/subjects/counts aggregates accurately without leaking keys, and dashboard-stats includes totalExamsCompleted [17.26ms]
+(pass) Phase 5F — server.ts Worker Parity Remediation Suite > 8–10. Payment creation rejects duplicate TrxID in subscriptions, validates senderNumber, and sorts GET /api/payments descending [12.64ms]
+(pass) Phase 5F — server.ts Worker Parity Remediation Suite > 11–13. Server-side exam deadline enforces timed_out, save-answer rejects invalid currentQuestionIndex, and practice/check validates selectedOption 0–3 [19.23ms]
+(pass) Phase 5F — server.ts Worker Parity Remediation Suite > 14–15. Admin packages/update validates price & durationDays, admin/questions enforces field length bounds, and invalidate-cache updates version & clears cache [23.37ms]
+
+tests\portalProfileTrialSyllabus.test.ts:
+(pass) timestampToIso supports Firestore and serialized Timestamp formats [0.18ms]
+(pass) Student Profile (SPB-ID), 72h Trial Model Tests, Real Syllabus Progress & Exam Lifecycle > 1. Worker: Private Student Profile generates immutable SPB-ID, isolates UIDs, and enforces allowlisted edits [111.97ms]
+(pass) Student Profile (SPB-ID), 72h Trial Model Tests, Real Syllabus Progress & Exam Lifecycle > 2. Worker: any three Live Model Tests are free, quota is atomic, resume does not double-count, and there is no 72h expiry [95.99ms]
+(pass) Student Profile (SPB-ID), 72h Trial Model Tests, Real Syllabus Progress & Exam Lifecycle > 3. Worker: Real Syllabus Progress prevents double-counting, excludes drafts/deleted, isolates UIDs & locks non-CPC/SRA in trial [96.11ms]
+(pass) Student Profile (SPB-ID), 72h Trial Model Tests, Real Syllabus Progress & Exam Lifecycle > 4. Worker: Admin Model Test Edit, Soft Delete -> Trash -> Restore -> Permanent Delete (409 on active attempt), and Leaderboard exclusion [69.25ms]
+(pass) Student Profile (SPB-ID), 72h Trial Model Tests, Real Syllabus Progress & Exam Lifecycle > 5. Express server.ts parity: Profile SPB-ID, Syllabus Progress, Trial Model Tests, and Exam Restore [19.17ms]
+
+tests\previousYearPractice.test.ts:
+(pass) Feature 1 — Previous Year Question Practice (Worker & Express Parity) > 1. Worker: filters published >= 2012, blocks pre-submit keys, supports year/multi-year/difficulty filters, instant check, +1/-0.25 attempt scoring, history isolation, and preserves 3000 bank/snapshots [166.13ms]
+(pass) Feature 1 — Previous Year Question Practice (Worker & Express Parity) > 2. Express parity: server.ts serves PYQ practice meta, sanitized questions, blocks pre-submit check, scores attempts, and enforces cross-user isolation [17.66ms]
+(pass) Feature 1 — Previous Year Question Practice (Worker & Express Parity) > 3. Security hardening (Worker): ignores manipulated totalQuestionsPool, derives server totals from matching filter, and rejects filter mismatches or duplicate/inconsistent answers [182.26ms]
+(pass) Feature 1 — Previous Year Question Practice (Worker & Express Parity) > 4. Security hardening (Express): ignores manipulated totalQuestionsPool, derives server totals from matching filter, and rejects mismatched or duplicate/inconsistent answers [15.08ms]
+
+tests\previousYearQuestionBank.test.ts:
+(pass) Sanad Prep BD — Previous Year Question Bank (2012 Onward, 7 Subjects, Snapshots) > 1. Year support (2012 onward, 2026, dynamic future years 2027+) and strict <2012 rejection [0.28ms]
+(pass) Sanad Prep BD — Previous Year Question Bank (2012 Onward, 7 Subjects, Snapshots) > 2. Canonical 7-subject resolver never invents/renames subjects and rejects unknown categories [0.38ms]
+(pass) Sanad Prep BD — Previous Year Question Bank (2012 Onward, 7 Subjects, Snapshots) > 3. CSV parser validates mixed years/subjects, flags pre-2012/unknown/duplicates, and handles 5,000 rows cleanly [95.27ms]
+(pass) Sanad Prep BD — Previous Year Question Bank (2012 Onward, 7 Subjects, Snapshots) > 4. Worker auth & isolation: Owner-only CRUD, 7-subject counts, year/subject reassignment, and retired routes stay closed [272.17ms]
+(pass) Sanad Prep BD — Previous Year Question Bank (2012 Onward, 7 Subjects, Snapshots) > 5. Worker bulk import handles multi-chunk batches (300 items crossing Firestore 360-op commit limit) [167.41ms]
+(pass) Sanad Prep BD — Previous Year Question Bank (2012 Onward, 7 Subjects, Snapshots) > 6. Snapshot immutability: Model Test from PYQ stays frozen even after source PYQs are edited or deleted, and grades accurately [179.80ms]
+
+tests\productionReadiness.test.ts:
+(pass) Sanad Prep BD — Final Production Readiness & Publish Verification Suite > 1. CSV export escapes RFC-4180 quotes and neutralizes spreadsheet formula injection [0.47ms]
+(pass) Sanad Prep BD — Final Production Readiness & Publish Verification Suite > 2. Worker /api/admin/users/update honors authoritative Firestore package pricing & metadata [48.11ms]
+(pass) Sanad Prep BD — Final Production Readiness & Publish Verification Suite > 3. Cloudflare production config, D1 migrations, dynamic settings, logout hygiene & zero active Gemini calls [1.15ms]
+(pass) Sanad Prep BD — Final Production Readiness & Publish Verification Suite > 4. ensureSanitizedQuestionsSyncedD1 preserves question_keys_cache across sanitized question refreshes [2.88ms]
+(pass) Sanad Prep BD — Final Production Readiness & Publish Verification Suite > 5. Worker /api/exams/submit fails closed (503 QUESTION_KEYS_UNAVAILABLE) if answer keys are missing/unreadable [55.54ms]
+(pass) Sanad Prep BD — Final Production Readiness & Publish Verification Suite > 6. checkUserHasActiveSubscriptionKeyless denies & reconciles stale D1 on Firestore revocation while preserving outage fallback [2.88ms]
+
+tests\pwaCompliance.test.ts:
+(pass) Sanad Prep BD — Production-Safe PWA Implementation Tests > 1. PNG & SVG app icons exist with required 192x192, 512x512, maskable 512x512, and 180x180 dimensions [0.67ms]
+(pass) Sanad Prep BD — Production-Safe PWA Implementation Tests > 2. Manifest spec, index.html head tags, and built manifest.webmanifest meet PWA installability standards [0.48ms]
+(pass) Sanad Prep BD — Production-Safe PWA Implementation Tests > 3. Security caching boundary: API, Firebase Auth, questions, exam submissions, payments, and student endpoints are strictly NetworkOnly [0.41ms]
+(pass) Sanad Prep BD — Production-Safe PWA Implementation Tests > 4. Offline guards never falsely claim exam submission succeeded and defer unsafe mid-exam refresh [1.07ms]
+(pass) Sanad Prep BD — Production-Safe PWA Implementation Tests > 5. PWA update flow sends single SKIP_WAITING without updateSW(true) race and prevents sticky banner / stuck spinner [0.78ms]
+
+tests\questionBankSeedingWorker.test.ts:
+(pass) Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Visibility > 1. Auth enforcement: unauthenticated returns 401 and non-owner student returns 403 [3.42ms]
+(pass) Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Visibility > 2. Full E2E: CLI -> Worker -> Enterprise Firestore (:batchGet/:commit) -> /sync-cache & /api/admin/questions work even when collection documents.list returns 403 [18.75ms]
+(pass) Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Visibility > 3. Conflict preservation & protection: preserves existing Admin exam config and aborts on conflicting question/key [4.66ms]
+(pass) Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Visibility > 4. Failed batch leaves version document unwritten [5.57ms]
+(pass) Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Visibility > 5. Admin Question Bank UI helper distinguishes loading/loaded/empty vs 401/403/503 errors cleanly [0.14ms]
+(pass) Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Visibility > 6. Existing compatible config/questionBankVersion + preserved exam: dry-run reports safeToExecute=true and execute performs CAS update preserving unrelated fields and D1 sync [12.82ms]
+(pass) Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Visibility > 7. Incompatible version marker or unexpected required metadata keeps safeToExecute=false and blocks execute before any batch writes [7.98ms]
+(pass) Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Visibility > 8. Concurrent modification of config/questionBankVersion after preflight aborts finalize with 409 CONFLICT_DETECTED and skips D1 sync [6.11ms]
+(pass) Worker-Mediated Question Bank Seeding, Sync Fallback & Admin Error Visibility > 9. Failed batch never updates existing compatible config/questionBankVersion marker and never triggers D1 sync [5.34ms]
+
+tests\securityHardeningConfigLeaderboard.test.ts:
+(pass) Security Hardening — Config Lockdown & Public Leaderboard PII Removal > 1. Firestore prod & staging rules restrict /config reads to 3 public docs (no list) and lock /leaderboard to Owner only [0.66ms]
+(pass) Security Hardening — Config Lockdown & Public Leaderboard PII Removal > 2. toPublicLeaderboardEntry strictly returns ONLY the 12 public merit fields and strips userId/id/examId [0.15ms]
+(pass) Security Hardening — Config Lockdown & Public Leaderboard PII Removal > 3. Worker public catalog, config, counts, chapters, and leaderboard succeed cleanly under strict Firestore /config & /leaderboard rules without triggering 403s [13.86ms]
+(pass) Security Hardening — Config Lockdown & Public Leaderboard PII Removal > 4. upsertLeaderboardEntriesFromFirestoreD1 backfills missing records without clobbering newer unsynced D1 submissions [2.93ms]
+(pass) Security Hardening — Config Lockdown & Public Leaderboard PII Removal > 5. Express server.ts GET /api/leaderboard strictly omits userId/id/examId and preserves merit ranking [17.95ms]
+
+tests\securityRemediation.test.ts:
+(pass) Sanad Prep BD – Third-Stage Security & Functional Remediation Suite > 1. Unauthenticated access is blocked (401) on all protected routes [3.65ms]
+(pass) Sanad Prep BD – Third-Stage Security & Functional Remediation Suite > 2. Ordinary student is blocked (403) from all admin routes and cross-user results [3.19ms]
+(pass) Sanad Prep BD – Third-Stage Security & Functional Remediation Suite > 3. Payment Security: server pricing, duplicate TrxID, rejected TrxID block, and scoped approval [7.00ms]
+(pass) Sanad Prep BD – Third-Stage Security & Functional Remediation Suite > 4. Subscription Security: unsubscribed & expired users blocked from paid exams (after 3 free mocks / timed subject tests) and locked-subject practice [6.52ms]
+(pass) Sanad Prep BD – Third-Stage Security & Functional Remediation Suite > 5. MCQ Answer Key Protection & Decommissioned Previous-Questions Endpoints [104.99ms]
+(pass) Sanad Prep BD – Third-Stage Security & Functional Remediation Suite > 6. Server-Side Exam Scoring: anti-tamper, 70/20/10 = 65.00, cross-user block & duplicate submit block [11.45ms]
+(pass) Sanad Prep BD – Third-Stage Security & Functional Remediation Suite > 7. Exam Data Integrity, Firestore Rules Hardening & Existing Scoring Scenarios (10/10) [9.24ms]
+(pass) Sanad Prep BD – P0 Production Multi-Instance, Transaction & Failure Safety Suite (Simulated Firestore) > A. Production Mode Safety: /api/health reports accurate persistenceMode and blocks routes when unavailable [11.80ms]
+(pass) Sanad Prep BD – P0 Production Multi-Instance, Transaction & Failure Safety Suite (Simulated Firestore) > B. Multi-Instance & Simulated Restart Persistence + Cross-Instance Session Enforcement [20.61ms]
+(pass) Sanad Prep BD – P0 Production Multi-Instance, Transaction & Failure Safety Suite (Simulated Firestore) > C. Authoritative Firestore Pricing + Duplicate/Concurrent Payment Approvals Across Instances [7.25ms]
+(pass) Sanad Prep BD – P0 Production Multi-Instance, Transaction & Failure Safety Suite (Simulated Firestore) > D. Cross-Instance Exam Progress & Atomic Concurrent Exam Submission Transaction [6.26ms]
+[SanadPrep][rateLimit:global]  DEADLINE_EXCEEDED: Simulated Firestore write outage
+[SanadPrep][rateLimit:global]  DEADLINE_EXCEEDED: Simulated Firestore write outage
+[SanadPrep][rateLimit:global]  DEADLINE_EXCEEDED: Simulated Firestore write outage
+[SanadPrep][rateLimit:global]  DEADLINE_EXCEEDED: Simulated Firestore write outage
+[SanadPrep][rateLimit:global]  DEADLINE_EXCEEDED: Simulated Firestore write outage
+[SanadPrep][rateLimit:global]  DEADLINE_EXCEEDED: Simulated Firestore write outage
+[SanadPrep][rateLimit:global]  DEADLINE_EXCEEDED: Simulated Firestore write outage
+(pass) Sanad Prep BD – P0 Production Multi-Instance, Transaction & Failure Safety Suite (Simulated Firestore) > E. Firestore Write Failure Returns 500 (Never False 200) and Preserves Data Integrity [6.63ms]
+(pass) Sanad Prep BD – P0 Production Multi-Instance, Transaction & Failure Safety Suite (Simulated Firestore) > F. Unauthorized Student Requests Are Blocked (401/403) in Production Mode [4.98ms]
+(pass) Sanad Prep BD – Stage 2: Safe Firestore Migration Preparation Suite (Simulated Firestore) > M1. CLI arg parser requires explicit --dry-run or --execute and rejects invalid combinations [0.21ms]
+(pass) Sanad Prep BD – Stage 2: Safe Firestore Migration Preparation Suite (Simulated Firestore) > M2. Dry-run performs zero writes and detects missing packages, config, and legacy data [2.85ms]
+(pass) Sanad Prep BD – Stage 2: Safe Firestore Migration Preparation Suite (Simulated Firestore) > M3. Preserves existing valid packages & questionKeys, migrates legacy keys safely, and is idempotent on re-run [1.27ms]
+(pass) Sanad Prep BD – Stage 2: Safe Firestore Migration Preparation Suite (Simulated Firestore) > M4. Conflicting or ambiguous data stops unsafe migration with zero writes [1.12ms]
+(pass) Sanad Prep BD – Stage 3 Frontend Security, Strict CORS & Deployment Readiness > F1. Payment creation fails closed with clear errors on network, non-JSON, 500, and 503 with ZERO Firestore fallback [0.56ms]
+(pass) Sanad Prep BD – Stage 3 Frontend Security, Strict CORS & Deployment Readiness > F2. Frontend payment submission omits client-side amount and enforces backend pricing authority [0.20ms]
+(pass) Sanad Prep BD – Stage 3 Frontend Security, Strict CORS & Deployment Readiness > F3. Admin API wrapper rejects non-owners and never reports success on 403/500/503/non-JSON/network errors [0.33ms]
+(pass) Sanad Prep BD – Stage 3 Frontend Security, Strict CORS & Deployment Readiness > F4. Strict CORS rejects wildcard pages.dev/workers.dev/run.app and localhost in production with HTTP 403 [11.17ms]
+(pass) Sanad Prep BD – Stage 3 Frontend Security, Strict CORS & Deployment Readiness > F5 & F6. Dockerignore rules and frontend silent-catch / payment-fallback elimination [0.80ms]
+(pass) Sanad Prep BD – Gemini API Key Security & Backend Isolation Suite > G1. Gemini API is strictly disabled regardless of GEMINI_API_KEY and never invokes generateContent [0.49ms]
+(pass) Sanad Prep BD – Gemini API Key Security & Backend Isolation Suite > G2. Request validation rejects invalid prompts and deprecated Gemini models before API calls [0.13ms]
+(pass) Sanad Prep BD – Gemini API Key Security & Backend Isolation Suite > G3. Diagnostic and error helpers redact API keys, key query params, Bearer tokens, and PEM keys [0.18ms]
+(pass) Sanad Prep BD – Gemini API Key Security & Backend Isolation Suite > G4. Frontend source, vite.config.ts, and /api/health contain zero Gemini API keys or client SDK imports [40.71ms]
+(pass) Sanad Prep BD – Master Remediation Security & Input Validation Suite > R1 & R2. Unverified email rejected (403), missing/unknown/mismatched sessions fail closed (401/403) [11.06ms]
+(pass) Sanad Prep BD – Master Remediation Security & Input Validation Suite > R3. Distributed Firestore-backed rate limiter enforces 429 RATE_LIMITED across instances [14.61ms]
+(pass) Sanad Prep BD – Master Remediation Security & Input Validation Suite > R4, R5 & R6. Empty default leaderboard, CSV parser canonical subject IDs & admin input validation [9.79ms]
+(pass) Sanad Prep BD – Master Remediation Security & Input Validation Suite > R7 & R8. Production security headers, /health alias, session enforcement on student GETs, and logout revocation [20.35ms]
+(pass) Sanad Prep BD – Master Remediation Security & Input Validation Suite > R9. Question bank read optimization, pagination, cross-instance invalidation, and uncached auth/payment/session reads [32.30ms]
+[SanadPrep Server] Ignoring FIREBASE_DATABASE_ID "galvanic-aviary-tzp2g" because it matches the Firebase Project ID; using named database "ai-studio-barcouncilmcqpre-9a5aecc8-3819-4aeb-b7e2-c6066b637cab".
+(pass) Sanad Prep BD – Master Remediation Security & Input Validation Suite > R10 & R11. Configurable TTL cache expiration & Named Firestore Database fail-closed validation [103.03ms]
+
+tests\seedFirestoreKeyless.test.mjs:
+(pass) Worker-Mediated Keyless Firestore Seeder CLI > CLI defaults to dry-run and parses --worker-url, --batch-size, --skip-d1-sync [0.70ms]
+(pass) Worker-Mediated Keyless Firestore Seeder CLI > validates OWNER_FIREBASE_ID_TOKEN and rejects Bearer prefix, quotes, non-owner, unverified, or expired [1.31ms]
+(pass) Worker-Mediated Keyless Firestore Seeder CLI > buildBoundedPayloadChunks respects both item count and JSON byte limits [0.25ms]
+(pass) Worker-Mediated Keyless Firestore Seeder CLI > dry-run targets Worker endpoints with dryRun=true and writes zero documents [4.49ms]
+(pass) Worker-Mediated Keyless Firestore Seeder CLI > execute commits batches, writes version doc last, and triggers /sync-cache [2.85ms]
+(pass) Worker-Mediated Keyless Firestore Seeder CLI > handles 429 rate-limit response with bounded retry [2.66ms]
+(pass) Worker-Mediated Keyless Firestore Seeder CLI > aborts immediately on batch failure and never calls /finalize or /sync-cache [2.52ms]
+(pass) Worker-Mediated Keyless Firestore Seeder CLI > fails cleanly when Worker rejects authorization with 403 [2.15ms]
+(pass) Worker-Mediated Keyless Firestore Seeder CLI > validates real local questionBankFull.json and initialExamsMeta.json in offline dry-run [260.40ms]
+(pass) Worker-Mediated Keyless Firestore Seeder CLI > CLI handles existing compatible version marker safely and blocks on concurrent 409 without D1 sync [3.87ms]
+
+tests\studyAnalytics.test.ts:
+(pass) Sanad Prep BD — Real Study Streak (Asia/Dhaka) & Separated Exam vs Practice Analytics > 1. Converts timestamps accurately to Asia/Dhaka (UTC+6) calendar dates [0.18ms]
+(pass) Sanad Prep BD — Real Study Streak (Asia/Dhaka) & Separated Exam vs Practice Analytics > 2. Computes real consecutive Study Streak across exams, practice, and PYQ attempts [0.44ms]
+(pass) Sanad Prep BD — Real Study Streak (Asia/Dhaka) & Separated Exam vs Practice Analytics > 3. Keeps Exam statistics strictly separated from Practice & PYQ statistics [0.31ms]
+
+tests\subjectPracticeFirstQuestion.test.ts:
+(pass) Subject Practice First Question Regression (All 7 Subjects) > 1. Frontend state & merge helper never leave unbacked static DEMO stubs pinned ahead of backend questions, and DEMO badges are removed [0.93ms]
+(pass) Subject Practice First Question Regression (All 7 Subjects) > 2. Worker: first question and subsequent questions load and check cleanly (no Question not found) across all 7 subjects using real 3001-question bank [263.50ms]
+(pass) Subject Practice First Question Regression (All 7 Subjects) > 3. Express parity: first question and subsequent questions load and check cleanly across all 7 subjects [80.27ms]
+
+tests\unifiedSystemFixes.test.ts:
+(pass) Sanad Prep BD — Phases 2–5 Unified Fixes Regression Suite > Phase 2: 25-per-page pagination, strict Owner-only cache sync on Favourites/Practice, and General + PYQ favourites [35.12ms]
+(pass) Sanad Prep BD — Phases 2–5 Unified Fixes Regression Suite > Phases 3 & 4 (Worker): Unified QB filtering, Model Test deduplication, split random counts, and immutable snapshot grading [28.08ms]
+(pass) Sanad Prep BD — Phases 2–5 Unified Fixes Regression Suite > Phase 4: getQuestionsForExam prioritizes explicit questionIds over subject_test fallback & Express snapshot parity [25.74ms]
+(pass) Sanad Prep BD — Phases 2–5 Unified Fixes Regression Suite > Phase 5: PWA safe update sends SKIP_WAITING without pre-purging precache, guards mid-exam/offline, and Vite devOptions respects DISABLE_HMR [0.77ms]
+
+tests\universalFreeAccessPhase1.test.ts:
+(pass) Sanad Prep BD — Permanent Free CPC/SRA Access, Three Free Model Tests & Demo Exam Removal > 1. Permanent free CPC/SRA access is independent of obsolete trial records; paid packages unlock all capabilities [0.51ms]
+(pass) Sanad Prep BD — Permanent Free CPC/SRA Access, Three Free Model Tests & Demo Exam Removal > 2. Worker never provisions a 72-hour trial; permanent CPC/SRA access survives relogin and trial tampering [26.36ms]
+(pass) Sanad Prep BD — Permanent Free CPC/SRA Access, Three Free Model Tests & Demo Exam Removal > 3. Express backend also disables trial provisioning and prioritizes paid subscriptions [0.93ms]
+(pass) Sanad Prep BD — Permanent Free CPC/SRA Access, Three Free Model Tests & Demo Exam Removal > 4. Free Demo Exam is completely removed from INITIAL_EXAMS and UI, and Owner-only favourites cache sync stays strictly protected [1.34ms]
+(pass) Sanad Prep BD — Permanent Free CPC/SRA Access, Three Free Model Tests & Demo Exam Removal > 5. Any three Live Model Tests are free permanently; subject tests, legacy demos, and Verification Exam remain blocked [25.20ms]
+(pass) Sanad Prep BD — Permanent Free CPC/SRA Access, Three Free Model Tests & Demo Exam Removal > 6. Simplified Home Page, 3-hub Student Portal, read-only Viva, and zero 72h/3-day/trial copy across student UI [1.98ms]
+
+tests\workerPhase1.test.ts:
+(pass) Sanad Prep BD — Cloudflare Worker Phase 1 Test Suite > 1. D1 Migrations 0001, 0002 & 0003 execute cleanly and keep question keys strictly separated [2.10ms]
+(pass) Sanad Prep BD — Cloudflare Worker Phase 1 Test Suite > 2. WebCrypto Firebase ID token verification: RS256, audience, issuer, exp, email_verified, key rotation [7.13ms]
+(pass) Sanad Prep BD — Cloudflare Worker Phase 1 Test Suite > 3. Strict Owner Admin UID + verified email + Google provider gate [0.24ms]
+[SanadPrep Worker] Ignoring FIREBASE_DATABASE_ID "galvanic-aviary-tzp2g" because it matches Project ID; using named database "ai-studio-barcouncilmcqpre-9a5aecc8-3819-4aeb-b7e2-c6066b637cab".
+(pass) Sanad Prep BD — Cloudflare Worker Phase 1 Test Suite > 4. Named database guards & keyless Firebase ID-token Firestore REST transactions [4.41ms]
+(pass) Sanad Prep BD — Cloudflare Worker Phase 1 Test Suite > 5. D1 rate limiter & safe question bank cache (no key leakage) [3.02ms]
+(pass) Sanad Prep BD — Cloudflare Worker Phase 1 Test Suite > 6. Worker HTTP endpoints: /health, CORS, /api/auth/session single-device revocation & /api/auth/logout [10.71ms]
+(pass) Sanad Prep BD — Cloudflare Worker Phase 1 Test Suite > 7. Direct D1 helper session lifecycle sanity [2.59ms]
+(pass) Sanad Prep BD — Cloudflare Worker Phase 1 Test Suite > 8. Keyless architecture boundary checks: no SA JSON, no OAuth JWT-bearer, no firebase-admin/gRPC in worker/ [5.13ms]
+
+tests\workerPhase2.test.ts:
+(pass) Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & Practice APIs) > 1. Public subject, chapter, package, settings, and exam catalog APIs return canonical data without keys [11.10ms]
+(pass) Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & Practice APIs) > 2. Authorized vs unauthorized access & named DB validation [8.57ms]
+(pass) Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & Practice APIs) > 3. Question pagination, filtering, validation, and zero answer-key leakage [12.49ms]
+(pass) Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & Practice APIs) > 4. Subscription gating on /api/questions?examId=..., /api/practice/questions, and /api/practice/check [21.07ms]
+(pass) Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & Practice APIs) > 5. Server-side answer verification: correct vs incorrect & explanation revealed ONLY after submission [13.44ms]
+(pass) Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & Practice APIs) > 6. Question bank D1 cache freshness, TTL revalidation, zero /questionKeys or /config reads in student paths & Owner cache invalidation [20.73ms]
+(pass) Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & Practice APIs) > 7. Rate limiting on POST /api/practice/check returns 429 + Retry-After [12.12ms]
+(pass) Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & Practice APIs) > 8. Keyless Firestore-rules mode: student 403 on /questions & /questionKeys succeeds after Owner /sync-cache warms D1 [11.84ms]
+
+tests\workerPhase3.test.ts:
+(pass) Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite > 1. Payment creation: authoritative pricing, tampered amount ignored, duplicate TrxID 409, /api/payments/my isolation, rate limit [15.60ms]
+(pass) Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite > 2. Owner-only payment approval/rejection, atomic subscription Timestamps, Pro 90d & Exam Pass rules, replay blocked [15.34ms]
+(pass) Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite > 3. Mock exam engine: free vs paid gating, sanitized /start, /save-answer, /submit (+1/-0.25/0 + negative preserved + batched subrequests <= 15), double submit 400, results isolation, leaderboard [48.57ms]
+(pass) Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite > 4. Owner Admin config/settings/stats/audit, Exam Pass extend_all policy, no secondary admin privilege escalation, & D1 session revocation [9.54ms]
+(pass) Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite > 5. Owner Admin /api/admin/packages/update: seeds missing predefined package, updates existing package, rejects unknown ID (404), and rejects unauthorized requests (401/403) [7.41ms]
+(pass) Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite > 6. Payment approval permission fix: zero :beginTransaction, missing-doc 403 fallback for D1 pending payments, duplicate TrxID 409, unauthorized 403, subscription activation, and D1 recovery [14.51ms]
+(pass) Sanad Prep BD — Cloudflare Worker Phase 3 Test Suite > Owner Admin can manually verify an unverified student through Firebase Auth [3.45ms]
+
+tests\writtenVivaAndPureCsv.test.ts:
+(pass) Sanad Prep BD — Written Mode, Read-Only Viva Mode, Pure CSV & Isolated Trash > 1. Written Mode & Strictly Read-Only Viva Mode work end-to-end on Worker + D1 (grading tamper-proof, zero viva mic/submission) [35.30ms]
+(pass) Sanad Prep BD — Written Mode, Read-Only Viva Mode, Pure CSV & Isolated Trash > 2. Pure CSV UTF-8 BOM templates, validation/error report, import & export work cleanly with PDF/OCR endpoints permanently 404 [32.36ms]
+(pass) Sanad Prep BD — Written Mode, Read-Only Viva Mode, Pure CSV & Isolated Trash > 3. Soft-Delete Trash / Restore / Bulk Permanent Delete + Audit strictly preserves MCQ & PYQ banks on Worker + D1 [30.66ms]
+(pass) Sanad Prep BD — Written Mode, Read-Only Viva Mode, Pure CSV & Isolated Trash > 4. Express server parity matches Worker behavior for Written, Read-Only Viva, Pure CSV, Trash & 404 PDF routes [32.23ms]
+(pass) Sanad Prep BD — Written Mode, Read-Only Viva Mode, Pure CSV & Isolated Trash > 5. Static security & UI scan confirms ZERO microphone/audio/recording APIs and ZERO PDF/OCR upload UI in src/ [15.08ms]
+
+ 267 pass
+ 0 fail
+Ran 267 tests across 36 files. [14.55s]

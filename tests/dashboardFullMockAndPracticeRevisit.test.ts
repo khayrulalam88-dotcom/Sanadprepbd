@@ -452,6 +452,78 @@ describe('Dashboard Full Mock Selection & Practice Revisit Regression Tests', ()
       createdAt: '2026-03-01T00:00:00.000Z'
     };
 
+    const scheduleCheckNow = Date.UTC(2026, 11, 4, 12, 0, 0);
+    assert.equal(
+      isGenuineActiveFullMock({
+        ...dynamicActiveMock,
+        scheduledDate: new Date(scheduleCheckNow + 60 * 60 * 1000).toISOString()
+      }, scheduleCheckNow),
+      false,
+      'A future-scheduled Full Model Test must not be eligible'
+    );
+    assert.equal(
+      isGenuineActiveFullMock({
+        ...dynamicActiveMock,
+        scheduledDate: new Date(scheduleCheckNow - 60 * 60 * 1000).toISOString()
+      }, scheduleCheckNow),
+      true,
+      'A Full Model Test whose scheduled time has passed must be eligible'
+    );
+    assert.equal(
+      isGenuineActiveFullMock({
+        ...dynamicActiveMock,
+        scheduledDate: '2026-12-04'
+      }, Date.UTC(2026, 11, 4, 5, 0, 0)),
+      false,
+      'A date-only schedule is anchored to noon Dhaka time'
+    );
+
+    // Owner-activated full mocks may use PYQ snapshots.
+    assert.equal(
+      isGenuineActiveFullMock({
+        ...dynamicActiveMock,
+        questionSource: 'previous_year_snapshot',
+        sourceTypes: ['previous_year']
+      }),
+      true,
+      'Active published PYQ full mocks must be included'
+    );
+
+    // Active published full mocks may use PYQ-only unified snapshots.
+    assert.equal(
+      isGenuineActiveFullMock({
+        ...dynamicActiveMock,
+        questionSource: 'unified_snapshot',
+        sourceTypes: ['previous_year']
+      }),
+      true,
+      'Active published PYQ-only full mocks must be included'
+    );
+
+    // Combined and General exams must remain eligible.
+    assert.equal(
+      isGenuineActiveFullMock({
+        ...dynamicActiveMock,
+        questionSource: 'unified_snapshot',
+        sourceTypes: ['general', 'previous_year']
+      }),
+      true,
+      'Combined General + PYQ exams must remain eligible'
+    );
+
+    assert.equal(
+      isGenuineActiveFullMock({
+        ...dynamicActiveMock,
+        questionSource: 'unified_snapshot',
+        sourceTypes: ['general']
+      }),
+      true,
+      'General-only exams must remain eligible'
+    );
+
+    // Older records without source metadata retain existing behavior.
+    assert.equal(isGenuineActiveFullMock(dynamicActiveMock), true);
+
     const withTwoActive = [
       explicitDemoFixture,
       dynamicActiveMock,
@@ -548,8 +620,10 @@ describe('Dashboard Full Mock Selection & Practice Revisit Regression Tests', ()
     assert.equal(dashboardSrc.includes('Free Demo'), false);
     assert.equal(dashboardSrc.includes('ফ্রি ডেমো'), false);
     assert.equal(mcqDashboardSrc.includes('startExam(visibleMockExams[0].id)'), false);
-    assert.ok(mcqDashboardSrc.includes("setActiveScreen('tests')"));
-    assert.ok(mcqDashboardSrc.includes('visibleMockExams.map'));
+    assert.ok(mcqDashboardSrc.includes("screen: 'tests' as const"));
+    assert.ok(mcqDashboardSrc.includes("setActiveScreen(tile.screen)"));
+    assert.equal(mcqDashboardSrc.includes('visibleMockExams.map'), false);
+    assert.ok(fullMockListSrc.includes('displayedExams.map'));
     assert.equal(mcqDashboardSrc.includes('Free Demo'), false);
     assert.equal(mcqDashboardSrc.includes('ফ্রি ডেমো'), false);
     assert.equal(fullMockListSrc.includes('getEligibleFullMockExams'), false);

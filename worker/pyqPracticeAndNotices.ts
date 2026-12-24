@@ -1,3 +1,4 @@
+import { matchesPyqExamSource, parsePyqExamSource, pyqExamSourceSql } from '../src/utils/pyqExamSource.ts';
 import { INITIAL_SUBJECTS } from '../src/data/mockData.ts';
 import type {
   AdminNotice,
@@ -130,6 +131,14 @@ function safeJsonParseObject<T>(raw: string): T | null {
   } catch {
     return null;
   }
+}
+
+function requirePyqExamSource(raw: unknown) {
+  const source = parsePyqExamSource(raw);
+  if (source === null) {
+    throw new WorkerHttpError(400, 'INVALID_EXAM_SOURCE', 'Invalid exam source.');
+  }
+  return source;
 }
 
 function parseYearsFilter(url: URL): { allYears: boolean; years: number[] } {
@@ -394,11 +403,12 @@ export async function handlePyqPracticeAndNoticeRoutes(
     }
 
 
+    const examSource = requirePyqExamSource(url.searchParams.get('examSource'));
     const aggRows = await db
       .prepare(
         `SELECT subject_id, exam_year, COUNT(*) AS cnt
          FROM previous_year_questions_cache
-         WHERE status = 'published' AND exam_year >= ?1
+         WHERE status = 'published' AND exam_year >= ?1${examSource === 'all' ? '' : ' AND ' + pyqExamSourceSql(examSource)}
          GROUP BY subject_id, exam_year
          ORDER BY exam_year DESC`
       )
@@ -514,8 +524,10 @@ export async function handlePyqPracticeAndNoticeRoutes(
     const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(200, Math.floor(rawLimit)) : 100;
     const offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? Math.floor(rawOffset) : 0;
 
-    // Strictly published questions >= 2012 only
+    // Strictly published questions at or after the configured minimum year.
+    const examSource = requirePyqExamSource(url.searchParams.get('examSource'));
     const whereClauses: string[] = [`status = 'published'`, `exam_year >= ?1`];
+    if (examSource !== 'all') whereClauses.push(pyqExamSourceSql(examSource));
     const params: unknown[] = [MIN_PREVIOUS_EXAM_YEAR];
     let pIdx = 2;
 
@@ -679,6 +691,11 @@ export async function handlePyqPracticeAndNoticeRoutes(
     }
 
     const { subjectId, selectedYears, answers: cleanAnswers } = validatedPayload;
+    const examSource = requirePyqExamSource(body.examSource);
+    const difficulty = body.difficulty ?? 'all';
+    if (difficulty !== 'all' && difficulty !== 'easy' && difficulty !== 'medium' && difficulty !== 'hard') {
+      throw new WorkerHttpError(400, 'INVALID_DIFFICULTY', 'Invalid difficulty filter.');
+    }
     if (subjectId !== 'all' && !isSubjectAccessible(access, subjectId)) {
       throw new WorkerHttpError(
         403,
@@ -697,6 +714,7 @@ export async function handlePyqPracticeAndNoticeRoutes(
       options_bn_json: string;
       options_en_json: string;
       q_ref: string;
+      difficulty: QuestionDifficulty;
       correct_option_index: number;
       explanation_bn: string;
       explanation_en: string;
@@ -709,7 +727,7 @@ export async function handlePyqPracticeAndNoticeRoutes(
       const res = await db
         .prepare(
           `SELECT q.id, q.exam_year, q.subject_id, q.question_bn, q.question_en,
-                  q.options_bn_json, q.options_en_json, q.legal_reference AS q_ref,
+                  q.options_bn_json, q.options_en_json, q.legal_reference AS q_ref, q.difficulty,
                   k.correct_option_index, k.explanation_bn, k.explanation_en, k.legal_reference AS k_ref
            FROM previous_year_questions_cache q
            INNER JOIN previous_year_question_keys_cache k ON k.question_id = q.id
@@ -749,6 +767,11 @@ export async function handlePyqPracticeAndNoticeRoutes(
           getSubjectAccessDenialMessage(row.subject_id, 'bn', access.accessLevel === 'free')
         );
       }
+      if (!matchesPyqExamSource(row.q_ref, examSource) ||
+          (difficulty !== 'all' && row.difficulty !== difficulty)) {
+        throw new WorkerHttpError(400, 'QUESTION_FILTER_MISMATCH',
+          `Question "${qId}" does not match the selected exam source or difficulty.`);
+      }
       const examYear = Number(row.exam_year);
       if (selectedYearSet.size > 0 && !selectedYearSet.has(examYear)) {
         throw new WorkerHttpError(
@@ -786,6 +809,11 @@ export async function handlePyqPracticeAndNoticeRoutes(
 
     const poolConds = ["q.status = 'published'", 'q.exam_year >= ?1'];
     const poolBindings: unknown[] = [MIN_PREVIOUS_EXAM_YEAR];
+    if (examSource !== 'all') poolConds.push(pyqExamSourceSql(examSource, 'q.legal_reference'));
+    if (difficulty !== 'all') {
+      poolBindings.push(difficulty);
+      poolConds.push(`q.difficulty = ?${poolBindings.length}`);
+    }
     if (subjectId !== 'all') {
       poolBindings.push(subjectId);
       poolConds.push(`q.subject_id = ?${poolBindings.length}`);
@@ -832,6 +860,7 @@ export async function handlePyqPracticeAndNoticeRoutes(
         : nowIso;
 
     const attempt: PreviousYearPracticeAttempt = {
+      ...(examSource !== 'all' ? { examSource } : {}),
       id: attemptId,
       userId: authUser.uid,
       subjectId,

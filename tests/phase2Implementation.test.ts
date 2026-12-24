@@ -585,7 +585,87 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
     assert.equal(activateRes1.status, 200);
     const activateJson1 = (await activateRes1.json()) as { exam: Exam };
     const firstLiveDate = activateJson1.exam.liveDate;
+
     assert.ok(firstLiveDate, 'liveDate must be stamped on initial activation');
+
+    // Student listing must expose only genuinely LIVE, already-scheduled Full Model Tests.
+    const inactiveMock: Exam = {
+      ...exam,
+      id: 'exam_visibility_inactive',
+      titleEn: 'Inactive Visibility Fixture',
+      isActive: false
+    };
+    const draftMock: Exam = {
+      ...exam,
+      id: 'exam_visibility_draft',
+      titleEn: 'Draft Visibility Fixture',
+      isActive: true,
+      published: false
+    };
+    const futureMock: Exam = {
+      ...exam,
+      id: 'exam_visibility_future',
+      titleEn: 'Future Visibility Fixture',
+      isActive: true,
+      published: true,
+      scheduledDate: new Date(fixedNow + 60 * 60 * 1000).toISOString()
+    };
+
+    const purePyqMock: Exam = {
+      ...exam,
+      id: 'exam_visibility_pure_pyq',
+      questionSource: 'previous_year_snapshot',
+      sourceTypes: ['previous_year'],
+      isActive: true,
+      published: true
+    };
+    const legacyPurePyqMock: Exam = {
+      ...exam,
+      id: 'exam_visibility_legacy_pure_pyq',
+      questionSource: 'unified_snapshot',
+      sourceTypes: ['previous_year'],
+      isActive: true,
+      published: true
+    };
+    const generalMock: Exam = {
+      ...exam,
+      id: 'exam_visibility_general',
+      questionSource: 'unified_snapshot',
+      sourceTypes: ['general'],
+      isActive: true,
+      published: true
+    };
+    const combinedMock: Exam = {
+      ...exam,
+      id: 'exam_visibility_combined',
+      questionSource: 'unified_snapshot',
+      sourceTypes: ['general', 'previous_year'],
+      isActive: true,
+      published: true
+    };
+
+    fsStub.setDoc('exams', purePyqMock.id, purePyqMock as unknown as Record<string, unknown>);
+    fsStub.setDoc('exams', legacyPurePyqMock.id, legacyPurePyqMock as unknown as Record<string, unknown>);
+    fsStub.setDoc('exams', generalMock.id, generalMock as unknown as Record<string, unknown>);
+    fsStub.setDoc('exams', combinedMock.id, combinedMock as unknown as Record<string, unknown>);
+    fsStub.setDoc('exams', inactiveMock.id, inactiveMock as unknown as Record<string, unknown>);
+    fsStub.setDoc('exams', draftMock.id, draftMock as unknown as Record<string, unknown>);
+    fsStub.setDoc('exams', futureMock.id, futureMock as unknown as Record<string, unknown>);
+
+    const visibilityRes = await call('GET', '/api/exams');
+    assert.equal(visibilityRes.status, 200);
+    const visibilityJson = (await visibilityRes.json()) as { exams: Exam[] };
+    const visibleIds = visibilityJson.exams.map(e => e.id);
+
+    assert.ok(visibleIds.includes(exam.id), 'LIVE Full Model Test must appear');
+    assert.equal(visibleIds.includes(inactiveMock.id), false, 'INACTIVE Full Model Test must stay hidden');
+    assert.equal(visibleIds.includes(draftMock.id), false, 'Draft Full Model Test must stay hidden');
+    assert.equal(visibleIds.includes(futureMock.id), false, 'Future-scheduled Full Model Test must stay hidden');
+    assert.equal(visibleIds.includes(purePyqMock.id), true, 'Owner-activated PYQ full mock must appear');
+    assert.equal(visibleIds.includes(legacyPurePyqMock.id), true, 'Active PYQ-only full mocks must appear');
+    assert.equal(visibleIds.includes(generalMock.id), true, 'General-only mock must remain visible');
+    assert.equal(visibleIds.includes(combinedMock.id), true, 'Combined General + PYQ mock must remain visible');
+
 
     // Deactivate and later reactivate -> original liveDate stays immutable
     await call('POST', '/api/admin/exams/save', 'tok-owner', {

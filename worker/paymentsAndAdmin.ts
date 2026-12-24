@@ -2004,7 +2004,9 @@ export async function handlePaymentsAndAdminRoutes(
 
     // Include Firebase Authentication accounts even when no Firestore/D1 profile exists.
     const authVerificationByUid = new Map<string, boolean>();
+    let authDirectoryPartial = !env.FIREBASE_AUTH;
     if (env.FIREBASE_AUTH) {
+      try {
       let nextPageToken = '';
       for (let page = 0; page < 10; page += 1) {
         const batchUrl = new URL(
@@ -2055,6 +2057,12 @@ export async function handlePaymentsAndAdminRoutes(
         nextPageToken = batchData.nextPageToken || '';
         if (!nextPageToken) break;
       }
+      if (nextPageToken) authDirectoryPartial = true;
+      } catch (err) {
+        if (studentMap.size === 0) throw err;
+        authDirectoryPartial = true;
+        console.warn('[SanadPrep] Firebase Auth directory unavailable; using existing student profiles.');
+      }
     }
     let students = Array.from(studentMap.values()).map(s => {
       const hasPaid = Boolean(
@@ -2092,6 +2100,9 @@ export async function handlePaymentsAndAdminRoutes(
     students.sort((a, b) => {
       const rank = (t: AdminStudentSearchItem['effectiveAccessSource']) =>
         t === 'complimentary' ? 0 : t === 'paid' ? 1 : t === 'free_trial' ? 2 : 3;
+      const aTime = Date.parse(a.registeredAt || '') || 0;
+      const bTime = Date.parse(b.registeredAt || '') || 0;
+      if (aTime !== bTime) return bTime - aTime;
       const diff = rank(a.effectiveAccessSource) - rank(b.effectiveAccessSource);
       if (diff !== 0) return diff;
       return (a.name || a.email || a.uid).localeCompare(b.name || b.email || b.uid);
@@ -2135,7 +2146,8 @@ export async function handlePaymentsAndAdminRoutes(
       status: 200,
       payload: {
         students: selectedStudents,
-        total: students.length
+        total: students.length,
+        authDirectoryPartial
       }
     };
   }
@@ -3982,7 +3994,8 @@ export async function handlePaymentsAndAdminRoutes(
 
     const nextIsActive =
       exam.isActive !== undefined ? Boolean(exam.isActive) : Boolean(existing?.isActive);
-    const willBeLive = nextIsActive && exam.published !== false;
+    const normalizedPublished = nextIsActive ? true : exam.published !== false;
+    const willBeLive = nextIsActive && normalizedPublished;
     const existingLiveDate =
       typeof existing?.liveDate === 'string' && existing.liveDate.trim()
         ? existing.liveDate.trim()
@@ -3994,6 +4007,7 @@ export async function handlePaymentsAndAdminRoutes(
       id: cleanExamId,
       isPaid: true,
       isActive: nextIsActive,
+      published: normalizedPublished,
       scheduledDate: exam.scheduledDate || undefined,
       ...(resolvedLiveDate ? { liveDate: resolvedLiveDate } : {}),
       isDeleted: false

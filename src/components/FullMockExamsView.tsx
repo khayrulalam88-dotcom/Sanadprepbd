@@ -6,6 +6,7 @@ import {
 import { hasExamLaunchAccess } from '../utils/packageAccess';
 import { getModelTestLiveStatusDisplay } from '../lib/dateTimeDhaka';
 import { QUESTIONS_PER_PAGE } from '../lib/questionPagination';
+import { TopPerformersLeaderboard } from './TopPerformersLeaderboard';
 import {
   ArrowLeft,
   Clock,
@@ -18,7 +19,8 @@ import {
   Sparkles,
   Calendar,
   Lock,
-  ShieldCheck
+  ArrowRight,
+  Trophy
 } from 'lucide-react';
 
 export const FullMockExamsView: React.FC = () => {
@@ -55,7 +57,9 @@ export const FullMockExamsView: React.FC = () => {
 
   // All genuine Live Model Tests share one list for every registered student.
   const liveModelTestExams = useMemo(
-    () => exams.filter(e => isGenuineActiveFullMock(e)),
+    () => exams.filter(
+      e => e.type === 'full_mock' && isGenuineActiveFullMock(e)
+    ),
     [exams]
   );
 
@@ -104,7 +108,7 @@ export const FullMockExamsView: React.FC = () => {
           </button>
 
           <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-[#B48A1E] dark:text-[#D4AF37] uppercase tracking-wider">
-            <span>{t('পূর্ণাঙ্গ মডেল টেস্ট', 'Full Model Tests')}</span>
+            <span>{t('সকল লাইভ পরীক্ষা', 'All Live Exams')}</span>
             <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
             <span className="text-slate-500 dark:text-slate-400 normal-case font-semibold">
               {t('প্রতিটিতে ১ বার অংশগ্রহণের সুযোগ', 'Single Attempt Per Test')}
@@ -112,13 +116,10 @@ export const FullMockExamsView: React.FC = () => {
           </div>
 
           <h1 className="text-2xl sm:text-3xl font-black text-[#102A43] dark:text-white tracking-tight mt-2">
-            {t('৬০ মিনিটের মডেল টেস্ট সমূহ', '60-Minute Model Tests')}
+            {t('লাইভ পরীক্ষাসমূহ', 'Live Examinations')}
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-            {t(
-              `প্রতিটি টেস্টে ১০০টি MCQ · ৬০ মিনিট · +১ / -০.২৫ নেগেটিভ · পাস ৫০% · প্রতি পেজে ${QUESTIONS_PER_PAGE}টি প্রশ্ন`,
-              `100 MCQs · 60 mins · +1 / -0.25 negative marking · 50% pass · ${QUESTIONS_PER_PAGE} questions/page`
-            )}
+            {t('পরীক্ষার সময়, প্রশ্নসংখ্যা ও নম্বরবণ্টন প্রতিটি পরীক্ষার কার্ডে দেওয়া আছে।', 'Exam duration, question count and marking details are shown on each exam card.')}
           </p>
         </div>
       </div>
@@ -147,17 +148,6 @@ export const FullMockExamsView: React.FC = () => {
         </div>
       )}
 
-      {/* Model Test Integrity Banner */}
-      <div className="rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-3 flex items-start gap-3 text-xs text-slate-600 dark:text-slate-300">
-        <ShieldCheck className="w-4 h-4 text-[#0D9488] dark:text-teal-400 shrink-0 mt-0.5" />
-        <span>
-          {t(
-            'সব Live Model Test দেখা যাবে। প্রতিটি শিক্ষার্থী যেকোনো ৩টি মডেল টেস্ট বিনামূল্যে বেছে নিতে পারবেন; এরপর পরবর্তী টেস্টের জন্য পেইড প্যাকেজ প্রয়োজন।',
-            'All Live Model Tests are visible. Every student may choose any 3 for free; a paid package is required for subsequent tests.'
-          )}
-        </span>
-      </div>
-
       {launchError && (
         <div
           role="alert"
@@ -176,10 +166,10 @@ export const FullMockExamsView: React.FC = () => {
 
           <div className="space-y-2 max-w-xl mx-auto">
             <h2 className="text-xl sm:text-2xl font-black text-[#102A43] dark:text-white">
-              {t('কোনো মডেল টেস্ট এখন লাইভ নেই', 'No Model Tests Live Yet')}
+              {t('কোনো পরীক্ষা এখন লাইভ নেই', 'No Exams Live Yet')}
             </h2>
             <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              {t('বর্তমানে কোনো সক্রিয় পূর্ণাঙ্গ মডেল টেস্ট চালু নেই।', 'No active full Model Test is currently available.')}
+              {t('বর্তমানে কোনো সক্রিয় পরীক্ষা চালু নেই।', 'No active examination is currently available.')}
             </p>
           </div>
 
@@ -222,7 +212,7 @@ export const FullMockExamsView: React.FC = () => {
                   <div className="flex items-center justify-between gap-2 mb-3 text-[11px]">
                     <div className="flex items-center gap-2 font-bold">
                       <span className="uppercase tracking-wider text-[#102A43] dark:text-[#D4AF37] tabular-nums">
-                        {t('মডেল টেস্ট', 'Model Test')}
+                        {exam.type === 'subject_test' ? t('বিষয়ভিত্তিক পরীক্ষা', 'Subject Test') : t('পূর্ণাঙ্গ মডেল টেস্ট', 'Full Model Test')}
                       </span>
                       <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
                       {isCompleted ? (
@@ -348,6 +338,25 @@ export const FullMockExamsView: React.FC = () => {
           })}
         </div>
       )}
+      {/* Top Merit Standings */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-base sm:text-lg font-black text-[#102A43] dark:text-white flex items-center gap-2">
+            <Trophy className="w-5 h-5 text-[#D4AF37]" />
+            <span>{t('শীর্ষ মেধা তালিকা (Top 5)', 'Top Merit Standings')}</span>
+          </h2>
+          <button
+            type="button"
+            onClick={() => setActiveScreen('leaderboard')}
+            className="text-xs font-bold text-[#102A43] dark:text-[#D4AF37] hover:underline inline-flex items-center gap-1 cursor-pointer"
+          >
+            <span>{t('সম্পূর্ণ মেধা তালিকা', 'Full Leaderboard')}</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+        <TopPerformersLeaderboard limitEntries={5} />
+      </section>
     </div>
   );
 };
+

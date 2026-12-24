@@ -457,7 +457,7 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
     clearRateLimitBucketsForTests();
   });
 
-  test('1. Worker: filters published >= 2012, blocks pre-submit keys, supports year/multi-year/difficulty filters, instant check, +1/-0.25 attempt scoring, history isolation, and preserves 3000 bank/snapshots', async () => {
+  test('1. Worker: filters published >= 2007, blocks pre-submit keys, supports year/multi-year/difficulty filters, instant check, +1/-0.25 attempt scoring, history isolation, and preserves 3000 bank/snapshots', async () => {
     const db = await createMigratedD1();
     const authKeys = await generateRs256Keypair('kid_pyq_prac_1');
     const stub = createFakeFirestoreRest();
@@ -666,14 +666,14 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
       assert.equal(res.status, 200);
     }
 
-    // Even if a corrupt <2012 row were ever directly in D1 cache, practice routes strictly exclude exam_year < 2012
+    // Even if a corrupt pre-2007 row is directly in D1 cache, practice routes strictly exclude it.
     await db
       .prepare(
         `INSERT INTO previous_year_questions_cache (
            id, exam_year, subject_id, topic_id, question_bn, question_en,
            options_bn_json, options_en_json, legal_reference, difficulty, status,
            created_at, updated_at, synced_version
-         ) VALUES ('pyq_legacy_2010', 2010, 'sub_cpc', '', 'Legacy 2010', 'Legacy 2010', '["a","b","c","d"]', '["a","b","c","d"]', '', 'easy', 'published', '2026-01-01', '2026-01-01', '1')`
+         ) VALUES ('pyq_legacy_2006', 2006, 'sub_cpc', '', 'Legacy 2006', 'Legacy 2006', '["a","b","c","d"]', '["a","b","c","d"]', '', 'easy', 'published', '2026-01-01', '2026-01-01', '1')`
       )
       .run();
 
@@ -715,7 +715,7 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
       401
     );
 
-    // 1. Metadata endpoint counts only published >= 2012 questions
+    // 1. Metadata endpoint counts only published >= 2007 questions
     const metaRes = await handler(
       new Request('https://api.example.com/api/previous-year-practice/meta', {
         headers: { Authorization: `Bearer ${studentAToken}`, 'x-session-id': sessionA }
@@ -739,7 +739,7 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
     assert.equal(allQRes.status, 200);
     const allQJson = (await allQRes.json()) as { questions: Array<Record<string, unknown>>; total: number };
     assert.equal(allQJson.total, 3);
-    assert.ok(!allQJson.questions.some(q => q.id === 'pyq_cpc_draft_2024' || q.id === 'pyq_legacy_2010'));
+    assert.ok(!allQJson.questions.some(q => q.id === 'pyq_cpc_draft_2024' || q.id === 'pyq_legacy_2006'));
     for (const q of allQJson.questions) {
       assert.equal(q.correctOptionIndex, undefined, 'Pre-submit PYQ question must NOT leak correctOptionIndex');
       assert.equal(q.explanationBn, undefined, 'Pre-submit PYQ question must NOT leak explanationBn');
@@ -765,9 +765,9 @@ describe('Feature 1 — Previous Year Question Practice (Worker & Express Parity
     const multiYrJson = (await multiYrRes.json()) as { questions: Array<{ id: string }> };
     assert.deepEqual(multiYrJson.questions.map(q => q.id), ['pyq_cpc_2020']);
 
-    // Invalid pre-2012 year query rejected
+    // Invalid pre-2007 year query rejected
     const badYrRes = await handler(
-      new Request('https://api.example.com/api/previous-year-practice/questions?years=2011', {
+      new Request('https://api.example.com/api/previous-year-practice/questions?years=2006', {
         headers: { Authorization: `Bearer ${studentAToken}`, 'x-session-id': sessionA }
       }),
       env

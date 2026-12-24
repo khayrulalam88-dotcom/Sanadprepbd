@@ -385,7 +385,10 @@ export function hasExamLaunchAccess(
     if (alreadyAttempted) {
       return { allowed: false, reason: 'TRIAL_MODEL_TEST_LIMIT_REACHED' };
     }
-    if (Number(trialStatus?.attemptsRemaining ?? 0) <= 0) {
+    if (
+      typeof trialStatus?.attemptsRemaining === 'number' &&
+      trialStatus.attemptsRemaining <= 0
+    ) {
       return { allowed: false, reason: 'TRIAL_MODEL_TEST_LIMIT_REACHED' };
     }
     return { allowed: true };

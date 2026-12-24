@@ -1,6 +1,7 @@
-import { INITIAL_SUBJECTS } from '../src/data/mockData.ts';
+﻿import { INITIAL_SUBJECTS } from '../src/data/mockData.ts';
 import { INITIAL_EXAMS, SUBJECT_PRACTICE_TESTS } from '../src/data/initialExams.ts';
 import { mergeDefaultSubjectTimedExams } from '../src/lib/subjectTimedExams.ts';
+import { isGenuineActiveFullMock } from '../src/lib/fullMockSelection.ts';
 import { INITIAL_EXAM_DATE_CONFIG, INITIAL_PACKAGES } from '../src/data/initialPackages.ts';
 import { getQuestionsForExam } from '../src/utils/modelTestGenerator.ts';
 import {
@@ -534,7 +535,11 @@ export async function handlePhase2Routes(
       ? mergeDefaultSubjectTimedExams(preFilterList, SUBJECT_PRACTICE_TESTS)
       : preFilterList;
     const examList = withDefaultSubjects
-      .filter(e => !e.isDeleted && (e.type as string) !== 'free_demo')
+      .filter(e => {
+        if (e.isDeleted || (e.type as string) === 'free_demo') return false;
+        if (e.type === 'full_mock') return isGenuineActiveFullMock(e, nowMs);
+        return true;
+      })
       .map(e => ({ ...e, isPaid: true }));
     return { status: 200, payload: { exams: examList } };
   }
@@ -594,7 +599,7 @@ export async function handlePhase2Routes(
     }
     const difficulty = rawDifficulty as 'easy' | 'medium' | 'hard' | undefined;
 
-    const safeLimit = parseOptionalIntParam(url.searchParams.get('limit'), 'limit', 1, 500);
+    const safeLimit = parseOptionalIntParam(url.searchParams.get('limit'), 'limit', 1, 10000);
     const safeOffset = parseOptionalIntParam(url.searchParams.get('offset'), 'offset', 0) ?? 0;
 
     const isOwner = isOwnerUser(authUser, env);
@@ -922,7 +927,7 @@ export async function handlePhase2Routes(
     if (!subjectId || !validSubjectIds.has(subjectId)) {
       throw new WorkerHttpError(400, 'INVALID_SUBJECT_ID', 'Valid subjectId is required.');
     }
-    const requestedLimit = parseOptionalIntParam(url.searchParams.get('limit'), 'limit', 1, 500);
+    const requestedLimit = parseOptionalIntParam(url.searchParams.get('limit'), 'limit', 1, 10000);
 
     const isOwner = isOwnerUser(authUser, env);
     const userClient = firestoreClient.withToken(authUser.idToken);

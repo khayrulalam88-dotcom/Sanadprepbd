@@ -4,8 +4,6 @@ import {
   Bookmark,
   BookmarkCheck,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   List,
   Minus,
   PenTool,
@@ -89,6 +87,7 @@ export const StudyMaterialsView: React.FC = () => {
 
   const loadCategoryContent = useCallback(async () => {
     setLoading(true);
+    setActiveMaterialId(null);
     setErrorMsg(null);
     setMaterials([]);
     setWrittenItems([]);
@@ -273,15 +272,12 @@ export const StudyMaterialsView: React.FC = () => {
     }
   };
 
-  // Dedicated In-Browser HTML Study Reader View
-  if (activeMaterial) {
+  // Render the existing full reader inside the expanded material row.
+  const renderMaterialReader = () => {
+    if (!activeMaterial) return null;
     const sec = sectionLookup.get(activeMaterial.subjectId || activeMaterial.sectionId);
     const isBookmarked = bookmarkedIds.has(activeMaterial.id);
     const prog = progressMap[activeMaterial.id];
-    const prevMat = activeMaterialIndex > 0 ? materials[activeMaterialIndex - 1] : null;
-    const nextMat =
-      activeMaterialIndex < materials.length - 1 ? materials[activeMaterialIndex + 1] : null;
-
     const readerThemeClasses =
       readerContrast === 'dark'
         ? 'bg-slate-950 text-slate-100 border-slate-800'
@@ -300,28 +296,8 @@ export const StudyMaterialsView: React.FC = () => {
       : activeMaterial.blocks || [];
 
     return (
-      <div className="max-w-6xl mx-auto pb-16 space-y-4">
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3 sticky top-[4.6rem] z-30">
-          <div className="flex items-center gap-2 min-w-0">
-            <button
-              type="button"
-              onClick={() => setActiveMaterialId(null)}
-              className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[#102A43] dark:text-slate-100 text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span>{t('তালিকায় ফিরুন', 'Back')}</span>
-            </button>
-            <div className="min-w-0">
-              <p className="text-[11px] font-bold text-[#B38E22] dark:text-[#D4AF37] truncate tabular-nums">
-                {sec ? (language === 'bn' ? sec.nameBn : sec.nameEn) : activeMaterial.sectionId}
-                {activeMaterial.pageCount ? ` · ${activeMaterial.pageCount} ${t('পৃষ্ঠা', 'pages')}` : ''}
-              </p>
-              <h2 className="text-sm sm:text-base font-black text-[#102A43] dark:text-white truncate">
-                {language === 'bn' ? activeMaterial.titleBn : activeMaterial.titleEn || activeMaterial.titleBn}
-              </h2>
-            </div>
-          </div>
-
+      <div className="min-w-0 space-y-4">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             {tocItems.length > 0 && (
               <button
@@ -408,12 +384,12 @@ export const StudyMaterialsView: React.FC = () => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-5 items-start">
+        <div className="space-y-4">
           {tocItems.length > 0 && (
             <aside
-              className={`lg:col-span-1 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 ${
-                tocOpen ? 'block' : 'hidden lg:block'
-              } lg:sticky lg:top-36 max-h-[70vh] overflow-y-auto`}
+              className={`bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 ${
+                tocOpen ? 'block' : 'hidden'
+              } max-h-[70vh] overflow-y-auto`}
             >
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-black uppercase tracking-wider text-[#102A43] dark:text-[#D4AF37]">
@@ -422,7 +398,7 @@ export const StudyMaterialsView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setTocOpen(false)}
-                  className="lg:hidden p-1 text-slate-400 cursor-pointer"
+                  className="p-1 text-slate-400 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -446,7 +422,7 @@ export const StudyMaterialsView: React.FC = () => {
             </aside>
           )}
 
-          <div className={tocItems.length > 0 ? 'lg:col-span-3 space-y-4' : 'lg:col-span-4 space-y-4'}>
+          <div className="min-w-0 space-y-4">
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 px-3.5 py-2.5 flex items-center gap-2.5">
               <Search className="w-4 h-4 text-slate-400 shrink-0" />
               <input
@@ -468,7 +444,7 @@ export const StudyMaterialsView: React.FC = () => {
             </div>
 
             <article
-              className={`rounded-2xl border p-6 sm:p-10 transition-colors ${readerThemeClasses}`}
+              className={`rounded-2xl border p-3 sm:p-6 break-words transition-colors ${readerThemeClasses}`}
               style={{ fontSize: `${readerFontPx}px` }}
             >
               <header className="border-b border-slate-200/60 dark:border-slate-800 pb-5 mb-6 space-y-2">
@@ -488,7 +464,9 @@ export const StudyMaterialsView: React.FC = () => {
                 )}
               </header>
 
-              {visibleBlocks.length === 0 ? (
+              {!(activeMaterial.blocks || []).length && activeMaterial.plainText && (!needle || activeMaterial.plainText.toLowerCase().includes(needle)) ? (
+                <p className="whitespace-pre-wrap leading-relaxed">{activeMaterial.plainText}</p>
+              ) : visibleBlocks.length === 0 ? (
                 <p className="text-sm opacity-70 py-8 text-center">
                   {t('অনুসন্ধানের সাথে মিলে এমন কোনো অংশ পাওয়া যায়নি।', 'No matching passages found in this document.')}
                 </p>
@@ -536,44 +514,11 @@ export const StudyMaterialsView: React.FC = () => {
               )}
             </article>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-              <button
-                type="button"
-                disabled={!prevMat}
-                onClick={() => prevMat && handleOpenReader(prevMat)}
-                className="px-4 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold text-[#102A43] dark:text-slate-100 disabled:opacity-40 flex items-center gap-1.5 cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4" />
-                <span className="truncate max-w-[180px]">
-                  {prevMat
-                    ? language === 'bn'
-                      ? prevMat.titleBn
-                      : prevMat.titleEn || prevMat.titleBn
-                    : t('পূর্ববর্তী পাঠ্য নেই', 'No Previous Material')}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                disabled={!nextMat}
-                onClick={() => nextMat && handleOpenReader(nextMat)}
-                className="px-4 py-2.5 rounded-xl bg-[#102A43] text-[#D4AF37] border border-[#D4AF37] text-xs font-bold disabled:opacity-40 flex items-center gap-1.5 cursor-pointer"
-              >
-                <span className="truncate max-w-[180px]">
-                  {nextMat
-                    ? language === 'bn'
-                      ? nextMat.titleBn
-                      : nextMat.titleEn || nextMat.titleBn
-                    : t('পরবর্তী পাঠ্য নেই', 'No Next Material')}
-                </span>
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
           </div>
         </div>
       </div>
     );
-  }
+  };
 
   return (
     <div className="max-w-7xl mx-auto space-y-6 pb-16">
@@ -647,7 +592,10 @@ export const StudyMaterialsView: React.FC = () => {
         problemItems={problemItems}
         progressMap={progressMap}
         loading={loading}
+        activeMaterialId={activeMaterialId}
         onOpenMaterialReader={handleOpenReader}
+        onCloseMaterialReader={() => setActiveMaterialId(null)}
+        renderMaterialReader={renderMaterialReader}
         onOpenWrittenMode={() => setActiveScreen('written_mode')}
         onOpenDraftingView={() => setActiveScreen('drafting')}
         onOpenProblemSolutionView={() => setActiveScreen('problem_solution')}

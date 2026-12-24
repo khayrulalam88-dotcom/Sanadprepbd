@@ -536,6 +536,17 @@ describe('Sanad Prep BD — Owner Admin Complimentary Package Access', async () 
       createdAt: new Date(virtualNowMs - 10 * 86400_000).toISOString()
     });
 
+    const newestStudentUid = 'stu_comp_target_2';
+    fsStub.setDoc('users', newestStudentUid, {
+      uid: newestStudentUid,
+      name: 'নতুন শিক্ষার্থী',
+      email: 'newest.comp@example.com',
+      phone: '01755552222',
+      role: 'student',
+      subscriptionStatus: 'free',
+      createdAt: new Date(virtualNowMs - 1 * 86400_000).toISOString()
+    });
+
     const handler = createWorkerHandler({
       jwksFetcher: async () => ({ keys: [keyPair.jwk], maxAgeSeconds: 300 }),
       fetchImpl: fsStub.fetchImpl,
@@ -546,6 +557,9 @@ describe('Sanad Prep BD — Owner Admin Complimentary Package Access', async () 
       DB: db,
       FIREBASE_PROJECT_ID: EXPECTED_FIREBASE_PROJECT_ID,
       FIREBASE_DATABASE_ID: EXPECTED_FIREBASE_DATABASE_ID,
+      FIREBASE_AUTH: {
+        fetch: async () => new Response('{}', { status: 403 })
+      } as NonNullable<WorkerEnv['FIREBASE_AUTH']>,
       ENVIRONMENT: 'production'
     };
 
@@ -592,9 +606,39 @@ describe('Sanad Prep BD — Owner Admin Complimentary Package Access', async () 
       }),
       env
     );
-    assert.equal(searchRes.status, 200);
+    assert.equal(searchRes.status, 200, await searchRes.clone().text());
     const searchData = (await searchRes.json()) as { students: Array<{ uid: string; email: string }> };
     assert.ok(searchData.students.some(s => s.uid === studentUid));
+
+    const allSearchRes = await handler(
+      new Request('https://sanadprepbd.com/api/admin/students/search', {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${ownerToken}` }
+      }),
+      env
+    );
+
+    assert.equal(allSearchRes.status, 200);
+    const allSearchData = (await allSearchRes.json()) as {
+      students: Array<{ uid: string; registeredAt: string | null; emailVerified: boolean | null }>;
+      authDirectoryPartial: boolean;
+    };
+    assert.equal(allSearchData.authDirectoryPartial, true);
+    assert.equal(allSearchData.students.find(s => s.uid === studentUid)?.emailVerified, null);
+
+    const oldStudentIndex = allSearchData.students.findIndex(
+      s => s.uid === studentUid
+    );
+    const newestStudentIndex = allSearchData.students.findIndex(
+      s => s.uid === newestStudentUid
+    );
+
+    assert.ok(oldStudentIndex >= 0, 'Existing Firestore student should be listed');
+    assert.ok(newestStudentIndex >= 0, 'Newest Firestore student should be listed');
+    assert.ok(
+      newestStudentIndex < oldStudentIndex,
+      'Newest registered student should appear first'
+    );
 
     // Cannot grant complimentary access to Owner Admin self
     const selfGrantRes = await handler(

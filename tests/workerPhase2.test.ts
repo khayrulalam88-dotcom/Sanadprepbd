@@ -563,7 +563,8 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & 
     const examsRes = await handler(new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/exams'), env);
     assert.equal(examsRes.status, 200);
     const examsJson = (await examsRes.json()) as { exams: Array<{ id: string }> };
-    assert.equal(examsJson.exams.length, 2);
+    assert.equal(examsJson.exams.length, 1);
+    assert.equal(examsJson.exams[0].id, 'exam_model_test_02');
   });
 
   test('2. Authorized vs unauthorized access & named DB validation', async () => {
