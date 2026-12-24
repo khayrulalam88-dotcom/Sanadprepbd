@@ -9,6 +9,7 @@ import type {
 } from '../src/types/index.ts';
 import { getQuestionsForExam } from '../src/utils/modelTestGenerator.ts';
 import { calculateExamScore } from '../src/utils/scoring.ts';
+import { mergeLockedExamAnswers } from '../src/lib/lockedExamAnswers.ts';
 import { toPublicLeaderboardEntry } from '../src/utils/leaderboardProjection.ts';
 import {
   getPackageAccessDenialMessage,
@@ -381,8 +382,11 @@ export async function handleExamsAndResultsRoutes(
       studentTrialStatus = access.accessLevel === 'free'
         ? await getTrialModelTestStatusD1(db, authUser.uid, userClient)
         : null;
-      const launchCheck = hasExamLaunchAccess(access, exam, studentTrialStatus);
+      const launchCheck = hasExamLaunchAccess(access, exam, studentTrialStatus, nowMs);
       if (!launchCheck.allowed) {
+        if (launchCheck.reason === 'EXAM_INACTIVE') {
+          throw new WorkerHttpError(403, 'EXAM_INACTIVE', 'এই পরীক্ষাটি এখনো অ্যাডমিন কর্তৃক চালু করা হয়নি।');
+        }
         if (launchCheck.reason === 'SUBJECT_LOCKED_IN_FREE_TOUR' && exam.subjectId) {
           throw new WorkerHttpError(
             403,
@@ -747,7 +751,7 @@ export async function handleExamsAndResultsRoutes(
 
     const updatedAttempt: StoredExamAttempt = {
       ...attemptDoc,
-      ...(cleanedAnswers !== undefined ? { answers: cleanedAnswers } : {}),
+      ...(cleanedAnswers !== undefined ? { answers: mergeLockedExamAnswers(attemptDoc.answers, cleanedAnswers) } : {}),
       ...(cleanedFlagged !== undefined ? { flaggedQuestionIds: cleanedFlagged } : {}),
       ...(cleanedIndex !== undefined ? { currentQuestionIndex: cleanedIndex } : {}),
       lastSavedAt: nowIso
@@ -917,23 +921,12 @@ export async function handleExamsAndResultsRoutes(
     }
 
     const validQIdSet = new Set(authoritativeQuestions.map(q => q.id));
-    const rawAnswersSource: Record<string, unknown> =
-      clientAnswers && typeof clientAnswers === 'object' && !Array.isArray(clientAnswers)
-        ? (clientAnswers as Record<string, unknown>)
-        : rawAttempt.answers || {};
-
-    const sanitizedAnswers: Record<string, number> = {};
-    for (const [qId, optVal] of Object.entries(rawAnswersSource)) {
-      if (
-        validQIdSet.has(qId) &&
-        typeof optVal === 'number' &&
-        Number.isInteger(optVal) &&
-        optVal >= 0 &&
-        optVal <= 3
-      ) {
-        sanitizedAnswers[qId] = optVal;
-      }
+    // Refresh autosaved choices after question loading so stale client payloads cannot overwrite them.
+    const latestAttempt = await getExamAttemptD1(db, attemptId);
+    if (!latestAttempt || latestAttempt.status !== 'in_progress') {
+      throw new WorkerHttpError(400, 'ALREADY_SUBMITTED', 'Attempt has already been submitted.');
     }
+    const sanitizedAnswers = mergeLockedExamAnswers(latestAttempt.answers, clientAnswers, validQIdSet);
 
     const positiveRatio = exam.positiveMarkRatio ?? 1.0;
     const negativeRatio = exam.negativeMarkRatio ?? 0.25;

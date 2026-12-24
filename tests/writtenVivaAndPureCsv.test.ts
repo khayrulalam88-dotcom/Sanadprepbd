@@ -1072,6 +1072,27 @@ describe('Sanad Prep BD — Written Mode, Read-Only Viva Mode, Pure CSV & Isolat
       firebase: { sign_in_provider: 'google.com' }
     });
 
+    const readerUid = 'student_material_access_fixture';
+    fsStub.setDoc('users', readerUid, { uid: readerUid, email: 'reader@example.com', name: 'Reader', role: 'student' });
+    const readerToken = await issueToken({ sub: readerUid, email: 'reader@example.com' });
+    const readerSessionRes = await handler(new Request('https://sanadprepbd.com/api/auth/session', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${readerToken}` }
+    }), env);
+    assert.equal(readerSessionRes.status, 200);
+    const { sessionId: readerSessionId } = (await readerSessionRes.json()) as { sessionId: string };
+    const readerHeaders = { Authorization: `Bearer ${readerToken}`, 'X-Session-Id': readerSessionId };
+
+    // Registered and active sessions are mandatory for all protected reading endpoints.
+    for (const path of ['/api/materials', '/api/drafting', '/api/problem-solutions']) {
+      assert.equal((await handler(new Request('https://sanadprepbd.com' + path), env)).status, 401);
+      assert.equal((await handler(new Request('https://sanadprepbd.com' + path, {
+        headers: { Authorization: `Bearer ${readerToken}` }
+      }), env)).status, 401);
+      const denied = await handler(new Request('https://sanadprepbd.com' + path + '?subjectId=sub_crpc', { headers: readerHeaders }), env);
+      assert.equal(denied.status, 403);
+    }
+
     // Create 1 item of each of the 5 study/written/viva entities
     await handler(
       new Request('https://sanadprepbd.com/api/admin/materials', {
@@ -1184,8 +1205,8 @@ describe('Sanad Prep BD — Written Mode, Read-Only Viva Mode, Pure CSV & Isolat
     assert.equal(trashBody.auditLogs.filter(a => a.action === 'SOFT_DELETE').length, 5);
     assert.equal(trashBody.auditLogs[0].reason, 'Duplicate study batch cleanup');
 
-    // Public endpoints exclude all 5 soft-deleted items
-    const pubMats = (await (await handler(new Request('https://sanadprepbd.com/api/materials'), env)).json()) as {
+    // Authenticated endpoints exclude all 5 soft-deleted items
+    const pubMats = (await (await handler(new Request('https://sanadprepbd.com/api/materials', { headers: readerHeaders }), env)).json()) as {
       materials: unknown[];
     };
     assert.equal(pubMats.materials.length, 0);
@@ -1206,10 +1227,12 @@ describe('Sanad Prep BD — Written Mode, Read-Only Viva Mode, Pure CSV & Isolat
       env
     );
     assert.equal(restoreRes.status, 200);
-    const pubMatsAfter = (await (await handler(new Request('https://sanadprepbd.com/api/materials'), env)).json()) as {
+    const pubMatsAfter = (await (await handler(new Request('https://sanadprepbd.com/api/materials', { headers: readerHeaders }), env)).json()) as {
       materials: Array<{ id: string }>;
     };
     assert.deepEqual(pubMatsAfter.materials.map(m => m.id), ['mat_trash_1']);
+    assert.equal((await handler(new Request('https://sanadprepbd.com/api/materials/mat_trash_1'), env)).status, 401);
+    assert.equal((await handler(new Request('https://sanadprepbd.com/api/materials/mat_trash_1', { headers: readerHeaders }), env)).status, 200);
 
     // Bulk permanent delete remaining 3
     const purgeRes = await handler(

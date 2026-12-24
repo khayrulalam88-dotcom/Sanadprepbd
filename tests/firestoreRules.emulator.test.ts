@@ -417,6 +417,20 @@ describe(
         403
       );
     });
+    test('Protected study content is readable only via the authorized API or Owner', async () => {
+      for (const collection of ['studyMaterials', 'draftingItems', 'problemSolutions']) {
+        const id = 'protected_content_fixture';
+        await seedWithAdmin(collection, id, {
+          published: { booleanValue: true },
+          approvedByAdmin: { booleanValue: true },
+          subjectId: { stringValue: 'sub_crpc' }
+        });
+        assert.equal((await fsRequest('GET', `/${collection}/${id}`)).status, 403);
+        assert.equal((await fsRequest('GET', `/${collection}/${id}`, studentAToken)).status, 403);
+        assert.equal((await fsRequest('GET', `/${collection}/${id}`, ownerToken)).status, 200);
+      }
+    });
+
     test('Legacy Verification collections remain inaccessible to anonymous users, students, and Owner Admin', async () => {
       const legacyCollections = [
         'verificationConfigs',

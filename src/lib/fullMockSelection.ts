@@ -1,4 +1,5 @@
-import { DESIGNATED_MODEL_TEST_IDS, type Exam } from '../types';
+import { DESIGNATED_MODEL_TEST_IDS, type Exam } from '../types/index.ts';
+import { isExamScheduleOpen } from './examAvailability.ts';
 
 export type FullMockSelectionReason =
   | 'SUBSCRIPTION_REQUIRED'
@@ -79,12 +80,7 @@ export function isGenuineActiveFullMock(exam: Exam, nowMs: number = Date.now()):
   if (exam.published === false) return false;
   if (exam.isActive !== true) return false;
 
-  const scheduledDate = typeof exam.scheduledDate === 'string' ? exam.scheduledDate.trim() : '';
-  if (scheduledDate) {
-    const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(scheduledDate);
-    const scheduledMs = Date.parse(dateOnly ? `${scheduledDate}T12:00:00+06:00` : scheduledDate);
-    if (!Number.isFinite(scheduledMs) || scheduledMs > nowMs) return false;
-  }
+  if (!isExamScheduleOpen(exam.scheduledDate, nowMs)) return false;
 
   const pendingConversion =
     (exam as Exam & { conversionState?: { status?: string } }).conversionState?.status === 'pending';

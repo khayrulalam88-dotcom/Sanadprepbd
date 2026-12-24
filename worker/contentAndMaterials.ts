@@ -51,12 +51,12 @@ import {
 import {
   listSyllabusCompletionsByUserD1,
   resolveUserPackageAccessKeyless,
-  upsertSyllabusCompletionD1
+  upsertSyllabusCompletionD1,
+  validateAndTouchSessionD1
 } from './d1Store.ts';
 import {
   assertOwnerAdmin,
   authenticateFirebaseRequest,
-  extractBearerToken,
   isOwnerUser,
   type JwksFetcher
 } from './firebaseAuth.ts';
@@ -98,33 +98,30 @@ export interface ContentWorkerResult {
   headers?: Record<string, string>;
 }
 
-async function resolveOptionalContentAccess(
+// Fail closed: only a verified Owner can bypass student package restrictions.
+async function resolveRequiredContentAccess(
   ctx: ContentWorkerContext
 ): Promise<PackageAccessProfile | null> {
-  if (!extractBearerToken(ctx.request)) return null;
   const db = ctx.env.DB;
-  if (!db) return null;
-  try {
-    const authUser = await authenticateFirebaseRequest(ctx.request, {
-      projectId: ctx.projectId,
-      environment: ctx.env.ENVIRONMENT,
-      jwksFetcher: ctx.jwksFetcher,
-      tokenVerifier: ctx.tokenVerifier,
-      nowMs: ctx.nowMs
-    });
-    if (isOwnerUser(authUser, ctx.env)) return null;
-    const userClient = ctx.firestoreClient.withToken(authUser.idToken);
-    const { access } = await resolveUserPackageAccessKeyless(
-      db,
-      userClient,
-      authUser,
-      ctx.env,
-      ctx.nowMs
-    );
-    return access;
-  } catch {
-    return null;
-  }
+  if (!db) throw new WorkerHttpError(503, 'DATABASE_UNAVAILABLE', 'Student content is temporarily unavailable.');
+  const authUser = await authenticateFirebaseRequest(ctx.request, {
+    projectId: ctx.projectId,
+    environment: ctx.env.ENVIRONMENT,
+    jwksFetcher: ctx.jwksFetcher,
+    tokenVerifier: ctx.tokenVerifier,
+    nowMs: ctx.nowMs
+  });
+  await validateAndTouchSessionD1(db, {
+    sessionId: ctx.request.headers.get('x-session-id') || '',
+    uid: authUser.uid,
+    nowIso: new Date(ctx.nowMs).toISOString()
+  });
+  if (isOwnerUser(authUser, ctx.env)) return null;
+  const userClient = ctx.firestoreClient.withToken(authUser.idToken);
+  const { access } = await resolveUserPackageAccessKeyless(
+    db, userClient, authUser, ctx.env, ctx.nowMs
+  );
+  return access;
 }
 
 function stableHashId(prefix: string, raw: string, nowMs: number): string {
@@ -906,7 +903,7 @@ export async function handleContentAndMaterialsRoutes(
       return { status: 400, payload: { error: 'INVALID_CATEGORY', message: 'Invalid contentCategory.' } };
     }
 
-    const optionalAccess = await resolveOptionalContentAccess(ctx);
+    const optionalAccess = await resolveRequiredContentAccess(ctx);
     const targetSub =
       subjectId && subjectId !== 'all'
         ? subjectId
@@ -1024,12 +1021,12 @@ export async function handleContentAndMaterialsRoutes(
     const materialId = decodeURIComponent(parts[0] || '');
 
     if (parts.length === 1 && method === 'GET') {
+      const optionalAccess = await resolveRequiredContentAccess(ctx);
       const mats = await listMaterialsD1(db);
       const item = mats.find(m => m.id === materialId && !m.isDeleted && m.published && m.approvedByAdmin);
       if (!item) {
         return { status: 404, payload: { error: 'MATERIAL_NOT_FOUND', message: 'Study material not found.' } };
       }
-      const optionalAccess = await resolveOptionalContentAccess(ctx);
       if (optionalAccess?.accessLevel === 'free') {
         const effSub = resolveEffectiveSubjectAndCategory(item).subjectId;
         if (!isSubjectAccessible(optionalAccess, effSub)) {
@@ -1133,7 +1130,7 @@ export async function handleContentAndMaterialsRoutes(
     const category = (url.searchParams.get('category') || '').trim();
     const subjectId = (url.searchParams.get('subjectId') || '').trim();
     const search = (url.searchParams.get('search') || '').trim().toLowerCase();
-    const optionalAccess = await resolveOptionalContentAccess(ctx);
+    const optionalAccess = await resolveRequiredContentAccess(ctx);
     if (optionalAccess?.accessLevel === 'free' && subjectId && subjectId !== 'all' && !isSubjectAccessible(optionalAccess, subjectId)) {
       return {
         status: 403,
@@ -1165,7 +1162,7 @@ export async function handleContentAndMaterialsRoutes(
   if (pathname === '/api/problem-solutions' && method === 'GET') {
     const related = (url.searchParams.get('relatedSubjectId') || url.searchParams.get('subjectId') || '').trim();
     const search = (url.searchParams.get('search') || '').trim().toLowerCase();
-    const optionalAccess = await resolveOptionalContentAccess(ctx);
+    const optionalAccess = await resolveRequiredContentAccess(ctx);
     if (optionalAccess?.accessLevel === 'free' && related && related !== 'all' && !isSubjectAccessible(optionalAccess, related)) {
       return {
         status: 403,

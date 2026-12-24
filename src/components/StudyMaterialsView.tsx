@@ -1,9 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bookmark,
   BookmarkCheck,
-  CheckCircle2,
   List,
   Minus,
   PenTool,
@@ -84,8 +83,11 @@ export const StudyMaterialsView: React.FC = () => {
   const [readerSearch, setReaderSearch] = useState<string>('');
   const [tocOpen, setTocOpen] = useState<boolean>(false);
   const [bookmarkBusy, setBookmarkBusy] = useState<boolean>(false);
+  const contentRequestRef = useRef(0);
+  const [pendingJumpBlockId, setPendingJumpBlockId] = useState<string | null>(null);
 
   const loadCategoryContent = useCallback(async () => {
+    const requestId = ++contentRequestRef.current;
     setLoading(true);
     setActiveMaterialId(null);
     setErrorMsg(null);
@@ -105,6 +107,7 @@ export const StudyMaterialsView: React.FC = () => {
         topicId: selectedTopicId || undefined,
         search: needle
       });
+      if (requestId !== contentRequestRef.current) return;
       if (!res.ok || !res.data) {
         setErrorMsg(res.message || t('পাঠ্যসামগ্রী লোড করা যায়নি।', 'Failed to load study materials.'));
         setLoading(false);
@@ -123,6 +126,7 @@ export const StudyMaterialsView: React.FC = () => {
         contentCategory: 'question_answer',
         search: needle
       });
+      if (requestId !== contentRequestRef.current) return;
       if (!res.ok || !res.data) {
         setErrorMsg(res.message || t('প্রশ্ন-উত্তর লোড করা যায়নি।', 'Failed to load Q&A items.'));
         setLoading(false);
@@ -135,6 +139,7 @@ export const StudyMaterialsView: React.FC = () => {
 
     if (selectedCategory === 'drafting') {
       const res = await apiFetchDraftingItems('all', needle, selectedSubjectId);
+      if (requestId !== contentRequestRef.current) return;
       if (!res.ok || !res.data) {
         setErrorMsg(res.message || t('ড্রাফটিং লোড করা যায়নি।', 'Failed to load drafting templates.'));
         setLoading(false);
@@ -146,6 +151,7 @@ export const StudyMaterialsView: React.FC = () => {
     }
 
     const res = await apiFetchProblemSolutions('all', needle, selectedSubjectId);
+    if (requestId !== contentRequestRef.current) return;
     if (!res.ok || !res.data) {
       setErrorMsg(res.message || t('প্রবলেম সল্যুশন লোড করা যায়নি।', 'Failed to load problem solutions.'));
       setLoading(false);
@@ -157,6 +163,7 @@ export const StudyMaterialsView: React.FC = () => {
 
   useEffect(() => {
     void loadCategoryContent();
+    return () => { contentRequestRef.current += 1; };
   }, [loadCategoryContent]);
 
   useEffect(() => {
@@ -200,13 +207,15 @@ export const StudyMaterialsView: React.FC = () => {
   const handleOpenReader = (mat: StudyMaterial) => {
     setActiveMaterialId(mat.id);
     setReaderSearch('');
+    setPendingJumpBlockId(null);
     setTocOpen(false);
     if (isLoggedIn) {
       const existing = progressMap[mat.id];
-      const nextPct = existing ? Math.max(existing.progressPercentage, 15) : 15;
+      if (existing && existing.progressPercentage >= 15) return;
+      const nextPct = 15;
       void apiSaveMaterialProgress(
         mat.id,
-        mat.blocks?.[0]?.id,
+        existing?.lastBlockId || mat.blocks?.[0]?.id,
         nextPct,
         existing?.completed || false
       ).then(res => {
@@ -240,37 +249,32 @@ export const StudyMaterialsView: React.FC = () => {
     }
   };
 
-  const handleMarkCompleted = async (materialId: string) => {
-    if (!isLoggedIn) {
-      openAuthModal('signin');
-      return;
-    }
-    const lastBlock = activeMaterial?.blocks?.[activeMaterial.blocks.length - 1]?.id;
-    const res = await apiSaveMaterialProgress(materialId, lastBlock, 100, true);
-    if (res.ok && res.data?.progress) {
-      setProgressMap(prev => ({ ...prev, [materialId]: res.data!.progress }));
-    }
-  };
-
   const handleJumpToBlock = (blockId: string) => {
     setTocOpen(false);
-    const el = document.getElementById(`mat-block-${blockId}`);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
+    // A TOC destination may be hidden by the current in-document search.
+    setReaderSearch('');
+    setPendingJumpBlockId(blockId);
     if (isLoggedIn && activeMaterial) {
       const idx = activeMaterial.blocks.findIndex(b => b.id === blockId);
       const pct =
         idx >= 0 && activeMaterial.blocks.length > 0
           ? Math.min(100, Math.round(((idx + 1) / activeMaterial.blocks.length) * 100))
           : 50;
-      void apiSaveMaterialProgress(activeMaterial.id, blockId, pct, pct >= 100).then(res => {
+      const existing = progressMap[activeMaterial.id];
+      const nextPct = Math.max(existing?.progressPercentage || 0, pct);
+      void apiSaveMaterialProgress(activeMaterial.id, blockId, nextPct, existing?.completed || nextPct >= 100).then(res => {
         if (res.ok && res.data?.progress) {
           setProgressMap(prev => ({ ...prev, [activeMaterial.id]: res.data!.progress }));
         }
       });
     }
   };
+
+  useEffect(() => {
+    if (!pendingJumpBlockId) return;
+    document.getElementById(`mat-block-${pendingJumpBlockId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setPendingJumpBlockId(null);
+  }, [pendingJumpBlockId, readerSearch]);
 
   // Render the existing full reader inside the expanded material row.
   const renderMaterialReader = () => {
@@ -296,13 +300,14 @@ export const StudyMaterialsView: React.FC = () => {
       : activeMaterial.blocks || [];
 
     return (
-      <div className="min-w-0 space-y-4">
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="min-w-0 space-y-2 sm:space-y-4">
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-2 sm:p-3">
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             {tocItems.length > 0 && (
               <button
                 type="button"
                 onClick={() => setTocOpen(v => !v)}
+                aria-expanded={tocOpen}
                 className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1 cursor-pointer"
               >
                 <List className="w-3.5 h-3.5" />
@@ -315,7 +320,7 @@ export const StudyMaterialsView: React.FC = () => {
                 type="button"
                 onClick={() => setReaderFontPx(px => Math.max(13, px - 2))}
                 className="px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer"
-                aria-label="Decrease font size"
+                aria-label={t('ফন্ট ছোট করুন', 'Decrease font size')}
               >
                 <Minus className="w-3.5 h-3.5" />
               </button>
@@ -326,7 +331,7 @@ export const StudyMaterialsView: React.FC = () => {
                 type="button"
                 onClick={() => setReaderFontPx(px => Math.min(24, px + 2))}
                 className="px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer"
-                aria-label="Increase font size"
+                aria-label={t('ফন্ট বড় করুন', 'Increase font size')}
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>
@@ -338,6 +343,7 @@ export const StudyMaterialsView: React.FC = () => {
                   key={mode}
                   type="button"
                   onClick={() => setReaderContrast(mode)}
+                  aria-pressed={readerContrast === mode}
                   className={`px-2 py-1 rounded-lg transition cursor-pointer ${
                     readerContrast === mode
                       ? 'bg-[#102A43] text-[#D4AF37]'
@@ -357,6 +363,8 @@ export const StudyMaterialsView: React.FC = () => {
               type="button"
               disabled={bookmarkBusy}
               onClick={() => void handleToggleBookmark(activeMaterial.id)}
+              aria-pressed={isBookmarked}
+              aria-label={isBookmarked ? t('বুকমার্ক সরান', 'Remove bookmark') : t('বুকমার্ক করুন', 'Bookmark')}
               className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1 cursor-pointer transition ${
                 isBookmarked
                   ? 'bg-amber-50 dark:bg-amber-950/50 border-[#D4AF37] text-[#102A43] dark:text-[#D4AF37]'
@@ -369,18 +377,7 @@ export const StudyMaterialsView: React.FC = () => {
               </span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => void handleMarkCompleted(activeMaterial.id)}
-              className={`px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer ${
-                prog?.completed
-                  ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700'
-                  : 'bg-[#102A43] text-[#D4AF37] border border-[#D4AF37]'
-              }`}
-            >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>{prog?.completed ? t('পঠিত সম্পন্ন', 'Completed') : t('সম্পন্ন চিহ্নিত করুন', 'Complete')}</span>
-            </button>
+
           </div>
         </div>
 
@@ -398,6 +395,7 @@ export const StudyMaterialsView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setTocOpen(false)}
+                  aria-label={t('সূচিপত্র বন্ধ করুন', 'Close table of contents')}
                   className="p-1 text-slate-400 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
@@ -447,14 +445,11 @@ export const StudyMaterialsView: React.FC = () => {
               className={`rounded-2xl border p-3 sm:p-6 break-words transition-colors ${readerThemeClasses}`}
               style={{ fontSize: `${readerFontPx}px` }}
             >
-              <header className="border-b border-slate-200/60 dark:border-slate-800 pb-5 mb-6 space-y-2">
+              <header className="border-b border-slate-200/60 dark:border-slate-800 pb-2 mb-3 sm:pb-3 sm:mb-4 space-y-1">
                 <p className="text-xs font-bold opacity-75 tabular-nums">
                   {sec ? (language === 'bn' ? sec.nameBn : sec.nameEn) : ''}
                   {prog ? ` · ${prog.progressPercentage}% ${t('পঠিত', 'read')}` : ''}
                 </p>
-                <h1 className="text-xl sm:text-2xl font-black leading-snug">
-                  {language === 'bn' ? activeMaterial.titleBn : activeMaterial.titleEn || activeMaterial.titleBn}
-                </h1>
                 {(activeMaterial.summaryBn || activeMaterial.summaryEn) && (
                   <p className="text-sm opacity-80 leading-relaxed">
                     {language === 'bn'
@@ -477,7 +472,7 @@ export const StudyMaterialsView: React.FC = () => {
                     const showPageMarker = block.pageNumber !== prevPage;
 
                     return (
-                      <div key={block.id} id={`mat-block-${block.id}`}>
+                      <div key={block.id} id={`mat-block-${block.id}`} className="scroll-mt-4 md:scroll-mt-24">
                         {showPageMarker && (
                           <div className="mt-5 mb-2 pt-3 border-t border-dashed border-slate-300/60 dark:border-slate-700/60">
                             <span className="sanad-mat-page-badge">
@@ -521,7 +516,7 @@ export const StudyMaterialsView: React.FC = () => {
   };
 
   return (
-    <div className="max-w-7xl mx-auto space-y-6 pb-16">
+    <div className="max-w-7xl mx-auto space-y-4 sm:space-y-6 pb-16">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>

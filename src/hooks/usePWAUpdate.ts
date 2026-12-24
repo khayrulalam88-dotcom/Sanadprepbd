@@ -6,9 +6,9 @@ import {
   isSafeRefreshAllowedDuringExam
 } from '../lib/pwaHelpers';
 
-function getWaitingWorkerKey(reg: ServiceWorkerRegistration | null | undefined): string | null {
-  if (!reg?.waiting) return null;
-  return reg.waiting.scriptURL || 'waiting-worker';
+function getWaitingWorkerKey(reg: ServiceWorkerRegistration | null | undefined): ServiceWorker | null {
+  // The script URL stays /sw.js across deployments; the actual worker identity changes.
+  return reg?.waiting ?? null;
 }
 
 export function usePWAUpdate(activeAttemptStatus?: string | null) {
@@ -23,7 +23,7 @@ export function usePWAUpdate(activeAttemptStatus?: string | null) {
   const swActivatedRef = useRef(false);
   const userRequestedUpdateRef = useRef(false);
   const hadControllerAtMountRef = useRef(false);
-  const dismissedWaitingKeyRef = useRef<string | null>(null);
+  const dismissedWaitingKeyRef = useRef<ServiceWorker | 'pending-refresh' | null>(null);
   const fallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reloadRecoveryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const statusRef = useRef<string | null | undefined>(activeAttemptStatus);

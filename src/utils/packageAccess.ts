@@ -14,6 +14,7 @@ import {
   type TrialModelTestsConfig,
   type UserSubscription
 } from '../types/index.ts';
+import { isExamScheduleOpen } from '../lib/examAvailability.ts';
 
 export { MAX_TRIAL_MODEL_TESTS };
 
@@ -356,15 +357,16 @@ export interface ExamLaunchAccessCheck {
 
 export function hasExamLaunchAccess(
   access: Pick<PackageAccessProfile, 'hasActiveAccess' | 'isOwner' | 'isTrialAccess' | 'accessLevel' | 'fullMock'>,
-  exam: Pick<Exam, 'id' | 'type' | 'isActive' | 'published' | 'isDeleted' | 'subjectId'>,
+  exam: Pick<Exam, 'id' | 'type' | 'isActive' | 'published' | 'isDeleted' | 'subjectId' | 'scheduledDate'>,
   trialStatus?: Pick<
     TrialModelTestStatus,
     'selectedExamIds' | 'attemptsRemaining' | 'attemptedExamIds' | 'inProgressExamId'
-  > | null
+  > | null,
+  nowMs: number = Date.now()
 ): ExamLaunchAccessCheck {
   if (access.isOwner) return { allowed: true };
   if (!access.hasActiveAccess) return { allowed: false, reason: 'SUBSCRIPTION_REQUIRED' };
-  if (exam.isDeleted || exam.published === false || exam.isActive === false) {
+  if (exam.isDeleted || exam.published === false || exam.isActive === false || !isExamScheduleOpen(exam.scheduledDate, nowMs)) {
     return { allowed: false, reason: 'EXAM_INACTIVE' };
   }
 

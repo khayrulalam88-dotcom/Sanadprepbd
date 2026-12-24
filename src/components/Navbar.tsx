@@ -136,7 +136,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenPortalDrawer }) => {
 
 
   return (
-    <header className="sticky top-0 z-40 bg-[#F8FAFD] dark:bg-[#102A43] border-b border-[#D9E2EC] dark:border-[#243B53] shadow-sm transition-colors duration-200">
+    <header className={`${['study_materials', 'written_mode', 'viva_mode'].includes(activeScreen) ? 'relative md:sticky md:top-0' : 'sticky top-0'} z-40 bg-[#F8FAFD] dark:bg-[#102A43] border-b border-[#D9E2EC] dark:border-[#243B53] shadow-sm transition-colors duration-200`}>
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2 py-2.5 md:py-0 md:min-h-[4.5rem] md:flex-nowrap">
           {/* 1. Brand Logo + Mobile Portal Drawer Button */}

@@ -79,6 +79,7 @@ import {
   validatePyqAttemptPayload
 } from './src/utils/pyqAttemptValidation.ts';
 import { calculateExamScore } from './src/utils/scoring.ts';
+import { mergeLockedExamAnswers } from './src/lib/lockedExamAnswers.ts';
 import { getQuestionsForExam } from './src/utils/modelTestGenerator.ts';
 import { toPublicLeaderboardEntry } from './src/utils/leaderboardProjection.ts';
 import {
@@ -1052,6 +1053,9 @@ export function createSanadPrepApp(options?: {
           ]);
           const launchCheck = hasExamLaunchAccess(access, targetExam, trialStatus);
           if (!launchCheck.allowed) {
+            if (launchCheck.reason === 'EXAM_INACTIVE') {
+              return res.status(403).json({ error: 'EXAM_INACTIVE', message: 'এই পরীক্ষাটি এখনো অ্যাডমিন কর্তৃক চালু করা হয়নি।' });
+            }
             if (launchCheck.reason === 'SUBJECT_LOCKED_IN_FREE_TOUR') {
               return res.status(403).json({
                 error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
@@ -5708,6 +5712,9 @@ export function createSanadPrepApp(options?: {
         ]);
         const launchCheck = hasExamLaunchAccess(access, exam, trialStatus);
         if (!launchCheck.allowed) {
+          if (launchCheck.reason === 'EXAM_INACTIVE') {
+            return res.status(403).json({ error: 'EXAM_INACTIVE', message: 'এই পরীক্ষাটি এখনো অ্যাডমিন কর্তৃক চালু করা হয়নি।' });
+          }
           if (launchCheck.reason === 'SUBJECT_LOCKED_IN_FREE_TOUR') {
             return res.status(403).json({
               error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
@@ -6199,7 +6206,7 @@ export function createSanadPrepApp(options?: {
             throw new HttpError(400, 'ALREADY_SUBMITTED', 'Attempt has already been submitted.');
           }
           tx.update(attemptRef, {
-            ...(cleanedAnswers !== undefined ? { answers: cleanedAnswers } : {}),
+            ...(cleanedAnswers !== undefined ? { answers: mergeLockedExamAnswers(attempt.answers, cleanedAnswers) } : {}),
             ...(cleanedFlagged !== undefined ? { flaggedQuestionIds: cleanedFlagged } : {}),
             ...(cleanedIndex !== undefined ? { currentQuestionIndex: cleanedIndex } : {}),
             lastSavedAt
@@ -6223,7 +6230,7 @@ export function createSanadPrepApp(options?: {
         return res.status(400).json({ error: 'ALREADY_SUBMITTED' });
       }
 
-      if (cleanedAnswers !== undefined) attempt.answers = cleanedAnswers;
+      if (cleanedAnswers !== undefined) attempt.answers = mergeLockedExamAnswers(attempt.answers, cleanedAnswers);
       if (cleanedFlagged !== undefined) attempt.flaggedQuestionIds = cleanedFlagged;
       if (cleanedIndex !== undefined) attempt.currentQuestionIndex = cleanedIndex;
       attempt.lastSavedAt = lastSavedAt;
@@ -6250,14 +6257,7 @@ export function createSanadPrepApp(options?: {
         authoritativeQuestions: ServerQuestion[]
       ) => {
         const validQIdSet = new Set(authoritativeQuestions.map(q => q.id));
-        const rawAnswers: Record<string, unknown> =
-          answers && typeof answers === 'object' ? answers : attempt.answers || {};
-        const sanitizedAnswers: Record<string, number> = {};
-        for (const [qId, optVal] of Object.entries(rawAnswers)) {
-          if (validQIdSet.has(qId) && typeof optVal === 'number' && Number.isInteger(optVal) && optVal >= 0 && optVal <= 3) {
-            sanitizedAnswers[qId] = optVal;
-          }
-        }
+        const sanitizedAnswers = mergeLockedExamAnswers(attempt.answers, answers, validQIdSet);
 
         const scoreResult = calculateExamScore(sanitizedAnswers, authoritativeQuestions, {
           positiveMarkRatio: exam.positiveMarkRatio ?? 1.0,
