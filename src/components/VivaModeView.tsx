@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
+  ChevronDown,
+  ChevronUp,
   Eye,
   EyeOff,
   FolderTree,
@@ -85,10 +87,12 @@ export const VivaModeView: React.FC = () => {
 
   const toggleReveal = (id: string) => {
     setRevealedIds(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
+      if (prev.has(id)) {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      }
+      return new Set([id]);
     });
   };
 
@@ -206,8 +210,16 @@ export const VivaModeView: React.FC = () => {
             </div>
           </div>
 
-          <h2 className="text-base font-black text-[#102A43] dark:text-white leading-snug">
-            {language === 'bn' ? item.questionBn : item.questionEn || item.questionBn}
+          <h2>
+            <button
+              type="button"
+              onClick={() => toggleReveal(item.id)}
+              aria-expanded={isRevealed}
+              className="w-full flex items-start justify-between gap-3 text-left text-base font-black text-[#102A43] dark:text-white leading-snug cursor-pointer hover:text-[#0D9488] dark:hover:text-[#D4AF37]"
+            >
+              <span>{language === 'bn' ? item.questionBn : item.questionEn || item.questionBn}</span>
+              {isRevealed ? <ChevronUp className="w-5 h-5 shrink-0" /> : <ChevronDown className="w-5 h-5 shrink-0" />}
+            </button>
           </h2>
 
           {isRevealed && (
@@ -235,17 +247,8 @@ export const VivaModeView: React.FC = () => {
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
-          <button
-            type="button"
-            onClick={() => toggleReveal(item.id)}
-            className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#102A43] text-[#D4AF37] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-          >
-            {isRevealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-            <span>{isRevealed ? t('উত্তর লুকান', 'Hide Answer') : t('মডেল উত্তর দেখুন', 'Reveal Answer')}</span>
-          </button>
-
-          {item.relatedWrittenId && (
+        {isRevealed && item.relatedWrittenId && (
+          <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
             <button
               type="button"
               onClick={() => setActiveScreen('written_mode')}
@@ -254,8 +257,8 @@ export const VivaModeView: React.FC = () => {
               <BookOpen className="w-3.5 h-3.5 text-[#0D9488]" />
               <span>{t('লিখিত প্রশ্নে যান', 'Related Written')}</span>
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </article>
     );
   };

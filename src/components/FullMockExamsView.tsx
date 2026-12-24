@@ -6,6 +6,7 @@ import {
 import { hasExamLaunchAccess } from '../utils/packageAccess';
 import { getModelTestLiveStatusDisplay } from '../lib/dateTimeDhaka';
 import { QUESTIONS_PER_PAGE } from '../lib/questionPagination';
+import { TopPerformersLeaderboard } from './TopPerformersLeaderboard';
 import {
   ArrowLeft,
   Clock,
@@ -18,7 +19,8 @@ import {
   Sparkles,
   Calendar,
   Lock,
-  ShieldCheck
+  ArrowRight,
+  Trophy
 } from 'lucide-react';
 
 export const FullMockExamsView: React.FC = () => {
@@ -146,17 +148,6 @@ export const FullMockExamsView: React.FC = () => {
           </button>
         </div>
       )}
-
-      {/* Model Test Integrity Banner */}
-      <div className="rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-3 flex items-start gap-3 text-xs text-slate-600 dark:text-slate-300">
-        <ShieldCheck className="w-4 h-4 text-[#0D9488] dark:text-teal-400 shrink-0 mt-0.5" />
-        <span>
-          {t(
-            'সব Live Model Test দেখা যাবে। প্রতিটি শিক্ষার্থী যেকোনো ৩টি মডেল টেস্ট বিনামূল্যে বেছে নিতে পারবেন; এরপর পরবর্তী টেস্টের জন্য পেইড প্যাকেজ প্রয়োজন।',
-            'All Live Model Tests are visible. Every student may choose any 3 for free; a paid package is required for subsequent tests.'
-          )}
-        </span>
-      </div>
 
       {launchError && (
         <div
@@ -348,6 +339,24 @@ export const FullMockExamsView: React.FC = () => {
           })}
         </div>
       )}
+      {/* Top Merit Standings */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-base sm:text-lg font-black text-[#102A43] dark:text-white flex items-center gap-2">
+            <Trophy className="w-5 h-5 text-[#D4AF37]" />
+            <span>{t('শীর্ষ মেধা তালিকা (Top 5)', 'Top Merit Standings')}</span>
+          </h2>
+          <button
+            type="button"
+            onClick={() => setActiveScreen('leaderboard')}
+            className="text-xs font-bold text-[#102A43] dark:text-[#D4AF37] hover:underline inline-flex items-center gap-1 cursor-pointer"
+          >
+            <span>{t('সম্পূর্ণ মেধা তালিকা', 'Full Leaderboard')}</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+        <TopPerformersLeaderboard limitEntries={5} />
+      </section>
     </div>
   );
 };
