@@ -53,3 +53,37 @@ test('Viva question heading opens full read-only answer and examiner tips withou
   assert.equal(viva.includes('মডেল উত্তর দেখুন'), false);
   assert.equal(viva.includes('MediaRecorder'), false);
 });
+
+test('Subject practice and previous-year modules use equal prominent cards and independent entry routes', () => {
+  const hub = source('McqDashboardView');
+  assert.ok(hub.includes("tile.screen === 'subjects' || tile.screen === 'previous_year_practice'"));
+  assert.ok(hub.includes('sm:col-span-3 min-h-[148px]'));
+  assert.ok(hub.includes("startPreviousYearPractice('all')"));
+  assert.ok(hub.includes('setActiveScreen(tile.screen)'));
+});
+
+test('Subject dashboard retains real progress and all subject practice while excluding unrelated module navigation', () => {
+  const subjects = source('SubjectsView');
+  assert.ok(subjects.includes('overallPracticeProgress.uniqueAnswered'));
+  assert.ok(subjects.includes('getSubjectProgress(sub.id)'));
+  assert.ok(subjects.includes('subjects.map'));
+  assert.ok(subjects.includes('startSubjectPractice(sub.id)'));
+  assert.ok(subjects.includes("setActiveScreen('mcq_dashboard')"));
+  for (const redundant of ['startPreviousYearPractice', "setActiveScreen('tests')", "setActiveScreen('written_mode')", "setActiveScreen('viva_mode')", "setActiveScreen('study_materials')"]) {
+    assert.equal(subjects.includes(redundant), false);
+  }
+});
+
+test('Previous-year dashboard does not immediately load question sessions and preserves year filters and result history', () => {
+  const pyq = source('PreviousYearPracticeScreen');
+  assert.ok(pyq.includes('useState(false)'));
+  assert.ok(pyq.includes('const [sessionStarted, setSessionStarted]'));
+  assert.ok(pyq.includes('onClick={startSession}'));
+  assert.ok(pyq.includes('sessionStarted &&'));
+  assert.ok(pyq.includes('meta?.availableYears'));
+  assert.ok(pyq.includes('toggleYear(yr)'));
+  assert.ok(pyq.includes('apiSubmitPyqPracticeAttempt'));
+  assert.ok(pyq.includes('apiGetPyqPracticeHistory'));
+  assert.ok(pyq.includes("setActiveScreen('mcq_dashboard')"));
+  assert.equal(pyq.includes("canAccessPyq && activeTab === 'practice'"), false);
+});

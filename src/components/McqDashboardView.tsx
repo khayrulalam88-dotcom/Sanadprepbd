@@ -12,6 +12,7 @@ export const McqDashboardView: React.FC = () => {
     exams,
     examResults,
     setActiveScreen,
+    startPreviousYearPractice,
     activeSubscription,
     complimentaryAccess,
     trialModelTestStatus,
@@ -118,20 +119,12 @@ export const McqDashboardView: React.FC = () => {
       </div>
 
       {/* 5 Core MCQ Feature Modules */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+      <section className="grid grid-cols-1 sm:grid-cols-6 gap-3 sm:gap-4">
         {[
-          {
-            screen: 'tests' as const,
-            icon: ClipboardCheck,
-            bn: 'Model Test',
-            en: 'Model Test',
-            subBn: isFreeAccount ? `ফ্রি কোটা: ${freeRemaining}/${freeMax} বাকি` : '৬০ মিনিটের পূর্ণাঙ্গ পরীক্ষা',
-            subEn: isFreeAccount ? `${freeRemaining}/${freeMax} free remaining` : '60-min timed mock exams'
-          },
           {
             screen: 'subjects' as const,
             icon: Layers,
-            bn: 'Subject-wise Practice',
+            bn: 'বিষয়ভিত্তিক অনুশীলন',
             en: 'Subject-wise Practice',
             subBn: isFreeAccount ? 'CPC ও SRA ফ্রি · ৫টি পেইড' : '৭টি আইনে বিষয়ভিত্তিক অনুশীলন',
             subEn: isFreeAccount ? 'CPC & SRA free · 5 Paid' : 'All 7 core law acts'
@@ -139,10 +132,18 @@ export const McqDashboardView: React.FC = () => {
           {
             screen: 'previous_year_practice' as const,
             icon: BookOpen,
-            bn: 'Previous Year Questions',
+            bn: 'বিগত বছরের প্রশ্ন',
             en: 'Previous Year Questions',
-            subBn: `${practiceStats.pyqAttemptsCount} সেট অনুশীলিত`,
-            subEn: `${practiceStats.pyqAttemptsCount} sets practiced`
+            subBn: `সাল ও বিষয় অনুযায়ী প্রশ্ন · ${practiceStats.pyqAttemptsCount} সেট অনুশীলিত`,
+            subEn: `By year and subject · ${practiceStats.pyqAttemptsCount} sets practiced`
+          },
+          {
+            screen: 'tests' as const,
+            icon: ClipboardCheck,
+            bn: 'Model Test',
+            en: 'Model Test',
+            subBn: isFreeAccount ? `ফ্রি কোটা: ${freeRemaining}/${freeMax} বাকি` : '৬০ মিনিটের পূর্ণাঙ্গ পরীক্ষা',
+            subEn: isFreeAccount ? `${freeRemaining}/${freeMax} free remaining` : '60-min timed mock exams'
           },
           {
             screen: 'favourites' as const,
@@ -162,24 +163,30 @@ export const McqDashboardView: React.FC = () => {
           }
         ].map(tile => {
           const Icon = tile.icon;
+          const isPracticeModule = tile.screen === 'subjects' || tile.screen === 'previous_year_practice';
           return (
             <button
               key={tile.screen}
               type="button"
-              onClick={() => setActiveScreen(tile.screen)}
-              className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#102A43] dark:hover:border-[#D4AF37]/70 transition flex flex-col justify-between gap-3 text-left cursor-pointer min-w-0"
+              onClick={() => {
+                if (tile.screen === 'previous_year_practice') startPreviousYearPractice('all');
+                else setActiveScreen(tile.screen);
+              }}
+              className={`rounded-2xl border transition flex flex-col justify-between gap-3 text-left cursor-pointer min-w-0 ${isPracticeModule
+                ? 'sm:col-span-3 min-h-[148px] sm:min-h-[160px] p-4 sm:p-5 bg-gradient-to-br from-[#102A43] to-[#174E4A] border-[#305A5D] text-white shadow-sm hover:shadow-md hover:border-[#D4AF37]'
+                : 'sm:col-span-2 p-4 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-[#102A43] dark:hover:border-[#D4AF37]/70'}`}
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#102A43] dark:text-[#D4AF37] flex items-center justify-center shrink-0">
+                <div className={`rounded-xl flex items-center justify-center shrink-0 ${isPracticeModule ? 'w-11 h-11 bg-white/10 text-teal-200' : 'w-10 h-10 bg-slate-100 dark:bg-slate-800 text-[#102A43] dark:text-[#D4AF37]'}`}>
                   <Icon className="w-5 h-5" />
                 </div>
-                <ArrowRight className="w-4 h-4 text-slate-400" />
+                <ArrowRight className={`w-4 h-4 ${isPracticeModule ? 'text-[#D4AF37]' : 'text-slate-400'}`} />
               </div>
               <div className="min-w-0">
-                <h2 className="text-sm font-black text-[#102A43] dark:text-white leading-snug">
+                <h2 className={`font-black leading-snug ${isPracticeModule ? 'text-base sm:text-xl text-white' : 'text-sm text-[#102A43] dark:text-white'}`}>
                   {t(tile.bn, tile.en)}
                 </h2>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums truncate">
+                <p className={`mt-1 tabular-nums ${isPracticeModule ? 'text-xs sm:text-sm text-slate-200' : 'text-[11px] text-slate-500 dark:text-slate-400'}`}>
                   {t(tile.subBn, tile.subEn)}
                 </p>
               </div>

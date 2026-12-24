@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useApp, useBackDismissibleModal } from '../context/AppContext';
 import { getPackageAccessDenialMessage } from '../utils/packageAccess';
 import {
@@ -17,6 +17,7 @@ import type {
 } from '../types';
 import {
   ArrowLeft,
+  ArrowRight,
   BookOpen,
   Calendar,
   CheckCircle2,
@@ -56,6 +57,8 @@ export const PreviousYearPracticeScreen: React.FC = () => {
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<'practice' | 'history'>('practice');
+  const [sessionStarted, setSessionStarted] = useState(false);
+  const questionRequestId = useRef(0);
   const [meta, setMeta] = useState<PreviousYearPracticeMeta | null>(null);
   const [metaLoading, setMetaLoading] = useState<boolean>(true);
   const [metaError, setMetaError] = useState<string>('');
@@ -124,6 +127,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
         setHasMore(false);
         return;
       }
+      const requestId = ++questionRequestId.current;
       const offset = opts?.offset ?? 0;
       const append = opts?.append ?? false;
       setQuestionsLoading(true);
@@ -141,6 +145,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
         offset
       });
 
+      if (requestId !== questionRequestId.current) return;
       if (res.ok && res.data) {
         if (append) {
           setQuestions(prev => {
@@ -184,18 +189,36 @@ export const PreviousYearPracticeScreen: React.FC = () => {
   }, [loadMeta]);
 
   useEffect(() => {
-    if (isLoggedIn && canAccessPyq && activeTab === 'practice') {
-      void loadQuestions({ offset: 0, append: false });
-    }
-  }, [isLoggedIn, canAccessPyq, activeTab, loadQuestions]);
-
-  useEffect(() => {
     if (isLoggedIn && canAccessPyq && activeTab === 'history') {
       void loadHistory();
     }
   }, [isLoggedIn, canAccessPyq, activeTab, loadHistory]);
 
+  const resetToDashboard = () => {
+    if (submittingAttempt) return false;
+    if (!submittedAttempt && Object.keys(selectedAnswers).length > 0 &&
+      !window.confirm(t('জমা না দেওয়া উত্তরগুলো মুছে যাবে। নতুন অনুশীলন নির্বাচন করবেন?', 'Unsubmitted answers will be cleared. Choose a new practice session?'))) return false;
+    questionRequestId.current += 1;
+    setSessionStarted(false);
+    setQuestions([]);
+    setTotalMatching(0);
+    setHasMore(false);
+    setQuestionsLoading(false);
+    setQuestionsError('');
+    setSelectedAnswers({});
+    setSubmittedAttempt(null);
+    setSubmitError('');
+    return true;
+  };
+
+  const startSession = () => {
+    if (questionsLoading || submittingAttempt) return;
+    setSessionStarted(true);
+    void loadQuestions({ offset: 0, append: false });
+  };
+
   const toggleYear = (yr: number) => {
+    if (!resetToDashboard()) return;
     setYearMode('custom');
     setSelectedYears(prev => {
       if (prev.includes(yr)) {
@@ -318,10 +341,10 @@ export const PreviousYearPracticeScreen: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => setActiveScreen('subjects')}
+              onClick={() => setActiveScreen('mcq_dashboard')}
               className="min-h-[44px] px-5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs cursor-pointer"
             >
-              {t('বিষয়সমূহে ফিরে যান', 'Back to Subjects')}
+              {t('MCQ ড্যাশবোর্ডে ফিরে যান', 'Back to MCQ Hub')}
             </button>
           </div>
         </div>
@@ -361,10 +384,10 @@ export const PreviousYearPracticeScreen: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => setActiveScreen('subjects')}
+              onClick={() => setActiveScreen('mcq_dashboard')}
               className="min-h-[44px] px-5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs cursor-pointer"
             >
-              {t('বিষয়সমূহে ফিরে যান', 'Back to Subjects')}
+              {t('MCQ ড্যাশবোর্ডে ফিরে যান', 'Back to MCQ Hub')}
             </button>
           </div>
         </div>
@@ -373,84 +396,55 @@ export const PreviousYearPracticeScreen: React.FC = () => {
   }
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6 pb-16">
-      {/* Header Banner */}
-      <div className="bg-[#102A43] text-white rounded-3xl p-6 sm:p-8 border border-[#243B53] shadow-lg space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-2">
-            <button
-              type="button"
-              onClick={() => setActiveScreen('subjects')}
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#D4AF37] hover:underline cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>{t('বিষয়সমূহে ফিরে যান', 'Back to Subjects')}</span>
-            </button>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-full bg-[#D4AF37] text-[#102A43] text-[10px] font-black uppercase">
-                2012+ PYQ PRACTICE
-              </span>
-              <span className="text-xs text-slate-300">
-                {t('শুধুমাত্র প্রকাশিত বিগত বছরের প্রশ্ন সম্ভার', 'Published Previous Year Question Archive')}
-              </span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
-              {t('বিগত বছরের প্রশ্ন অনুশীলন', 'Previous Year Question Practice')}
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-300 max-w-2xl">
-              {t(
-                '২০১২ সাল থেকে সর্বশেষ বার কাউন্সিল পরীক্ষার প্রশ্নসমূহ বিষয়, একক বা একাধিক সাল এবং কঠিনতা অনুযায়ী অনুশীলন করুন।',
-                'Practice Bar Council enrollment exam questions from 2012 onward filtered by subject, single or multiple years, and difficulty.'
-              )}
-            </p>
+    <div className="max-w-7xl mx-auto space-y-4 sm:space-y-5 pb-16">
+      <header>
+        <button type="button" onClick={() => setActiveScreen('mcq_dashboard')}
+          className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-[#0D9488] mb-2 cursor-pointer">
+          <ArrowLeft className="w-4 h-4" /> {t('MCQ ড্যাশবোর্ডে ফিরে যান', 'Back to MCQ Hub')}
+        </button>
+        <h1 className="text-2xl sm:text-3xl font-black text-[#102A43] dark:text-white tracking-tight">
+          {t('বিগত বছরের প্রশ্ন অনুশীলন', 'Previous Year Question Practice')}
+        </h1>
+        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+          {t('সাল ও আইন বিষয় নির্বাচন করে অনুশীলন করুন।', 'Choose exam years and statutory subjects to practice.')}
+        </p>
+      </header>
+
+      <section aria-label={t('বিগত বছরের অনুশীলন পরিসংখ্যান', 'Previous-year practice statistics')}
+        className="rounded-2xl bg-gradient-to-br from-[#102A43] via-[#193B53] to-[#164E48] border border-[#305A5D] text-white p-4 sm:p-5 shadow-sm">
+        <div className="flex items-center gap-2.5 mb-3">
+          <div className="w-9 h-9 rounded-xl bg-white/10 border border-white/15 text-teal-300 flex items-center justify-center shrink-0">
+            <History className="w-5 h-5" />
           </div>
-
-          {/* User Stats Summary */}
-          {meta && (
-            <div className="grid grid-cols-3 gap-2.5 bg-white/10 border border-white/15 rounded-2xl p-3.5 shrink-0 text-center">
-              <div>
-                <div className="text-[10px] text-slate-300 uppercase">{t('প্রকাশিত', 'Published')}</div>
-                <div className="text-lg font-black text-[#D4AF37] font-mono tabular-nums">{meta.totalPublished}</div>
-              </div>
-              <div>
-                <div className="text-[10px] text-slate-300 uppercase">{t('চেষ্টা', 'Attempts')}</div>
-                <div className="text-lg font-black text-white font-mono tabular-nums">{meta.userStats.totalAttempts}</div>
-              </div>
-              <div>
-                <div className="text-[10px] text-slate-300 uppercase">{t('সঠিকতা', 'Accuracy')}</div>
-                <div className="text-lg font-black text-emerald-400 font-mono tabular-nums">{meta.userStats.accuracy}%</div>
-              </div>
+          <h2 className="text-sm sm:text-base font-bold">{t('আপনার অনুশীলনের অগ্রগতি', 'Your practice progress')}</h2>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs tabular-nums">
+          {[
+            { label: t('প্রকাশিত প্রশ্ন', 'Published'), value: meta?.totalPublished, color: 'text-[#F1D478]' },
+            { label: t('পরীক্ষার সাল', 'Exam years'), value: meta?.availableYears.length, color: 'text-white' },
+            { label: t('অনুশীলন সেশন', 'Attempts'), value: meta?.userStats.totalAttempts, color: 'text-white' },
+            { label: t('নির্ভুলতা', 'Accuracy'), value: meta ? `${meta.userStats.accuracy}%` : undefined, color: 'text-teal-300' }
+          ].map(stat => (
+            <div key={stat.label} className="bg-white/8 border border-white/10 rounded-xl p-3">
+              <span className="block text-[11px] text-slate-300">{stat.label}</span>
+              <strong className={`block text-xl sm:text-2xl font-black mt-0.5 ${stat.color}`}>{stat.value ?? '—'}</strong>
             </div>
-          )}
+          ))}
         </div>
+      </section>
 
-        {/* Mode Tabs */}
-        <div className="flex items-center gap-2 pt-2 border-t border-white/10">
-          <button
-            type="button"
-            onClick={() => setActiveTab('practice')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 transition cursor-pointer ${
-              activeTab === 'practice'
-                ? 'bg-[#D4AF37] text-[#102A43]'
-                : 'bg-white/10 text-slate-200 hover:bg-white/20'
-            }`}
-          >
-            <BookOpen className="w-4 h-4" />
-            <span>{t('অনুশীলন সেশন', 'Practice Session')}</span>
+      <div className="grid grid-cols-2 gap-3">
+        {([
+          { id: 'practice', icon: BookOpen, bn: 'অনুশীলন', en: 'Practice' },
+          { id: 'history', icon: History, bn: 'অনুশীলনের ইতিহাস', en: 'Practice History' }
+        ] as const).map(tab => (
+          <button key={tab.id} type="button" aria-pressed={activeTab === tab.id} onClick={() => setActiveTab(tab.id)}
+            className={`min-h-[46px] rounded-xl px-3 py-2.5 flex items-center justify-center gap-2 font-bold text-xs sm:text-sm border cursor-pointer transition ${activeTab === tab.id
+              ? 'bg-[#102A43] text-[#F1D478] border-[#102A43] dark:border-teal-600'
+              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-teal-500'}`}>
+            <tab.icon className="w-4 h-4 shrink-0" /> {t(tab.bn, tab.en)}
           </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('history')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 transition cursor-pointer ${
-              activeTab === 'history'
-                ? 'bg-[#D4AF37] text-[#102A43]'
-                : 'bg-white/10 text-slate-200 hover:bg-white/20'
-            }`}
-          >
-            <History className="w-4 h-4" />
-            <span>{t('অনুশীলনের ইতিহাস', 'Practice History')}</span>
-          </button>
-        </div>
+        ))}
       </div>
 
       {metaError && (
@@ -462,7 +456,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
       {activeTab === 'practice' ? (
         <div className="space-y-6">
           {/* Filters Panel */}
-          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-xs space-y-4">
+          <fieldset disabled={submittingAttempt} className="min-w-0 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-xs space-y-4">
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2 font-bold text-[#102A43] dark:text-slate-100 text-sm">
                 <Filter className="w-4 h-4 text-[#D4AF37]" />
@@ -471,7 +465,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
               <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
                 {metaLoading
                   ? t('লোড হচ্ছে...', 'Loading...')
-                  : t(`${totalMatching} টি প্রশ্ন পাওয়া গেছে`, `${totalMatching} matching questions`)}
+                  : sessionStarted ? t(`${totalMatching} টি প্রশ্ন পাওয়া গেছে`, `${totalMatching} matching questions`) : null}
               </span>
             </div>
 
@@ -489,7 +483,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
                       openSubscriptionModal(packages.find(p => p.id === 'pkg_monthly')?.id || packages[0]?.id);
                       return;
                     }
-                    setSubjectId(nextVal);
+                    if (nextVal !== subjectId && resetToDashboard()) setSubjectId(nextVal);
                   }}
                   className="w-full min-h-[42px] p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-[#102A43] dark:focus:ring-[#D4AF37]"
                 >
@@ -527,7 +521,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
                     <button
                       key={d.id}
                       type="button"
-                      onClick={() => setDifficulty(d.id)}
+                      onClick={() => { if (difficulty !== d.id && resetToDashboard()) setDifficulty(d.id); }}
                       className={`min-h-[40px] py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
                         difficulty === d.id
                           ? 'bg-[#102A43] text-[#D4AF37] border-[#102A43] dark:border-[#D4AF37]'
@@ -552,6 +546,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
+                      if (!resetToDashboard()) return;
                       setSelectedYears([]);
                       setYearMode('all');
                     }}
@@ -562,54 +557,54 @@ export const PreviousYearPracticeScreen: React.FC = () => {
                 )}
               </div>
 
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setYearMode('all');
-                    setSelectedYears([]);
-                  }}
-                  className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                    yearMode === 'all' || selectedYears.length === 0
-                      ? 'bg-[#102A43] text-[#D4AF37] border-[#102A43] dark:border-[#D4AF37]'
-                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
-                  }`}
-                >
-                  {t('সকল সাল (২০১২+)', 'All Years (2012+)')}
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                <button type="button" aria-pressed={yearMode === 'all' || selectedYears.length === 0}
+                  onClick={() => { if (!resetToDashboard()) return; setYearMode('all'); setSelectedYears([]); }}
+                  className={`min-h-[78px] p-3 rounded-xl border transition cursor-pointer flex flex-col items-start justify-center gap-1 text-left ${yearMode === 'all' || selectedYears.length === 0
+                    ? 'bg-[#102A43] border-[#102A43] text-white dark:border-teal-500'
+                    : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-[#102A43] dark:text-slate-100 hover:border-teal-500'}`}>
+                  <span className="font-black text-sm">{t('সকল সাল', 'All years')}</span>
+                  <span className="text-[11px] opacity-80 tabular-nums">{(subjectId === 'all' ? meta?.totalPublished : meta?.subjectCounts?.[subjectId]) ?? '—'} {t('প্রশ্ন', 'questions')}</span>
                 </button>
-
                 {(meta?.availableYears || []).map(yr => {
                   const isSelected = yearMode === 'custom' && selectedYears.includes(yr);
-                  const count =
-                    subjectId !== 'all'
-                      ? meta?.subjectYearCounts?.[subjectId]?.[yr] ?? 0
-                      : meta?.yearCounts?.[yr] ?? 0;
+                  const count = subjectId !== 'all' ? meta?.subjectYearCounts?.[subjectId]?.[yr] ?? 0 : meta?.yearCounts?.[yr] ?? 0;
                   return (
-                    <button
-                      key={yr}
-                      type="button"
-                      onClick={() => toggleYear(yr)}
-                      className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-mono tabular-nums font-bold border transition cursor-pointer flex items-center gap-1.5 ${
-                        isSelected
-                          ? 'bg-[#102A43] text-white border-[#102A43] dark:border-[#D4AF37]'
-                          : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-[#102A43] dark:hover:border-[#D4AF37]'
-                      }`}
-                    >
-                      <span>{yr}</span>
-                      <span
-                        className={`text-[10px] px-1.5 py-0.2 rounded-full tabular-nums ${
-                          isSelected ? 'bg-[#D4AF37] text-[#102A43]' : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
-                        }`}
-                      >
-                        {count}
+                    <button key={yr} type="button" aria-pressed={isSelected} onClick={() => toggleYear(yr)}
+                      className={`min-h-[78px] p-3 rounded-xl border transition cursor-pointer flex flex-col items-start justify-center gap-1 text-left ${isSelected
+                        ? 'bg-[#102A43] border-[#102A43] text-white dark:border-teal-500'
+                        : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-[#102A43] dark:text-slate-100 hover:border-teal-500'}`}>
+                      <span className="w-full flex items-center justify-between gap-1 font-black text-lg tabular-nums">
+                        {yr} {isSelected && <CheckCircle2 className="w-4 h-4 text-teal-300" />}
                       </span>
+                      <span className="text-[11px] opacity-80 tabular-nums">{count} {t('প্রশ্ন', 'questions')}</span>
                     </button>
                   );
                 })}
               </div>
             </div>
-          </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                {yearMode === 'custom' && selectedYears.length
+                  ? `${selectedYears.length} ${t('টি সাল নির্বাচিত', 'years selected')}`
+                  : t('সকল প্রকাশিত সাল নির্বাচিত', 'All published years selected')}
+              </span>
+              {!sessionStarted ? (
+                <button type="button" onClick={startSession} disabled={questionsLoading}
+                  className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#102A43] hover:bg-[#243B53] border border-[#D4AF37]/60 text-[#F1D478] text-sm font-bold flex items-center gap-2 cursor-pointer disabled:opacity-50">
+                  {t('অনুশীলন শুরু করুন', 'Start practice')} <ArrowRight className="w-4 h-4" />
+                </button>
+              ) : (
+                <button type="button" onClick={() => { resetToDashboard(); }} disabled={submittingAttempt}
+                  className="min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer disabled:opacity-50">
+                  {t('নতুন অনুশীলন নির্বাচন করুন', 'Choose a new practice session')}
+                </button>
+              )}
+            </div>
+          </fieldset>
+
+          {sessionStarted && (<>
           {/* Post-Submission Result Summary Banner */}
           {submittedAttempt && (
             <div className="bg-gradient-to-br from-emerald-950 via-[#102A43] to-[#1E3A5F] text-white rounded-3xl p-6 border border-[#D4AF37]/50 shadow-lg space-y-4">
@@ -893,6 +888,7 @@ export const PreviousYearPracticeScreen: React.FC = () => {
               )}
             </div>
           )}
+          </>)}
         </div>
       ) : (
         /* Practice History Tab */
