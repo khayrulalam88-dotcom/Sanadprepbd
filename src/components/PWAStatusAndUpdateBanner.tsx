@@ -86,8 +86,9 @@ export const PWAStatusAndUpdateBanner: React.FC = () => {
               <span>{updateError}</span>
               <button
                 type="button"
-                onClick={() => window.location.reload()}
-                className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold shrink-0 cursor-pointer"
+                disabled={examInProgress || isUpdating}
+                onClick={() => { if (!examInProgress && !isUpdating) window.location.reload(); }}
+                className="disabled:opacity-50 disabled:cursor-not-allowed px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold shrink-0 cursor-pointer"
               >
                 {t('রিফ্রেশ', 'Refresh')}
               </button>

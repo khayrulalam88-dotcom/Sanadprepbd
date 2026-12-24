@@ -684,6 +684,12 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
     const sessRes = await call('POST', '/api/auth/session', 'tok-exampass', { deviceInfo: 'TestBrowser' });
     const sessData = (await sessRes.json()) as { session: { sessionId: string } };
 
+    const futureStartRes = await fetchOrCall(worker, env, 'POST', '/api/exams/start', 'tok-exampass', {
+      examId: futureMock.id
+    }, sessData.session.sessionId);
+    assert.equal(futureStartRes.status, 403, 'Future-scheduled model tests cannot be started directly');
+    assert.equal(((await futureStartRes.json()) as { error: string }).error, 'EXAM_INACTIVE');
+
     const startRes = await fetchOrCall(worker, env, 'POST', '/api/exams/start', 'tok-exampass', {
       examId: exam.id
     }, sessData.session.sessionId);

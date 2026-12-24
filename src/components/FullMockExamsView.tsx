@@ -63,21 +63,9 @@ export const FullMockExamsView: React.FC = () => {
     [exams]
   );
 
-  // Keep previously attempted, non-deleted full mocks visible for result review.
-  const displayedExams = useMemo(() => {
-    const byId = new Map(liveModelTestExams.map(e => [e.id, e]));
-    for (const exam of exams) {
-      if (
-        exam.type === 'full_mock' &&
-        !exam.isDeleted &&
-        userTakenExamMap.has(exam.id) &&
-        !byId.has(exam.id)
-      ) {
-        byId.set(exam.id, exam);
-      }
-    }
-    return Array.from(byId.values());
-  }, [exams, liveModelTestExams, userTakenExamMap]);
+  // The live list must match the Owner's live catalogue for every student.
+  // Past results remain available from Exam History, even after a test is deactivated.
+  const displayedExams = liveModelTestExams;
 
   const handleStartExam = async (examId: string) => {
     if (startingExamId) return;

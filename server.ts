@@ -1052,6 +1052,9 @@ export function createSanadPrepApp(options?: {
           ]);
           const launchCheck = hasExamLaunchAccess(access, targetExam, trialStatus);
           if (!launchCheck.allowed) {
+            if (launchCheck.reason === 'EXAM_INACTIVE') {
+              return res.status(403).json({ error: 'EXAM_INACTIVE', message: 'এই পরীক্ষাটি এখনো অ্যাডমিন কর্তৃক চালু করা হয়নি।' });
+            }
             if (launchCheck.reason === 'SUBJECT_LOCKED_IN_FREE_TOUR') {
               return res.status(403).json({
                 error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
@@ -5708,6 +5711,9 @@ export function createSanadPrepApp(options?: {
         ]);
         const launchCheck = hasExamLaunchAccess(access, exam, trialStatus);
         if (!launchCheck.allowed) {
+          if (launchCheck.reason === 'EXAM_INACTIVE') {
+            return res.status(403).json({ error: 'EXAM_INACTIVE', message: 'এই পরীক্ষাটি এখনো অ্যাডমিন কর্তৃক চালু করা হয়নি।' });
+          }
           if (launchCheck.reason === 'SUBJECT_LOCKED_IN_FREE_TOUR') {
             return res.status(403).json({
               error: 'SUBJECT_LOCKED_IN_FREE_TOUR',

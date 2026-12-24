@@ -291,14 +291,9 @@ service cloud.firestore {
       allow write: if isOwnerAccount();
     }
 
-    // Only approved & published structured HTML/text materials are readable; raw PDF files remain Owner-only in /pdfJobs
+    // Student content is served through the authenticated API, which enforces package access.
     match /studyMaterials/{materialId} {
-      allow read: if isOwnerAccount() || (
-        resource != null &&
-        resource.data.published == true &&
-        resource.data.approvedByAdmin == true
-      );
-      allow write: if isOwnerAccount();
+      allow read, write: if isOwnerAccount();
     }
 
     match /pdfJobs/{jobId} {
@@ -316,13 +311,11 @@ service cloud.firestore {
     }
 
     match /draftingItems/{itemId} {
-      allow read: if isOwnerAccount() || (resource != null && resource.data.published == true);
-      allow write: if isOwnerAccount();
+      allow read, write: if isOwnerAccount();
     }
 
     match /problemSolutions/{itemId} {
-      allow read: if isOwnerAccount() || (resource != null && resource.data.published == true);
-      allow write: if isOwnerAccount();
+      allow read, write: if isOwnerAccount();
     }
 
     // Permanently disabled legacy verification collections

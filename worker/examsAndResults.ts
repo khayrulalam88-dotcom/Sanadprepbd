@@ -381,8 +381,11 @@ export async function handleExamsAndResultsRoutes(
       studentTrialStatus = access.accessLevel === 'free'
         ? await getTrialModelTestStatusD1(db, authUser.uid, userClient)
         : null;
-      const launchCheck = hasExamLaunchAccess(access, exam, studentTrialStatus);
+      const launchCheck = hasExamLaunchAccess(access, exam, studentTrialStatus, nowMs);
       if (!launchCheck.allowed) {
+        if (launchCheck.reason === 'EXAM_INACTIVE') {
+          throw new WorkerHttpError(403, 'EXAM_INACTIVE', 'এই পরীক্ষাটি এখনো অ্যাডমিন কর্তৃক চালু করা হয়নি।');
+        }
         if (launchCheck.reason === 'SUBJECT_LOCKED_IN_FREE_TOUR' && exam.subjectId) {
           throw new WorkerHttpError(
             403,

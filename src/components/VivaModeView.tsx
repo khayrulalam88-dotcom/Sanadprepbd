@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -56,9 +56,13 @@ export const VivaModeView: React.FC = () => {
   const [bannerMessage, setBannerMessage] = useState<string | null>(null);
 
   const canFavourite = isLoggedIn && hasCapability('favourites');
+  const vivaRequestRef = useRef(0);
 
   const loadViva = useCallback(async () => {
+    const requestId = ++vivaRequestRef.current;
     setLoading(true);
+    setBannerMessage(null);
+    setRevealedIds(new Set());
     const [qRes, favRes] = await Promise.all([
       apiFetchVivaQuestions({
         subjectId,
@@ -69,20 +73,26 @@ export const VivaModeView: React.FC = () => {
       canFavourite ? apiFetchVivaFavourites(subjectId) : Promise.resolve(null)
     ]);
 
+    if (requestId !== vivaRequestRef.current) return;
     if (qRes.ok && qRes.data) {
       setItems(qRes.data.items || []);
       setAvailableTopics(qRes.data.topics || []);
+    } else {
+      setItems([]);
+      setAvailableTopics([]);
+      setBannerMessage(qRes.message || t('ভাইভা প্রশ্ন লোড করা যায়নি।', 'Could not load Viva questions.'));
     }
     if (favRes && favRes.ok && favRes.data) {
       setFavouriteIds(new Set((favRes.data.favourites || []).map(f => f.vivaQuestionId)));
-    } else if (!canFavourite) {
+    } else {
       setFavouriteIds(new Set());
     }
     setLoading(false);
-  }, [subjectId, contentCategory, topicFilter, search, canFavourite]);
+  }, [subjectId, contentCategory, topicFilter, search, canFavourite, t]);
 
   useEffect(() => {
     void loadViva();
+    return () => { vivaRequestRef.current += 1; };
   }, [loadViva]);
 
   const toggleReveal = (id: string) => {

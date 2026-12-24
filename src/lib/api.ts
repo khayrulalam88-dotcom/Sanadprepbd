@@ -1381,11 +1381,11 @@ export async function apiFetchMaterials(params?: {
     chapters: ContentChapter[];
     topics: ContentTopic[];
     materials: StudyMaterial[];
-  }>(`/api/materials${qs}`);
+  }>(`/api/materials${qs}`, { requireAuth: true });
 }
 
 export async function apiFetchMaterialById(id: string) {
-  return apiRequest<{ material: StudyMaterial }>(`/api/materials/${encodeURIComponent(id)}`);
+  return apiRequest<{ material: StudyMaterial }>(`/api/materials/${encodeURIComponent(id)}`, { requireAuth: true });
 }
 
 export async function apiFetchMyMaterialBookmarks() {
@@ -1442,7 +1442,7 @@ export async function apiFetchDraftingItems(
   if (subjectId && subjectId !== 'all') sp.set('subjectId', subjectId);
   if (search) sp.set('search', search);
   const qs = sp.toString() ? `?${sp.toString()}` : '';
-  return apiRequest<{ items: DraftingItem[] }>(`/api/drafting${qs}`);
+  return apiRequest<{ items: DraftingItem[] }>(`/api/drafting${qs}`, { requireAuth: true });
 }
 
 export async function apiFetchProblemSolutions(
@@ -1455,7 +1455,7 @@ export async function apiFetchProblemSolutions(
   if (subjectId && subjectId !== 'all') sp.set('subjectId', subjectId);
   if (search) sp.set('search', search);
   const qs = sp.toString() ? `?${sp.toString()}` : '';
-  return apiRequest<{ items: ProblemSolutionItem[] }>(`/api/problem-solutions${qs}`);
+  return apiRequest<{ items: ProblemSolutionItem[] }>(`/api/problem-solutions${qs}`, { requireAuth: true });
 }
 
 // Owner Admin: Chapters, Topics & Pure Text/CSV Study Materials
@@ -1678,7 +1678,7 @@ export async function apiFetchWrittenQuestions(params?: {
   }
   if (params?.search) sp.set('search', params.search);
   const qs = sp.toString() ? `?${sp.toString()}` : '';
-  return apiRequest<{ items: WrittenQuestion[] }>(`/api/written/questions${qs}`);
+  return apiRequest<{ items: WrittenQuestion[] }>(`/api/written/questions${qs}`, { requireAuth: true });
 }
 
 export async function apiFetchMyWrittenSubmissions() {
@@ -1775,7 +1775,7 @@ export async function apiFetchVivaQuestions(params?: {
   if (params?.topicId && params.topicId !== 'all') sp.set('topicId', params.topicId);
   if (params?.search) sp.set('search', params.search);
   const qs = sp.toString() ? `?${sp.toString()}` : '';
-  return apiRequest<{ items: VivaQuestion[]; topics?: string[]; readOnly: true }>(`/api/viva/questions${qs}`);
+  return apiRequest<{ items: VivaQuestion[]; topics?: string[]; readOnly: true }>(`/api/viva/questions${qs}`, { requireAuth: true });
 }
 
 export async function apiFetchVivaFavourites(subjectId?: CanonicalSubjectId | 'all') {

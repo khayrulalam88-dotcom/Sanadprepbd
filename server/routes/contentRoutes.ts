@@ -254,7 +254,7 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
   // ---------------------------------------------------------
   // 2. STUDY MATERIALS STUDENT READER (STRICTLY WEB HTML/TEXT ONLY)
   // ---------------------------------------------------------
-  app.get('/api/materials', async (req: AuthedReq, res) => {
+  app.get('/api/materials', requireFirebaseAuth, authenticateSession, async (req: AuthedReq, res) => {
     try {
       const useFs = useFirestore();
       const sectionId = typeof req.query.sectionId === 'string' ? req.query.sectionId.trim() : '';
@@ -274,14 +274,15 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
         return res.status(400).json({ error: 'INVALID_CATEGORY', message: 'Invalid contentCategory.' });
       }
 
-      const optionalAccess = resolveOptionalPackageAccess ? await resolveOptionalPackageAccess(req) : null;
+      if (!resolveRequiredPackageAccess) throw new Error('PACKAGE_ACCESS_RESOLVER_UNAVAILABLE');
+      const optionalAccess = await resolveRequiredPackageAccess(req);
       const targetSub =
         subjectId && subjectId !== 'all'
           ? subjectId
           : sectionId && isCanonicalLawSubjectId(sectionId)
           ? sectionId
           : '';
-      if (optionalAccess?.isTrialAccess && targetSub && !isSubjectAccessible(optionalAccess, targetSub)) {
+      if (optionalAccess.accessLevel === 'free' && targetSub && !isSubjectAccessible(optionalAccess, targetSub)) {
         return res.status(403).json({
           error: 'SUBJECT_LOCKED_IN_FREE_TOUR',
           message: getSubjectAccessDenialMessage(targetSub, 'bn', true)
@@ -308,7 +309,7 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
         .sort((a, b) => a.displayOrder - b.displayOrder);
 
       let materials = allMaterials.filter(m => !m.isDeleted && m.published && m.approvedByAdmin);
-      if (optionalAccess?.isTrialAccess) {
+      if (optionalAccess.accessLevel === 'free') {
         materials = materials.filter(m =>
           isSubjectAccessible(optionalAccess, resolveEffectiveSubjectAndCategory(m).subjectId)
         );
@@ -370,7 +371,7 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
     }
   });
 
-  app.get('/api/materials/:id', async (req, res) => {
+  app.get('/api/materials/:id', requireFirebaseAuth, authenticateSession, async (req: AuthedReq, res) => {
     try {
       const id = decodeURIComponent(String(req.params.id || '')).trim();
       const useFs = useFirestore();
@@ -384,8 +385,9 @@ export function registerContentRoutes(deps: ContentExpressDeps): void {
       if (!item || item.isDeleted || !item.published || !item.approvedByAdmin) {
         return res.status(404).json({ error: 'MATERIAL_NOT_FOUND', message: 'Study material not found.' });
       }
-      const optionalAccess = resolveOptionalPackageAccess ? await resolveOptionalPackageAccess(req) : null;
-      if (optionalAccess?.isTrialAccess) {
+      if (!resolveRequiredPackageAccess) throw new Error('PACKAGE_ACCESS_RESOLVER_UNAVAILABLE');
+      const optionalAccess = await resolveRequiredPackageAccess(req);
+      if (optionalAccess.accessLevel === 'free') {
         const effSub = resolveEffectiveSubjectAndCategory(item).subjectId;
         if (!isSubjectAccessible(optionalAccess, effSub)) {
           return res.status(403).json({

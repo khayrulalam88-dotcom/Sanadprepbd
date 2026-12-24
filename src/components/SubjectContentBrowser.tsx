@@ -109,6 +109,7 @@ export const SubjectContentBrowser: React.FC<SubjectContentBrowserProps> = ({
   const [togglingKey, setTogglingKey] = useState<string | null>(null);
   const [page, setPage] = useState<number>(1);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [completionError, setCompletionError] = useState<string | null>(null);
 
   const completedSet = useMemo(
     () => new Set(syllabusProgress?.completedItemKeys || []),
@@ -131,12 +132,14 @@ export const SubjectContentBrowser: React.FC<SubjectContentBrowserProps> = ({
     }
     const key = buildSyllabusItemKey(entityType, entityId);
     setTogglingKey(key);
+    setCompletionError(null);
     try {
-      await toggleSyllabusCompletion({
+      const result = await toggleSyllabusCompletion({
         entityType,
         entityId,
         completed: !currentlyCompleted
       });
+      if (!result.success) setCompletionError(result.error || t('অগ্রগতি সংরক্ষণ করা যায়নি।', 'Could not save progress.'));
     } finally {
       setTogglingKey(null);
     }
@@ -440,6 +443,8 @@ export const SubjectContentBrowser: React.FC<SubjectContentBrowserProps> = ({
         )}
       </div>
 
+      {completionError && <p role="alert" className="text-xs font-semibold text-rose-700 dark:text-rose-300">{completionError}</p>}
+
       {/* Compact Expandable Accordion List (Zero Repetitive Pill/Page Clutter) */}
       {loading ? (
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-10 text-center text-sm text-slate-500 dark:text-slate-400">
@@ -546,7 +551,7 @@ export const SubjectContentBrowser: React.FC<SubjectContentBrowserProps> = ({
 
                 {/* Expanded Inline Detail */}
                 {isExpanded && (
-                  <div className="px-4 pb-4 pt-1 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-950/40 space-y-3 text-xs sm:text-sm">
+                  <div className="px-2 sm:px-4 pb-3 sm:pb-4 pt-2 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-950/40 space-y-3 text-xs sm:text-sm">
                     {row.rawMaterial && renderMaterialReader()}
 
                     {row.rawWritten && (
@@ -662,7 +667,7 @@ export const SubjectContentBrowser: React.FC<SubjectContentBrowserProps> = ({
           <button
             type="button"
             disabled={safePage <= 1}
-            onClick={() => { setExpandedKey(null); onCloseMaterialReader(); setPage(p => Math.max(1, p - 1)); }}
+            onClick={() => { setExpandedKey(null); onCloseMaterialReader(); setPage(Math.max(1, safePage - 1)); }}
             className="min-h-[40px] px-4 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold text-[#102A43] dark:text-slate-200 disabled:opacity-40 inline-flex items-center gap-1.5 cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4" />
@@ -676,7 +681,7 @@ export const SubjectContentBrowser: React.FC<SubjectContentBrowserProps> = ({
           <button
             type="button"
             disabled={safePage >= totalPages}
-            onClick={() => { setExpandedKey(null); onCloseMaterialReader(); setPage(p => Math.min(totalPages, p + 1)); }}
+            onClick={() => { setExpandedKey(null); onCloseMaterialReader(); setPage(Math.min(totalPages, safePage + 1)); }}
             className="min-h-[40px] px-4 py-2 rounded-xl bg-[#102A43] text-[#D4AF37] border border-[#D4AF37]/40 text-xs font-bold disabled:opacity-40 inline-flex items-center gap-1.5 cursor-pointer"
           >
             <span>{t('পরবর্তী', 'Next')}</span>

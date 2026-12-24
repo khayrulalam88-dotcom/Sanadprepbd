@@ -49,6 +49,8 @@ export const LoginModal: React.FC = () => {
       setEmailMode(loginModalInitialMode || 'signin');
       setErrorMessage('');
       setSuccessMessage('');
+      setPassword('');
+      setShowPassword(false);
     }
   }, [showLoginModal, loginModalInitialMode]);
 
@@ -179,10 +181,14 @@ export const LoginModal: React.FC = () => {
     <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-3 sm:p-5 bg-[#102D23]/75 backdrop-blur-md animate-in fade-in duration-200">
       <div
         className="bg-[#FFFFFF] dark:bg-[#193A2E] rounded-[28px] max-w-lg w-full max-h-[calc(100dvh-2rem)] overflow-y-auto shadow-[0_28px_90px_rgba(0,0,0,0.28)] border border-[#DCE5DC] dark:border-[#365849] overflow-hidden relative"
+        role="dialog"
+        aria-labelledby="student-auth-title"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Close Button */}
         <button
+          type="button"
+          aria-label={t('বন্ধ করুন', 'Close')}
           onClick={() => setShowLoginModal(false)}
           className="absolute top-4 right-4 z-10 w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center justify-center text-slate-500 dark:text-slate-300 hover:text-slate-800 dark:hover:text-white transition cursor-pointer"
         >
@@ -198,8 +204,14 @@ export const LoginModal: React.FC = () => {
             </span>
           </div>
 
-          <h2 className="text-2xl font-extrabold text-white tracking-tight">
-            {language === 'bn' ? 'শিক্ষার্থী লগইন' : 'Sign In to Your Account'}
+          <h2 id="student-auth-title" className="text-2xl font-extrabold text-white tracking-tight">
+            {isLoggedIn
+              ? t('শিক্ষার্থী অ্যাকাউন্ট', 'Student Account')
+              : emailMode === 'signup'
+                ? t('শিক্ষার্থী নিবন্ধন', 'Create Student Account')
+                : emailMode === 'forgot'
+                  ? t('পাসওয়ার্ড রিসেট', 'Reset Password')
+                  : t('শিক্ষার্থী লগইন', 'Sign In to Your Account')}
           </h2>
           <p className="text-base text-emerald-50/90 mt-2 leading-relaxed">
             {language === 'bn'
@@ -340,12 +352,14 @@ export const LoginModal: React.FC = () => {
                   )}
                 </div>
                 <div>
-                  <label className="block text-base font-bold text-[#285442] dark:text-[#E5F0E9] mb-2">
+                  <label htmlFor="student-auth-name" className="block text-base font-bold text-[#285442] dark:text-[#E5F0E9] mb-2">
                     {t('আপনার পূর্ণ নাম', 'Full Name')}
                   </label>
                   <div className="flex items-center rounded-2xl border border-[#D5E0D6] dark:border-[#426653] p-3.5 bg-white dark:bg-[#193A2E] shadow-sm focus-within:border-[#16835D] dark:focus-within:border-[#43B889] focus-within:ring-2 focus-within:ring-[#16835D]/10 transition-all">
                     <User className="w-4 h-4 text-slate-400 mr-2" />
                     <input
+                      id="student-auth-name"
+                      autoComplete="name"
                       type="text"
                       value={candidateName}
                       onChange={(e) => setCandidateName(e.target.value)}
@@ -359,12 +373,14 @@ export const LoginModal: React.FC = () => {
             )}
 
             <div>
-              <label className="block text-base font-bold text-[#285442] dark:text-[#E5F0E9] mb-2">
+              <label htmlFor="student-auth-email" className="block text-base font-bold text-[#285442] dark:text-[#E5F0E9] mb-2">
                 {t('ইমেইল অ্যাড্রেস', 'Email Address')}
               </label>
               <div className="flex items-center rounded-2xl border border-[#D5E0D6] dark:border-[#426653] p-3.5 bg-white dark:bg-[#193A2E] shadow-sm focus-within:border-[#16835D] dark:focus-within:border-[#43B889] focus-within:ring-2 focus-within:ring-[#16835D]/10 transition-all">
                 <Mail className="w-4 h-4 text-slate-400 mr-2" />
                 <input
+                  id="student-auth-email"
+                  autoComplete="email"
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -378,7 +394,7 @@ export const LoginModal: React.FC = () => {
             {emailMode !== 'forgot' && (
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="block text-base font-bold text-[#285442] dark:text-[#E5F0E9]">
+                  <label htmlFor="student-auth-password" className="block text-base font-bold text-[#285442] dark:text-[#E5F0E9]">
                     {t('পাসওয়ার্ড', 'Password')}
                   </label>
                   {emailMode === 'signin' && (
@@ -394,6 +410,8 @@ export const LoginModal: React.FC = () => {
                 <div className="flex items-center rounded-2xl border border-[#D5E0D6] dark:border-[#426653] p-3.5 bg-white dark:bg-[#193A2E] shadow-sm focus-within:border-[#16835D] dark:focus-within:border-[#43B889] focus-within:ring-2 focus-within:ring-[#16835D]/10 transition-all">
                   <Lock className="w-4 h-4 text-slate-400 mr-2" />
                   <input
+                    id="student-auth-password"
+                    autoComplete={emailMode === 'signup' ? 'new-password' : 'current-password'}
                     type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -404,6 +422,8 @@ export const LoginModal: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
+                    aria-label={showPassword ? t('পাসওয়ার্ড লুকান', 'Hide password') : t('পাসওয়ার্ড দেখান', 'Show password')}
+                    aria-pressed={showPassword}
                     className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
