@@ -696,11 +696,22 @@ describe('Sanad Prep BD — Phase 2 End-to-End Implementation Verification', () 
     assert.equal(startRes.status, 200);
     const startJson = (await startRes.json()) as { attempt: { id: string } };
 
+    const firstSave = await fetchOrCall(worker, env, 'POST', '/api/exams/save-answer', 'tok-exampass', {
+      attemptId: startJson.attempt.id, answers: { [q1.id]: 1 }
+    }, sessData.session.sessionId);
+    assert.equal(firstSave.status, 200);
+    const secondSave = await fetchOrCall(worker, env, 'POST', '/api/exams/save-answer', 'tok-exampass', {
+      attemptId: startJson.attempt.id, answers: { [q1.id]: 0, [q2.id]: 2 }
+    }, sessData.session.sessionId);
+    assert.equal(secondSave.status, 200);
+
     const submitRes = await fetchOrCall(worker, env, 'POST', '/api/exams/submit', 'tok-exampass', {
       attemptId: startJson.attempt.id,
-      answers: { [q1.id]: 1, [q2.id]: 2 }
+      answers: { [q1.id]: 3 }
     }, sessData.session.sessionId);
     assert.equal(submitRes.status, 200);
+    const submitted = (await submitRes.json()) as { result: { answers: Record<string, number> } };
+    assert.deepEqual(submitted.result.answers, { [q1.id]: 1, [q2.id]: 2 });
 
     // Confirm deleted exam filtering helper works
     assert.equal(

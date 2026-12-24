@@ -1289,7 +1289,11 @@ export async function updateExamAttemptProgressD1(
   await db
     .prepare(
       `UPDATE edge_exam_attempts
-       SET last_saved_at = ?1, payload_json = ?2
+       SET last_saved_at = ?1,
+           payload_json = json_set(json(?2), '$.answers', json_patch(
+             COALESCE(json_extract(?2, '$.answers'), json('{}')),
+             COALESCE(json_extract(payload_json, '$.answers'), json('{}'))
+           ))
        WHERE id = ?3 AND user_id = ?4 AND status = 'in_progress'`
     )
     .bind(attempt.lastSavedAt, JSON.stringify(attempt), attempt.id, attempt.userId)

@@ -3458,28 +3458,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     });
   };
 
-  const clearActiveAnswer = (questionId: string) => {
-    if (isSessionRevoked || isSubmittingExam) return;
-    const prev = activeAttemptRef.current;
-    if (!prev || prev.status !== 'in_progress') return;
-
-    const updatedAnswers = { ...prev.answers };
-    delete updatedAnswers[questionId];
-    const nextAttempt: ExamAttempt = {
-      ...prev,
-      answers: updatedAnswers,
-      lastSavedAt: new Date().toISOString()
-    };
-    activeAttemptRef.current = nextAttempt;
-    setActiveAttempt(nextAttempt);
-
-    examBatcherRef.current?.enqueue({
-      attemptId: nextAttempt.id,
-      answers: nextAttempt.answers,
-      flaggedQuestionIds: nextAttempt.flaggedQuestionIds,
-      currentQuestionIndex: nextAttempt.currentQuestionIndex
-    });
-  };
+  // Timed exam choices are immutable after the first selection.
+  const clearActiveAnswer = (_questionId: string) => {};
 
   const toggleFlagQuestion = (questionId: string) => {
     if (isSessionRevoked || isSubmittingExam) return;

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { mergeLockedExamAnswers } from '../src/lib/lockedExamAnswers.ts';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { isExamScheduleOpen } from '../src/lib/examAvailability.ts';
@@ -91,4 +92,11 @@ test('Protected reading routes fail closed and Firestore prevents direct student
     const section = rules.slice(rules.indexOf('match /' + collection + '/'));
     assert.ok(section.slice(0, section.indexOf('\n    }')).includes('allow read, write: if isOwnerAccount();'));
   }
+});
+
+
+test('First saved exam answers survive changing, omitting and adding choices', () => {
+  assert.deepEqual(mergeLockedExamAnswers({ q1: 0, q2: 3 }, { q1: 2, q3: 1 }), { q1: 0, q2: 3, q3: 1 });
+  assert.deepEqual(mergeLockedExamAnswers({ q1: 0 }, {}), { q1: 0 });
+  assert.deepEqual(mergeLockedExamAnswers({ q1: 0, extra: 2 }, { q2: 7, q3: 1 }, new Set(['q1','q2','q3'])), { q1: 0, q3: 1 });
 });

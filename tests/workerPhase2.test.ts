@@ -729,7 +729,7 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & 
     assert.equal(paidExamProJson.questions.length, 5);
     assert.equal('correctOptionIndex' in paidExamProJson.questions[0], false);
 
-    // Free student with 3 consumed attempts is also blocked on exam_model_test_01
+    // The inactive legacy model test is unavailable, regardless of trial quota.
     const freeLegacyExamRes = await handler(
       new Request('https://s--khayrul-alam.khayrulalam88.workers.dev/api/questions?examId=exam_model_test_01', {
         headers: { Authorization: `Bearer ${freeStudentToken}`, 'X-Session-Id': sessFree }
@@ -738,7 +738,7 @@ describe('Sanad Prep BD — Cloudflare Worker Phase 2 (Catalog, Question Bank & 
     );
     assert.equal(freeLegacyExamRes.status, 403);
     const legacyErr = ((await freeLegacyExamRes.json()) as { error: string }).error;
-    assert.ok(legacyErr === 'TRIAL_MODEL_TEST_LIMIT_REACHED' || legacyErr === 'SUBSCRIPTION_REQUIRED');
+    assert.equal(legacyErr, 'EXAM_INACTIVE');
 
     // Permanent Free Access: CPC practice (200), while locked subjects like sub_penal stay 403 (SUBJECT_LOCKED_IN_FREE_TOUR)
     const pracFreeCpc = await handler(
