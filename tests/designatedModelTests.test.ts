@@ -1175,8 +1175,10 @@ const expiredTrialReservation = await db
 
     assert.equal(dashboardSrc.includes("target: 'mcq_dashboard' as const"), true);
     assert.equal(dashboardSrc.includes('setActiveScreen(card.target)'), true);
-    assert.equal(mcqDashboardSrc.includes("setActiveScreen('tests')"), true);
-    assert.equal(mcqDashboardSrc.includes('visibleMockExams.map'), true);
+    assert.ok(mcqDashboardSrc.includes("screen: 'tests' as const"));
+    assert.ok(mcqDashboardSrc.includes("setActiveScreen(tile.screen)"));
+    assert.equal(mcqDashboardSrc.includes('visibleMockExams.map'), false);
+    assert.ok(fullMockSrc.includes('displayedExams.map'));
     assert.equal(mcqDashboardSrc.includes('startExam(visibleMockExams[0].id)'), false);
     assert.equal(mcqDashboardSrc.includes('Free Demo'), false);
     assert.equal(mcqDashboardSrc.includes('ফ্রি ডেমো'), false);

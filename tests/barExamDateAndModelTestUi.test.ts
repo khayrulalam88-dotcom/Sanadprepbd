@@ -489,8 +489,8 @@ describe('BAR Special Model Test UI & Announcement-Based Bar Council Exam Date R
       path.resolve(process.cwd(), 'src/components/FullMockExamsView.tsx'),
       'utf-8'
     );
-    assert.ok(mcqDashboardSrc.includes('getModelTestLiveStatusDisplay'));
-    assert.ok(mcqDashboardSrc.includes('liveDisplay.statusText'));
+    assert.equal(mcqDashboardSrc.includes('getModelTestLiveStatusDisplay'), false);
+    assert.equal(mcqDashboardSrc.includes('liveDisplay.statusText'), false);
     assert.ok(fullMockSrc.includes('getModelTestLiveStatusDisplay'));
     assert.ok(fullMockSrc.includes('liveDisplay.statusText'));
   });
@@ -545,7 +545,7 @@ describe('BAR Special Model Test UI & Announcement-Based Bar Council Exam Date R
     );
     const appCtxSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/context/AppContext.tsx'), 'utf-8');
 
-    assert.ok(mcqDashboardSrc.includes('বার কাউন্সিল পরীক্ষার তারিখ এখনো ঘোষণা হয়নি'));
+    assert.equal(mcqDashboardSrc.includes('বার কাউন্সিল পরীক্ষার তারিখ এখনো ঘোষণা হয়নি'), false);
     assert.ok(plansSrc.includes('বার কাউন্সিল পরীক্ষার তারিখ এখনো ঘোষণা হয়নি'));
     assert.ok(modalSrc.includes('formatBarCouncilExamDateDhaka'));
     // AppContext must preserve empty/unannounced targetExamDate from localStorage without reverting to a hardcoded date

@@ -548,8 +548,10 @@ describe('Dashboard Full Mock Selection & Practice Revisit Regression Tests', ()
     assert.equal(dashboardSrc.includes('Free Demo'), false);
     assert.equal(dashboardSrc.includes('ফ্রি ডেমো'), false);
     assert.equal(mcqDashboardSrc.includes('startExam(visibleMockExams[0].id)'), false);
-    assert.ok(mcqDashboardSrc.includes("setActiveScreen('tests')"));
-    assert.ok(mcqDashboardSrc.includes('visibleMockExams.map'));
+    assert.ok(mcqDashboardSrc.includes("screen: 'tests' as const"));
+    assert.ok(mcqDashboardSrc.includes("setActiveScreen(tile.screen)"));
+    assert.equal(mcqDashboardSrc.includes('visibleMockExams.map'), false);
+    assert.ok(fullMockListSrc.includes('displayedExams.map'));
     assert.equal(mcqDashboardSrc.includes('Free Demo'), false);
     assert.equal(mcqDashboardSrc.includes('ফ্রি ডেমো'), false);
     assert.equal(fullMockListSrc.includes('getEligibleFullMockExams'), false);

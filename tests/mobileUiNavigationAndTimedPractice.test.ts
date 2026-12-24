@@ -583,7 +583,8 @@ describe('Mobile UI, Notification Bell, Back Navigation & 7-Subject Timed Exam R
       path.resolve(process.cwd(), 'src/components/McqDashboardView.tsx'),
       'utf-8'
     );
-    assert.ok(mcqDashboardSrc.includes('startSubjectPractice'));
+    assert.ok(mcqDashboardSrc.includes("screen: 'subjects' as const"));
+    assert.ok(mcqDashboardSrc.includes('setActiveScreen(tile.screen)'));
     assert.ok(landingPageSrc.includes('MCQ Model Test & Practice'));
     assert.ok(landingPageSrc.includes('Written'));
     assert.ok(landingPageSrc.includes('Viva'));

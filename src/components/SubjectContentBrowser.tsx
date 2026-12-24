@@ -9,7 +9,6 @@ import {
   Circle,
   Copy,
   Check,
-  ExternalLink,
   FileText,
   Lock,
   PenTool,
@@ -54,7 +53,10 @@ export interface SubjectContentBrowserProps {
   problemItems: ProblemSolutionItem[];
   progressMap?: Record<string, MaterialReadingProgress>;
   loading?: boolean;
+  activeMaterialId: string | null;
   onOpenMaterialReader: (mat: StudyMaterial) => void;
+  onCloseMaterialReader: () => void;
+  renderMaterialReader: () => React.ReactNode;
   onOpenWrittenMode: () => void;
   onOpenDraftingView: () => void;
   onOpenProblemSolutionView: () => void;
@@ -81,7 +83,10 @@ export const SubjectContentBrowser: React.FC<SubjectContentBrowserProps> = ({
   problemItems,
   progressMap = {},
   loading = false,
+  activeMaterialId,
   onOpenMaterialReader,
+  onCloseMaterialReader,
+  renderMaterialReader,
   onOpenWrittenMode,
   onOpenDraftingView,
   onOpenProblemSolutionView
@@ -346,6 +351,8 @@ export const SubjectContentBrowser: React.FC<SubjectContentBrowserProps> = ({
                 type="button"
                 onClick={() => {
                   setCompletionFilter(f);
+                  setExpandedKey(null);
+                  onCloseMaterialReader();
                   setPage(1);
                 }}
                 className={`px-2.5 py-1 rounded-lg cursor-pointer transition ${
@@ -448,7 +455,19 @@ export const SubjectContentBrowser: React.FC<SubjectContentBrowserProps> = ({
       ) : (
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
           {pagedRows.map(row => {
-            const isExpanded = expandedKey === row.itemKey;
+            const isExpanded = row.rawMaterial
+              ? activeMaterialId === row.rawMaterial.id
+              : expandedKey === row.itemKey;
+            const toggleExpanded = () => {
+              if (row.rawMaterial) {
+                setExpandedKey(null);
+                if (isExpanded) onCloseMaterialReader();
+                else onOpenMaterialReader(row.rawMaterial);
+              } else {
+                onCloseMaterialReader();
+                setExpandedKey(isExpanded ? null : row.itemKey);
+              }
+            };
             const isToggling = togglingKey === row.itemKey;
             const matProgress = row.rawMaterial ? progressMap[row.rawMaterial.id] : undefined;
 
@@ -460,7 +479,7 @@ export const SubjectContentBrowser: React.FC<SubjectContentBrowserProps> = ({
                 }`}
               >
                 {/* Row Header */}
-                <div className="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="p-3.5 sm:p-4">
                   <div className="flex items-start gap-3 min-w-0 flex-1">
                     {/* Explicit Manual Completion Toggle Button */}
                     <button
@@ -491,78 +510,44 @@ export const SubjectContentBrowser: React.FC<SubjectContentBrowserProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => setExpandedKey(isExpanded ? null : row.itemKey)}
-                      className="text-left min-w-0 flex-1 cursor-pointer group"
-                    >
-                      <div className="flex items-center gap-2 text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                        <span className="text-[#102A43] dark:text-[#D4AF37] font-mono">
-                          {row.subjectCode}
-                        </span>
-                        {row.metaLine && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="truncate font-medium">{row.metaLine}</span>
-                          </>
-                        )}
-                        {matProgress && matProgress.progressPercentage > 0 && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-mono tabular-nums text-[#0D9488] dark:text-teal-400">
-                              {matProgress.progressPercentage}%
-                            </span>
-                          </>
-                        )}
-                      </div>
-                      <h3 className="text-sm font-bold text-[#102A43] dark:text-white group-hover:text-[#0D9488] dark:group-hover:text-[#D4AF37] transition mt-0.5">
-                        {row.title}
-                      </h3>
-                    </button>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                    {row.rawMaterial && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenMaterialReader(row.rawMaterial!)}
-                        className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#102A43] hover:bg-[#243B53] text-[#D4AF37] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                      >
-                        <BookOpen className="w-3.5 h-3.5" />
-                        <span>{t('ওয়েব রিডার', 'Read')}</span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => setExpandedKey(isExpanded ? null : row.itemKey)}
+                      onClick={toggleExpanded}
                       aria-expanded={isExpanded}
-                      className="min-h-[36px] min-w-[36px] p-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center justify-center cursor-pointer"
-                      aria-label={isExpanded ? t('সংক্ষিপ্ত করুন', 'Collapse') : t('বিস্তারিত দেখুন', 'Expand')}
+                      className="text-left min-w-0 flex-1 flex items-center justify-between gap-2 cursor-pointer group"
                     >
-                      {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                          <span className="text-[#102A43] dark:text-[#D4AF37] font-mono">
+                            {row.subjectCode}
+                          </span>
+                          {row.metaLine && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="truncate font-medium">{row.metaLine}</span>
+                            </>
+                          )}
+                          {matProgress && matProgress.progressPercentage > 0 && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-mono tabular-nums text-[#0D9488] dark:text-teal-400">
+                                {matProgress.progressPercentage}%
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        <h3 className="text-sm font-bold text-[#102A43] dark:text-white group-hover:text-[#0D9488] dark:group-hover:text-[#D4AF37] transition mt-0.5">
+                          {row.title}
+                        </h3>
+                      </div>
+                      {isExpanded ? <ChevronUp className="w-4 h-4 shrink-0" /> : <ChevronDown className="w-4 h-4 shrink-0" />}
                     </button>
                   </div>
+
                 </div>
 
                 {/* Expanded Inline Detail */}
                 {isExpanded && (
                   <div className="px-4 pb-4 pt-1 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-950/40 space-y-3 text-xs sm:text-sm">
-                    {row.rawMaterial && (
-                      <div className="space-y-2">
-                        <p className="text-slate-700 dark:text-slate-300 leading-relaxed line-clamp-4">
-                          {row.rawMaterial.plainText ||
-                            row.rawMaterial.summaryBn ||
-                            row.rawMaterial.summaryEn}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => onOpenMaterialReader(row.rawMaterial!)}
-                          className="inline-flex items-center gap-1.5 text-xs font-bold text-[#102A43] dark:text-[#D4AF37] hover:underline cursor-pointer"
-                        >
-                          <span>{t('সম্পূর্ণ অধ্যায় ওয়েব রিডারে খুলুন', 'Open Full Chapter in Web Reader')}</span>
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    )}
+                    {row.rawMaterial && renderMaterialReader()}
 
                     {row.rawWritten && (
                       <div className="space-y-2.5">
@@ -573,7 +558,7 @@ export const SubjectContentBrowser: React.FC<SubjectContentBrowserProps> = ({
                         </p>
                         <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line">
                           <strong className="block text-[#0D9488] dark:text-teal-400 mb-1">
-                            {t('মডেল উত্তর সারসংক্ষেপ:', 'Model Answer Summary:')}
+                            {t('মডেল উত্তর:', 'Model Answer:')}
                           </strong>
                           {language === 'bn'
                             ? row.rawWritten.modelAnswerBn
@@ -599,7 +584,7 @@ export const SubjectContentBrowser: React.FC<SubjectContentBrowserProps> = ({
                               : row.rawDrafting.scenarioEn || row.rawDrafting.scenarioBn}
                           </p>
                         )}
-                        <pre className="whitespace-pre-wrap font-sans text-xs p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[#102A43] dark:text-slate-100 max-h-64 overflow-y-auto">
+                        <pre className="whitespace-pre-wrap font-sans text-xs p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[#102A43] dark:text-slate-100 break-words">
                           {language === 'bn'
                             ? row.rawDrafting.templateTextBn
                             : row.rawDrafting.templateTextEn || row.rawDrafting.templateTextBn}
@@ -677,7 +662,7 @@ export const SubjectContentBrowser: React.FC<SubjectContentBrowserProps> = ({
           <button
             type="button"
             disabled={safePage <= 1}
-            onClick={() => setPage(p => Math.max(1, p - 1))}
+            onClick={() => { setExpandedKey(null); onCloseMaterialReader(); setPage(p => Math.max(1, p - 1)); }}
             className="min-h-[40px] px-4 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold text-[#102A43] dark:text-slate-200 disabled:opacity-40 inline-flex items-center gap-1.5 cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4" />
@@ -691,7 +676,7 @@ export const SubjectContentBrowser: React.FC<SubjectContentBrowserProps> = ({
           <button
             type="button"
             disabled={safePage >= totalPages}
-            onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+            onClick={() => { setExpandedKey(null); onCloseMaterialReader(); setPage(p => Math.min(totalPages, p + 1)); }}
             className="min-h-[40px] px-4 py-2 rounded-xl bg-[#102A43] text-[#D4AF37] border border-[#D4AF37]/40 text-xs font-bold disabled:opacity-40 inline-flex items-center gap-1.5 cursor-pointer"
           >
             <span>{t('পরবর্তী', 'Next')}</span>
